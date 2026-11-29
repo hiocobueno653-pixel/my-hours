@@ -9,50 +9,93 @@ import '../core/motion.dart';
 import '../core/theme_tokens.dart';
 import 'widgets.dart';
 
-const double _headerFadeOverhang = 32;
+const double _headerFadeOverhang = 12;
 
 /// 顶部渐进式可变模糊遮罩：
-/// 状态栏区域保持 Apple 标准 20px 可变模糊，向下自然化清，下方卡片丝滑流过玻璃岛背后。
+/// 严格按系统状态栏实际高度（[topInset]）锚定顶部清晰保护区，向下以多段平滑缓出曲线
+/// 自然融化进背景，避免阶梯断层、折痕或静止时遮盖首张卡片。
 class _HeaderScrim extends StatelessWidget {
-  const _HeaderScrim();
+  const _HeaderScrim({
+    required this.topInset,
+    required this.scrimHeight,
+    this.scrollProgress = 0,
+  });
+
+  final double topInset;
+  final double scrimHeight;
+  final double scrollProgress;
 
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    final highContrast = MediaQuery.maybeOf(context)?.highContrast ?? false;
+    final media = MediaQuery.maybeOf(context);
+    final highContrast = media?.highContrast ?? false;
     if (highContrast) return ColoredBox(color: colors.page);
-    final disable = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+
+    final disable = media?.disableAnimations ?? false;
     final backdrop = AppBackdropScope.of(context);
+    final quality =
+        GlassQualityScope.maybeOf(context) ?? GlassDeviceTier.instance.quality;
+    final useLiveBlur =
+        backdrop != nativeBackdrop &&
+        !disable &&
+        quality == GlassQuality.liquid;
+
     final base = colors.page;
-    final hasLiveBackdrop = backdrop != nativeBackdrop && !disable;
+    final safeHeight = scrimHeight > 0 ? scrimHeight : 1.0;
+    final statusEnd = (topInset / safeHeight).clamp(0.16, 0.52);
+    final fadeSpan = 1.0 - statusEnd;
+
+    // 静止在页面顶部时保持轻盈通透，滚动后平滑增强状态栏对比保护。
+    final progress = scrollProgress.clamp(0.0, 1.0);
+    final topAlpha = useLiveBlur
+        ? (colors.isDark ? 0.78 : 0.74) + 0.14 * progress
+        : (colors.isDark ? 0.86 : 0.84) + 0.10 * progress;
+    final tailScale = 0.76 + 0.24 * progress;
+
+    final stops = <double>[
+      0.0,
+      statusEnd,
+      statusEnd + fadeSpan * 0.22,
+      statusEnd + fadeSpan * 0.44,
+      statusEnd + fadeSpan * 0.66,
+      statusEnd + fadeSpan * 0.84,
+      1.0,
+    ];
+    final gradientColors = <Color>[
+      base.withValues(alpha: topAlpha.clamp(0.0, 1.0)),
+      base.withValues(alpha: (topAlpha * 0.92).clamp(0.0, 1.0)),
+      base.withValues(alpha: (topAlpha * 0.72 * tailScale).clamp(0.0, 1.0)),
+      base.withValues(alpha: (topAlpha * 0.46 * tailScale).clamp(0.0, 1.0)),
+      base.withValues(alpha: (topAlpha * 0.22 * tailScale).clamp(0.0, 1.0)),
+      base.withValues(alpha: (topAlpha * 0.06 * tailScale).clamp(0.0, 1.0)),
+      base.withValues(alpha: 0.0),
+    ];
+
     final tintOverlay = DecoratedBox(
       decoration: BoxDecoration(
         gradient: LinearGradient(
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
-          colors: [
-            base.withValues(alpha: hasLiveBackdrop ? 0.62 : 0.90),
-            base.withValues(alpha: hasLiveBackdrop ? 0.36 : 0.74),
-            base.withValues(alpha: hasLiveBackdrop ? 0.12 : 0.32),
-            base.withValues(alpha: 0.0),
-          ],
-          stops: const [0.0, 0.52, 0.82, 1.0],
+          colors: gradientColors,
+          stops: stops,
         ),
       ),
     );
-    if (!hasLiveBackdrop) return tintOverlay;
+
+    if (!useLiveBlur) return tintOverlay;
     return ProgressiveBlur(
-      maxBlurRadius: 18,
+      maxBlurRadius: 16,
       direction: ProgressiveBlurDirection.blurredTopClearBottom,
-      startOffset: 0.16,
-      bands: 8,
+      startOffset: statusEnd,
+      bands: 14,
       backdrop: backdrop,
       child: tintOverlay,
     );
   }
 }
 
-/// 从页面主滚动控制器读取一个 0–1 的紧凑进度，供顶栏标题滚动态使用。
+/// 从页面主滚动控制器读取一个 0~1 的紧凑进度，供顶栏标题与遮罩滚动动态使用。
 class _HeaderScrollProgress extends StatelessWidget {
   const _HeaderScrollProgress({required this.builder});
 
@@ -121,9 +164,10 @@ class PinnedHeader extends StatelessWidget {
       hasBottom: bottom != null,
       bottomHeight: bottomHeight,
     );
+    final scrimHeight = total + _headerFadeOverhang;
 
     return SizedBox(
-      height: total + 12,
+      height: scrimHeight,
       child: Stack(
         clipBehavior: Clip.none,
         children: [
@@ -131,8 +175,16 @@ class PinnedHeader extends StatelessWidget {
             top: 0,
             left: 0,
             right: 0,
-            height: total + _headerFadeOverhang,
-            child: const IgnorePointer(child: _HeaderScrim()),
+            height: scrimHeight,
+            child: IgnorePointer(
+              child: _HeaderScrollProgress(
+                builder: (context, progress) => _HeaderScrim(
+                  topInset: topInset,
+                  scrimHeight: scrimHeight,
+                  scrollProgress: progress,
+                ),
+              ),
+            ),
           ),
           Positioned(
             top: topInset,
@@ -290,9 +342,10 @@ class PinnedSubHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = context.colors;
     final topInset = MediaQuery.paddingOf(context).top;
+    final scrimHeight = totalHeight(context) + _headerFadeOverhang;
 
     return SizedBox(
-      height: totalHeight(context) + 12,
+      height: scrimHeight,
       child: Stack(
         clipBehavior: Clip.none,
         children: [
@@ -300,8 +353,16 @@ class PinnedSubHeader extends StatelessWidget {
             top: 0,
             left: 0,
             right: 0,
-            height: totalHeight(context) + _headerFadeOverhang,
-            child: const IgnorePointer(child: _HeaderScrim()),
+            height: scrimHeight,
+            child: IgnorePointer(
+              child: _HeaderScrollProgress(
+                builder: (context, progress) => _HeaderScrim(
+                  topInset: topInset,
+                  scrimHeight: scrimHeight,
+                  scrollProgress: progress,
+                ),
+              ),
+            ),
           ),
           Positioned(
             top: topInset,
@@ -433,9 +494,10 @@ class _MorphingSearchHeaderState extends State<MorphingSearchHeader> {
       context,
       height: widget.height,
     );
+    final scrimHeight = total + _headerFadeOverhang;
 
     return SizedBox(
-      height: total + 12,
+      height: scrimHeight,
       child: Stack(
         clipBehavior: Clip.none,
         children: [
@@ -443,8 +505,16 @@ class _MorphingSearchHeaderState extends State<MorphingSearchHeader> {
             top: 0,
             left: 0,
             right: 0,
-            height: total + _headerFadeOverhang,
-            child: const IgnorePointer(child: _HeaderScrim()),
+            height: scrimHeight,
+            child: IgnorePointer(
+              child: _HeaderScrollProgress(
+                builder: (context, progress) => _HeaderScrim(
+                  topInset: topInset,
+                  scrimHeight: scrimHeight,
+                  scrollProgress: progress,
+                ),
+              ),
+            ),
           ),
           Positioned(
             top: topInset,
