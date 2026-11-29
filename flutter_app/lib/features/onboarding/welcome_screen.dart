@@ -207,7 +207,7 @@ class _WelcomeScreenState extends State<WelcomeScreen>
                       ),
                     ),
                     Padding(
-                      padding: const EdgeInsets.fromLTRB(24, 8, 24, 20),
+                      padding: const EdgeInsets.fromLTRB(24, 10, 24, 20),
                       child: Center(
                         child: ConstrainedBox(
                           constraints: const BoxConstraints(maxWidth: 430),
@@ -695,71 +695,102 @@ class _StartButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    final shape = Radii.pillShape;
+    final baseShape = Radii.shape(18);
+    final borderShape = baseShape.copyWith(
+      side: BorderSide(
+        color: Colors.white.withValues(alpha: colors.isDark ? 0.14 : 0.22),
+        width: 0.75,
+      ),
+    );
     final gradStart = Color.lerp(
       colors.primary,
       Colors.white,
-      colors.isDark ? 0.12 : 0.16,
+      colors.isDark ? 0.05 : 0.06,
     )!;
-    final gradEnd = colors.primary;
+    final gradEnd = Color.lerp(
+      colors.primary,
+      Colors.black,
+      colors.isDark ? 0.04 : 0.05,
+    )!;
+
     return SizedBox(
       width: double.infinity,
-      child: Opacity(
-        opacity: onPressed == null ? 0.45 : 1,
+      child: AnimatedOpacity(
+        opacity: onPressed == null ? 0.62 : 1.0,
+        duration: Timings.press,
         child: Pressable(
           onTap: onPressed,
-          shape: shape,
-          pressedScale: 0.94,
-          child: CustomPaint(
-            foregroundPainter: LiquidSpecularRimPainter(
-              shape: shape,
-              isDark: true,
-              strokeWidth: 1.05,
-              intensity: 0.78,
-            ),
-            child: Container(
-              height: 52,
-              padding: const EdgeInsets.symmetric(horizontal: Gaps.xl),
-              decoration: ShapeDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: [gradStart, gradEnd],
-                ),
-                shape: shape,
-                shadows: onPressed == null
-                    ? null
-                    : [
-                        BoxShadow(
-                          color: colors.primary.withValues(
-                            alpha: colors.isDark ? 0.40 : 0.32,
-                          ),
-                          blurRadius: 22,
-                          offset: const Offset(0, 8),
-                        ),
-                      ],
+          shape: baseShape,
+          pressedScale: 0.975,
+          child: Container(
+            height: 54,
+            padding: const EdgeInsets.symmetric(horizontal: Gaps.xl),
+            decoration: ShapeDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [gradStart, gradEnd],
               ),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  if (!busy) ...[
-                    Icon(
-                      Icons.arrow_forward_rounded,
-                      size: 18,
+              shape: borderShape,
+              shadows: onPressed == null
+                  ? null
+                  : [
+                      BoxShadow(
+                        color: colors.primary.withValues(
+                          alpha: colors.isDark ? 0.26 : 0.18,
+                        ),
+                        blurRadius: 14,
+                        offset: const Offset(0, 6),
+                      ),
+                      BoxShadow(
+                        color: const Color(0xFF0A1633).withValues(
+                          alpha: colors.isDark ? 0.28 : 0.08,
+                        ),
+                        blurRadius: 3,
+                        offset: const Offset(0, 1),
+                      ),
+                    ],
+            ),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                if (busy) ...[
+                  SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
                       color: colors.onPrimary,
-                    ),
-                    const SizedBox(width: Gaps.sm),
-                  ],
-                  Text(
-                    busy ? '正在进入…' : '开始使用',
-                    style: TextStyle(
-                      color: colors.onPrimary,
-                      fontSize: 15,
-                      fontWeight: FontWeight.w600,
                     ),
                   ),
+                  const SizedBox(width: 10),
+                  Text(
+                    '正在进入…',
+                    style: TextStyle(
+                      color: colors.onPrimary,
+                      fontSize: 16,
+                      fontWeight: FontWeight.w600,
+                      letterSpacing: 0.3,
+                    ),
+                  ),
+                ] else ...[
+                  Text(
+                    '开始使用',
+                    style: TextStyle(
+                      color: colors.onPrimary,
+                      fontSize: 16,
+                      fontWeight: FontWeight.w600,
+                      letterSpacing: 0.4,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Icon(
+                    Icons.arrow_forward_rounded,
+                    size: 18,
+                    color: colors.onPrimary.withValues(alpha: 0.92),
+                  ),
                 ],
-              ),
+              ],
             ),
           ),
         ),
