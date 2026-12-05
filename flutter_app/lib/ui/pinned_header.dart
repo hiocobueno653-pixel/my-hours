@@ -1,7 +1,6 @@
 /// 液态玻璃吸顶顶栏：渐进模糊、悬浮折射操作与水滴胶囊搜索。
 library;
 
-import 'package:fluid_glass/fluid_glass.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -9,106 +8,54 @@ import '../core/motion.dart';
 import '../core/theme_tokens.dart';
 import 'widgets.dart';
 
-const double _headerFadeOverhang = 12;
+const double _headerFadeOverhang = 10;
 
-/// 顶部渐进式可变模糊遮罩：
-/// 严格按系统状态栏实际高度（[topInset]）锚定顶部清晰保护区，向下以多段平滑缓出曲线
-/// 自然融化进背景，避免阶梯断层、折痕或静止时遮盖首张卡片。
+/// 顶部滚动边缘柔雾遮罩：
+/// 静止在页首时完全透明不压正文，滚动经过顶栏后随滚动进度平滑浮现，
+/// 按系统状态栏高度锚定保护区，并与底部浮动 Dock 共用同一套 [ScrollEdgeVeil] 材质。
 class _HeaderScrim extends StatelessWidget {
-  const _HeaderScrim({
-    required this.topInset,
-    required this.scrimHeight,
-    this.scrollProgress = 0,
-  });
+  const _HeaderScrim({required this.topInset, this.scrollProgress = 0});
 
   final double topInset;
-  final double scrimHeight;
   final double scrollProgress;
 
   @override
   Widget build(BuildContext context) {
-    final colors = context.colors;
-    final media = MediaQuery.maybeOf(context);
-    final highContrast = media?.highContrast ?? false;
-    if (highContrast) return ColoredBox(color: colors.page);
-
-    final disable = media?.disableAnimations ?? false;
-    final backdrop = AppBackdropScope.of(context);
-    final quality =
-        GlassQualityScope.maybeOf(context) ?? GlassDeviceTier.instance.quality;
-    final useLiveBlur =
-        backdrop != nativeBackdrop &&
-        !disable &&
-        quality == GlassQuality.liquid;
-
-    final base = colors.page;
-    final safeHeight = scrimHeight > 0 ? scrimHeight : 1.0;
-    final statusEnd = (topInset / safeHeight).clamp(0.16, 0.52);
-    final fadeSpan = 1.0 - statusEnd;
-
-    // 静止在页面顶部时保持轻盈通透，滚动后平滑增强状态栏对比保护。
-    final progress = scrollProgress.clamp(0.0, 1.0);
-    final topAlpha = useLiveBlur
-        ? (colors.isDark ? 0.78 : 0.74) + 0.14 * progress
-        : (colors.isDark ? 0.86 : 0.84) + 0.10 * progress;
-    final tailScale = 0.76 + 0.24 * progress;
-
-    final stops = <double>[
-      0.0,
-      statusEnd,
-      statusEnd + fadeSpan * 0.22,
-      statusEnd + fadeSpan * 0.44,
-      statusEnd + fadeSpan * 0.66,
-      statusEnd + fadeSpan * 0.84,
-      1.0,
-    ];
-    final gradientColors = <Color>[
-      base.withValues(alpha: topAlpha.clamp(0.0, 1.0)),
-      base.withValues(alpha: (topAlpha * 0.92).clamp(0.0, 1.0)),
-      base.withValues(alpha: (topAlpha * 0.72 * tailScale).clamp(0.0, 1.0)),
-      base.withValues(alpha: (topAlpha * 0.46 * tailScale).clamp(0.0, 1.0)),
-      base.withValues(alpha: (topAlpha * 0.22 * tailScale).clamp(0.0, 1.0)),
-      base.withValues(alpha: (topAlpha * 0.06 * tailScale).clamp(0.0, 1.0)),
-      base.withValues(alpha: 0.0),
-    ];
-
-    final tintOverlay = DecoratedBox(
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: gradientColors,
-          stops: stops,
-        ),
-      ),
-    );
-
-    if (!useLiveBlur) return tintOverlay;
-    return ProgressiveBlur(
-      maxBlurRadius: 16,
-      direction: ProgressiveBlurDirection.blurredTopClearBottom,
-      startOffset: statusEnd,
-      bands: 14,
-      backdrop: backdrop,
-      child: tintOverlay,
+    return ScrollEdgeVeil(
+      edge: ScrollEdgeVeilEdge.top,
+      visibility: scrollProgress,
+      safeEdgeExtent: topInset,
     );
   }
 }
 
 /// 从页面主滚动控制器读取一个 0~1 的紧凑进度，供顶栏标题与遮罩滚动动态使用。
 class _HeaderScrollProgress extends StatelessWidget {
-  const _HeaderScrollProgress({required this.builder});
+  const _HeaderScrollProgress({required this.builder, this.range = 72});
 
   final Widget Function(BuildContext context, double progress) builder;
+  final double range;
 
-  static double _resolve(ScrollController controller) {
-    if (!controller.hasClients) return 0;
-    final raw = (controller.offset / 72).clamp(0.0, 1.0);
+  double _smoothProgress(double pixels) {
+    final raw = (pixels / range).clamp(0.0, 1.0);
     return raw * raw * (3 - 2 * raw);
+  }
+
+  double _resolve(ScrollController controller) {
+    if (!controller.hasClients || controller.positions.length != 1) return 0;
+    return _smoothProgress(controller.offset);
   }
 
   @override
   Widget build(BuildContext context) {
+    final pageOffset = PageScrollOffsetScope.maybeOf(context);
+    if (pageOffset != null) {
+      return ValueListenableBuilder<double>(
+        valueListenable: pageOffset,
+        builder: (context, pixels, _) =>
+            builder(context, _smoothProgress(pixels)),
+      );
+    }
     final controller = PrimaryScrollController.maybeOf(context);
     if (controller == null) return builder(context, 0);
     return AnimatedBuilder(
@@ -178,11 +125,9 @@ class PinnedHeader extends StatelessWidget {
             height: scrimHeight,
             child: IgnorePointer(
               child: _HeaderScrollProgress(
-                builder: (context, progress) => _HeaderScrim(
-                  topInset: topInset,
-                  scrimHeight: scrimHeight,
-                  scrollProgress: progress,
-                ),
+                range: 28,
+                builder: (context, progress) =>
+                    _HeaderScrim(topInset: topInset, scrollProgress: progress),
               ),
             ),
           ),
@@ -356,11 +301,9 @@ class PinnedSubHeader extends StatelessWidget {
             height: scrimHeight,
             child: IgnorePointer(
               child: _HeaderScrollProgress(
-                builder: (context, progress) => _HeaderScrim(
-                  topInset: topInset,
-                  scrimHeight: scrimHeight,
-                  scrollProgress: progress,
-                ),
+                range: 28,
+                builder: (context, progress) =>
+                    _HeaderScrim(topInset: topInset, scrollProgress: progress),
               ),
             ),
           ),
@@ -508,11 +451,9 @@ class _MorphingSearchHeaderState extends State<MorphingSearchHeader> {
             height: scrimHeight,
             child: IgnorePointer(
               child: _HeaderScrollProgress(
-                builder: (context, progress) => _HeaderScrim(
-                  topInset: topInset,
-                  scrimHeight: scrimHeight,
-                  scrollProgress: progress,
-                ),
+                range: 28,
+                builder: (context, progress) =>
+                    _HeaderScrim(topInset: topInset, scrollProgress: progress),
               ),
             ),
           ),
@@ -559,7 +500,7 @@ class _MorphingSearchHeaderState extends State<MorphingSearchHeader> {
                         children: [
                           Expanded(
                             child: LiquidGlassSurface(
-                              height: 42,
+                              height: 44,
                               radius: Radii.pill,
                               interactive: true,
                               padding: const EdgeInsets.symmetric(

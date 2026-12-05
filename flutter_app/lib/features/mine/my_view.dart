@@ -493,7 +493,7 @@ class MyView extends ConsumerWidget {
                 const SizedBox(height: Gaps.xl),
                 Center(
                   child: Text(
-                    '时页 TIMEPAGE · 1.8.3 · 数据完全本地保存',
+                    '时页 TIMEPAGE · 1.8.4 · 数据完全本地保存',
                     style: TextStyle(fontSize: 11.5, color: colors.text3),
                   ),
                 ),
@@ -512,10 +512,10 @@ class MyView extends ConsumerWidget {
             title: '我的',
             actions: [
               HeaderGlassSurface(
-                height: 36,
+                height: 38,
                 radius: Radii.pill,
                 bright: true,
-                interactive: true,
+                interactive: false,
                 padding: const EdgeInsets.symmetric(horizontal: 10),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,

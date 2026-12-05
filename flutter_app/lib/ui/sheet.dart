@@ -20,7 +20,10 @@ import '../platform/back_navigation.dart';
 import 'dialog.dart';
 import 'widgets.dart';
 
-final ImageFilter _sheetBlurFilter = ImageFilter.blur(sigmaX: 26, sigmaY: 26);
+final ImageFilter _sheetBlurFilter = ImageFilter.blur(
+  sigmaX: AppGlassTokens.overlaySigma,
+  sigmaY: AppGlassTokens.overlaySigma,
+);
 
 Future<T?> showAppSheet<T>({
   required BuildContext context,
@@ -329,11 +332,10 @@ class _SheetScaffoldState extends State<SheetScaffold>
     final sheetShape = RoundedSuperellipseBorder(
       borderRadius: const BorderRadius.vertical(top: Radius.circular(32)),
     );
-    final surfaceColor = highContrast
-        ? colors.card
-        : (colors.isDark
-              ? const Color(0xFF1A1C24).withValues(alpha: 0.84)
-              : Colors.white.withValues(alpha: 0.84));
+    final surfaceColor = AppGlassTokens.overlayFill(
+      colors,
+      highContrast: highContrast,
+    );
     final sheetBody = DecoratedBox(
       decoration: ShapeDecoration(
         gradient: LinearGradient(
@@ -497,9 +499,10 @@ class _SheetScaffoldState extends State<SheetScaffold>
               decoration: ShapeDecoration(
                 shape: sheetShape.copyWith(
                   side: BorderSide(
-                    color: colors.isDark
-                        ? Colors.white.withValues(alpha: 0.14)
-                        : Colors.white.withValues(alpha: 0.85),
+                    color: AppGlassTokens.outerStroke(
+                      colors,
+                      highContrast: highContrast,
+                    ),
                     width: 0.9,
                   ),
                 ),

@@ -9,6 +9,7 @@ import '../../core/motion.dart';
 import '../../core/settings.dart';
 import '../../core/theme_tokens.dart';
 import '../../data/constants.dart';
+import '../../data/dates.dart';
 import '../../ui/dialog.dart';
 import '../../ui/glass_menu.dart';
 import '../../ui/pinned_header.dart';
@@ -573,6 +574,8 @@ class _ThemePreviewState extends State<_ThemePreview> {
     final settings = widget.settings;
     final disable = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
     final isSlide = settings.tabTransition == AppTabTransition.slide;
+    final nowMonth = parseMonthKey(currentMonthKey());
+    final previewMonthLabel = nowMonth == null ? '12月' : '${nowMonth.month}月';
     return GlassCard(
       padding: const EdgeInsets.all(Gaps.md),
       child: AnimatedContainer(
@@ -624,7 +627,7 @@ class _ThemePreviewState extends State<_ThemePreview> {
                         _MiniPill(
                           color: colors.inset,
                           child: Text(
-                            '2026年11月',
+                            previewMonthLabel,
                             style: TextStyle(
                               fontSize: TypeScale.micro,
                               fontWeight: FontWeight.w600,
@@ -691,12 +694,25 @@ class _ThemePreviewState extends State<_ThemePreview> {
                       Row(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
-                          _MiniPill(
-                            color:
-                                settings.glassPreference ==
-                                    AppGlassPreference.none
-                                ? colors.card
-                                : colors.inset,
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 4,
+                            ),
+                            decoration: ShapeDecoration(
+                              color:
+                                  settings.glassPreference ==
+                                      AppGlassPreference.none
+                                  ? colors.card
+                                  : AppGlassTokens.chromeFill(colors),
+                              shape: Radii.pillShape.copyWith(
+                                side: BorderSide(
+                                  color: AppGlassTokens.outerStroke(colors),
+                                  width: 0.75,
+                                ),
+                              ),
+                              shadows: context.shadows.take(1).toList(),
+                            ),
                             child: Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
@@ -710,14 +726,20 @@ class _ThemePreviewState extends State<_ThemePreview> {
                                         disableAnimations: disable,
                                       ),
                                       curve: Curves2.out,
-                                      width: i == _tabIndex ? 24 : 18,
+                                      width: i == _tabIndex ? 26 : 18,
                                       height: 20,
                                       margin: EdgeInsets.only(
                                         left: i == 0 ? 0 : 4,
                                       ),
                                       decoration: BoxDecoration(
                                         color: i == _tabIndex
-                                            ? colors.primary
+                                            ? (colors.isDark
+                                                  ? Colors.white.withValues(
+                                                      alpha: 0.14,
+                                                    )
+                                                  : Colors.black.withValues(
+                                                      alpha: 0.08,
+                                                    ))
                                             : Colors.transparent,
                                         borderRadius: BorderRadius.circular(
                                           999,
@@ -727,7 +749,7 @@ class _ThemePreviewState extends State<_ThemePreview> {
                                         _icons[i],
                                         size: 11,
                                         color: i == _tabIndex
-                                            ? colors.onPrimary
+                                            ? colors.primary
                                             : colors.text3,
                                       ),
                                     ),

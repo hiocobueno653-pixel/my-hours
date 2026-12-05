@@ -368,7 +368,10 @@ class _DropletMenuSurface extends StatelessWidget {
     required this.child,
   });
 
-  static final ImageFilter _menuBlur = ImageFilter.blur(sigmaX: 26, sigmaY: 26);
+  static final ImageFilter _menuBlur = ImageFilter.blur(
+    sigmaX: AppGlassTokens.overlaySigma,
+    sigmaY: AppGlassTokens.overlaySigma,
+  );
 
   final double rawProgress;
   final bool anchorOnTop;
@@ -381,9 +384,10 @@ class _DropletMenuSurface extends StatelessWidget {
     final colors = context.colors;
     final isDark = colors.isDark;
     final highContrast = MediaQuery.maybeOf(context)?.highContrast ?? false;
-    final surface = isDark
-        ? const Color(0xFF1C1E28).withValues(alpha: highContrast ? 1.0 : 0.76)
-        : Colors.white.withValues(alpha: highContrast ? 1.0 : 0.76);
+    final surface = AppGlassTokens.overlayFill(
+      colors,
+      highContrast: highContrast,
+    );
     final t = rawProgress.clamp(0.0, 1.0);
     final overshoot = math.max(0.0, rawProgress - 1.0);
     final widthEase = (Curves.easeOutCubic.transform(t) + overshoot * 0.48)
@@ -422,13 +426,15 @@ class _DropletMenuSurface extends StatelessWidget {
         isDark: isDark,
         disableAnimations: disableAnimations,
       ),
-      foregroundPainter: _LiquidDropletRimPainter(
-        rawProgress: rawProgress,
-        anchorOnTop: anchorOnTop,
-        anchorOnRight: anchorOnRight,
-        isDark: isDark,
-        disableAnimations: disableAnimations,
-      ),
+      foregroundPainter: highContrast
+          ? null
+          : _LiquidDropletRimPainter(
+              rawProgress: rawProgress,
+              anchorOnTop: anchorOnTop,
+              anchorOnRight: anchorOnRight,
+              isDark: isDark,
+              disableAnimations: disableAnimations,
+            ),
       child: ClipPath(
         clipper: _LiquidDropletClipper(
           rawProgress: rawProgress,
@@ -712,7 +718,7 @@ class _LiquidDropletRimPainter extends CustomPainter {
               Colors.white.withValues(alpha: 0.12),
             ]
           : [
-              Colors.white.withValues(alpha: 0.92),
+              Colors.white.withValues(alpha: 0.86),
               const Color(0xFF0F172A).withValues(alpha: 0.08),
               const Color(0xFF0F172A).withValues(alpha: 0.05),
             ],
@@ -988,17 +994,31 @@ class GlassSelectMenu<T> extends StatelessWidget {
           onTap: () => _open(anchorContext),
           shape: Radii.pillShape,
           pressedScale: 0.95,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          child: Container(
+            constraints: const BoxConstraints(minHeight: 34),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+            decoration: ShapeDecoration(
+              color: colors.isDark
+                  ? Colors.white.withValues(alpha: 0.08)
+                  : colors.block,
+              shape: Radii.pillShape.copyWith(
+                side: BorderSide(
+                  color: colors.cardBorder.withValues(
+                    alpha: colors.isDark ? 0.65 : 0.55,
+                  ),
+                  width: 0.75,
+                ),
+              ),
+            ),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
                 Text(
                   labelOf(selected),
                   style: TextStyle(
-                    fontSize: 14,
+                    fontSize: 13.5,
                     fontWeight: FontWeight.w600,
-                    color: colors.text2,
+                    color: colors.text,
                   ),
                 ),
                 const SizedBox(width: 4),

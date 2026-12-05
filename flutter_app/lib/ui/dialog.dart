@@ -38,12 +38,14 @@ Future<bool?> showConfirmDialog(
       final confirmBackground = danger ? colors.expense : colors.primary;
       final confirmForeground = danger ? Colors.white : colors.onPrimary;
       final dialogShape = Radii.shape(Radii.alert);
-      final outerStroke = isDark
-          ? Colors.white.withValues(alpha: 0.16)
-          : Colors.white.withValues(alpha: 0.88);
-      final surfaceColor = isDark
-          ? const Color(0xFF1C1E27).withValues(alpha: highContrast ? 1.0 : 0.80)
-          : Colors.white.withValues(alpha: highContrast ? 1.0 : 0.80);
+      final outerStroke = AppGlassTokens.outerStroke(
+        colors,
+        highContrast: highContrast,
+      );
+      final surfaceColor = AppGlassTokens.overlayFill(
+        colors,
+        highContrast: highContrast,
+      );
       final enableBlur = !highContrast && !disable;
       final scrimOpacity = animation.drive(
         CurveTween(curve: const Interval(0, 0.45, curve: Curves2.out)),
@@ -273,7 +275,10 @@ class _DialogButton extends StatelessWidget {
   }
 }
 
-final ImageFilter _dialogBlurFilter = ImageFilter.blur(sigmaX: 26, sigmaY: 26);
+final ImageFilter _dialogBlurFilter = ImageFilter.blur(
+  sigmaX: AppGlassTokens.overlaySigma,
+  sigmaY: AppGlassTokens.overlaySigma,
+);
 
 Widget _maybeBlur({required bool enabled, required Widget child}) {
   if (!enabled) return child;

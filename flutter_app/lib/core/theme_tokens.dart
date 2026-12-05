@@ -312,6 +312,60 @@ class AppColors {
 /// 内置几何数字与英文品牌字族（拉丁与数字走 Outfit，中文自动回退系统字体）。
 const String kDisplayFont = 'Outfit';
 
+/// 全站液态玻璃与磨砂浮层统一材质令牌：
+/// 顶部浮岛、按钮组、底部 Dock 共用同一组折射与底色参数；
+/// 弹层、菜单、对话框与撤销条共用同一组磨砂表面参数。
+abstract final class AppGlassTokens {
+  static const double chromeBlur = 8.0;
+  static const double plainChromeSigma = 18.0;
+  static const double overlaySigma = 24.0;
+  static const double veilBlur = 14.0;
+  static const int veilBands = 5;
+  static const double backdropMotionPixelRatio = 0.75;
+
+  static Color chromeFill(
+    AppColors colors, {
+    bool bright = true,
+    bool selected = false,
+    bool highContrast = false,
+  }) {
+    if (selected) {
+      return colors.primaryContainer.withValues(
+        alpha: highContrast ? 1.0 : (colors.isDark ? 0.76 : 0.84),
+      );
+    }
+    final base = colors.isDark
+        ? Color.lerp(colors.card, Colors.white, bright ? 0.06 : 0.035)!
+        : Color.lerp(Colors.white, colors.card, 0.20)!;
+    return base.withValues(
+      alpha: highContrast
+          ? 1.0
+          : (colors.isDark ? (bright ? 0.72 : 0.64) : (bright ? 0.70 : 0.62)),
+    );
+  }
+
+  static Color overlayFill(AppColors colors, {bool highContrast = false}) {
+    final base = colors.isDark
+        ? Color.lerp(colors.card, Colors.white, 0.04)!
+        : Color.lerp(Colors.white, colors.card, 0.25)!;
+    return base.withValues(alpha: highContrast ? 1.0 : 0.84);
+  }
+
+  static Color outerStroke(
+    AppColors colors, {
+    bool selected = false,
+    bool highContrast = false,
+  }) {
+    if (selected) {
+      return colors.primary.withValues(alpha: colors.isDark ? 0.42 : 0.30);
+    }
+    if (highContrast) return colors.cardBorder;
+    return colors.isDark
+        ? Colors.white.withValues(alpha: 0.14)
+        : Colors.white.withValues(alpha: 0.86);
+  }
+}
+
 /// 内容层主卡：不透明语义表面、轻微色调过渡与柔和层级阴影。
 ShapeDecoration studioHeroDecoration(
   AppColors colors, {

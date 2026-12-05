@@ -10,8 +10,10 @@ import 'dart:async';
 import 'dart:ui' show ImageFilter;
 
 import 'package:fluid_glass/fluid_glass.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/physics.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 
 import '../core/formatters.dart';
@@ -44,6 +46,29 @@ class AppBackdropScope extends InheritedWidget {
       oldWidget.backdrop != backdrop;
 }
 
+/// 页面级垂直滚动偏移作用域：由 [LiquidBackdropScaffold] 捕获顶层滚动视图的实时偏移，
+/// 让吸顶顶栏与边缘柔雾遮罩在任意一级页、二级页都能平滑感知滚动，无需依赖可能被复用的
+/// `PrimaryScrollController`。
+class PageScrollOffsetScope extends InheritedWidget {
+  const PageScrollOffsetScope({
+    super.key,
+    required this.offset,
+    required super.child,
+  });
+
+  final ValueListenable<double> offset;
+
+  static ValueListenable<double>? maybeOf(BuildContext context) {
+    return context
+        .dependOnInheritedWidgetOfExactType<PageScrollOffsetScope>()
+        ?.offset;
+  }
+
+  @override
+  bool updateShouldNotify(PageScrollOffsetScope oldWidget) =>
+      oldWidget.offset != offset;
+}
+
 /// 为带有吸顶液态玻璃顶栏或悬浮胶囊的页面建立独立可采样 [LayerBackdrop]。
 ///
 /// 下层滚动内容由 [BackdropLayer] 实时采集，上层浮岛通过 [AppBackdropScope]
@@ -64,6 +89,30 @@ class LiquidBackdropScaffold extends StatefulWidget {
 
 class _LiquidBackdropScaffoldState extends State<LiquidBackdropScaffold> {
   final LayerBackdrop _backdrop = LayerBackdrop();
+  final ValueNotifier<double> _scrollOffset = ValueNotifier<double>(0);
+
+  @override
+  void dispose() {
+    _scrollOffset.dispose();
+    super.dispose();
+  }
+
+  void _recordScrollMetrics(ScrollMetrics metrics) {
+    if (metrics.axis != Axis.vertical) return;
+    final next = metrics.pixels <= 0 ? 0.0 : metrics.pixels;
+    if ((next - _scrollOffset.value).abs() <= 0.25 &&
+        (next != 0.0 || _scrollOffset.value == 0.0)) {
+      return;
+    }
+    if (SchedulerBinding.instance.schedulerPhase ==
+        SchedulerPhase.persistentCallbacks) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _scrollOffset.value = next;
+      });
+    } else {
+      _scrollOffset.value = next;
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -73,18 +122,171 @@ class _LiquidBackdropScaffoldState extends State<LiquidBackdropScaffold> {
         Positioned.fill(
           child: BackdropLayer(
             backdrop: _backdrop,
-            motionPixelRatio: 0.5,
+            motionPixelRatio: AppGlassTokens.backdropMotionPixelRatio,
             changeMargin: 24.0,
-            child: widget.body,
+            child: NotificationListener<ScrollMetricsNotification>(
+              onNotification: (notification) {
+                if (notification.depth == 0) {
+                  _recordScrollMetrics(notification.metrics);
+                }
+                return false;
+              },
+              child: NotificationListener<ScrollNotification>(
+                onNotification: (notification) {
+                  if (notification.depth == 0) {
+                    _recordScrollMetrics(notification.metrics);
+                  }
+                  return false;
+                },
+                child: widget.body,
+              ),
+            ),
           ),
         ),
         Positioned.fill(
           child: AppBackdropScope(
             backdrop: _backdrop,
-            child: Stack(clipBehavior: Clip.none, children: widget.overlays),
+            child: PageScrollOffsetScope(
+              offset: _scrollOffset,
+              child: Stack(clipBehavior: Clip.none, children: widget.overlays),
+            ),
           ),
         ),
       ],
+    );
+  }
+}
+
+enum ScrollEdgeVeilEdge { top, bottom }
+
+/// 顶栏与底部浮动 Dock 共用的滚动边缘柔雾遮罩：
+/// 采用几何递增的五段可变模糊 [ProgressiveBlur]（相邻模糊半径平滑过渡，杜绝单层模糊
+/// 叠加锐利正文导致的双影重影），配合尾段柔羽化蒙版与七段平滑页面色渐变，
+/// 顶栏静止在页首时完全透明不压糊正文，滚动态与底部 Dock 呈现统一柔雾材质。
+class ScrollEdgeVeil extends StatelessWidget {
+  const ScrollEdgeVeil({
+    super.key,
+    required this.edge,
+    this.visibility = 1.0,
+    this.backdrop,
+    this.safeEdgeExtent = 0,
+  });
+
+  final ScrollEdgeVeilEdge edge;
+  final double visibility;
+  final Backdrop? backdrop;
+  final double safeEdgeExtent;
+
+  @override
+  Widget build(BuildContext context) {
+    final clampedVisibility = visibility.clamp(0.0, 1.0);
+    if (clampedVisibility <= 0.001) return const SizedBox.shrink();
+
+    final colors = context.colors;
+    final media = MediaQuery.maybeOf(context);
+    final highContrast = media?.highContrast ?? false;
+    final disable = media?.disableAnimations ?? false;
+    final quality =
+        GlassQualityScope.maybeOf(context) ?? GlassDeviceTier.instance.quality;
+    final resolvedBackdrop = backdrop ?? AppBackdropScope.of(context);
+    final hasLiveBlur =
+        resolvedBackdrop != nativeBackdrop &&
+        quality == GlassQuality.liquid &&
+        !disable &&
+        !highContrast;
+    final isTop = edge == ScrollEdgeVeilEdge.top;
+    final begin = isTop ? Alignment.topCenter : Alignment.bottomCenter;
+    final end = isTop ? Alignment.bottomCenter : Alignment.topCenter;
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final totalHeight = constraints.maxHeight;
+        final safeEnd =
+            (safeEdgeExtent > 0 && totalHeight.isFinite && totalHeight > 0)
+            ? (safeEdgeExtent / totalHeight).clamp(0.18, 0.50)
+            : 0.38;
+        final span = 1.0 - safeEnd;
+
+        if (highContrast) {
+          return Opacity(
+            opacity: clampedVisibility,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: begin,
+                  end: end,
+                  colors: [
+                    colors.page,
+                    colors.page.withValues(alpha: 0.96),
+                    colors.page.withValues(alpha: 0.0),
+                  ],
+                  stops: [0.0, (safeEnd + span * 0.65).clamp(0.5, 0.9), 1.0],
+                ),
+              ),
+            ),
+          );
+        }
+
+        final mistAlphas = hasLiveBlur
+            ? const [0.86, 0.76, 0.56, 0.32, 0.14, 0.03, 0.0]
+            : const [0.96, 0.88, 0.70, 0.44, 0.18, 0.04, 0.0];
+        final mistStops = <double>[
+          0.0,
+          safeEnd,
+          safeEnd + span * 0.22,
+          safeEnd + span * 0.44,
+          safeEnd + span * 0.66,
+          safeEnd + span * 0.86,
+          1.0,
+        ];
+        final mistOverlay = DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: begin,
+              end: end,
+              colors: [
+                for (final alpha in mistAlphas)
+                  colors.page.withValues(alpha: alpha * clampedVisibility),
+              ],
+              stops: mistStops,
+            ),
+          ),
+        );
+
+        if (!hasLiveBlur) return mistOverlay;
+
+        final progressiveBlur = ProgressiveBlur(
+          maxBlurRadius: AppGlassTokens.veilBlur * clampedVisibility,
+          direction: isTop
+              ? ProgressiveBlurDirection.blurredTopClearBottom
+              : ProgressiveBlurDirection.blurredBottomClearTop,
+          startOffset: safeEnd,
+          bands: AppGlassTokens.veilBands,
+          backdrop: resolvedBackdrop,
+          child: const SizedBox.expand(),
+        );
+
+        return Stack(
+          fit: StackFit.expand,
+          children: [
+            ShaderMask(
+              blendMode: BlendMode.dstIn,
+              shaderCallback: (bounds) => LinearGradient(
+                begin: begin,
+                end: end,
+                colors: [
+                  Colors.white.withValues(alpha: clampedVisibility),
+                  Colors.white.withValues(alpha: clampedVisibility),
+                  Colors.transparent,
+                ],
+                stops: const [0.0, 0.84, 1.0],
+              ).createShader(bounds),
+              child: progressiveBlur,
+            ),
+            mistOverlay,
+          ],
+        );
+      },
     );
   }
 }
@@ -166,13 +368,13 @@ class LiquidGlassSurface extends StatefulWidget {
     this.width,
     this.selected = false,
     this.bright = true,
-    this.blurSigma = 18,
+    this.blurSigma = AppGlassTokens.plainChromeSigma,
     this.tintColor,
     this.refract = true,
     this.showShadow = true,
     this.interactive = false,
-    this.chromaticAberration = true,
-    this.depthEffect = true,
+    this.chromaticAberration = false,
+    this.depthEffect = false,
   });
 
   static final Map<double, ImageFilter> _blurCache = <double, ImageFilter>{};
@@ -243,8 +445,8 @@ class _LiquidGlassSurfaceState extends State<LiquidGlassSurface>
     final rect = Offset.zero & size;
     canvas.drawRect(rect, Paint()..color = baseFill);
     final topGlint = selected
-        ? primary.withValues(alpha: isDark ? 0.16 : 0.08)
-        : Colors.white.withValues(alpha: isDark ? 0.09 : 0.34);
+        ? primary.withValues(alpha: isDark ? 0.12 : 0.06)
+        : Colors.white.withValues(alpha: isDark ? 0.04 : 0.08);
     canvas.drawRect(
       rect,
       Paint()
@@ -277,28 +479,21 @@ class _LiquidGlassSurfaceState extends State<LiquidGlassSurface>
 
     final liquidFill =
         widget.tintColor ??
-        (widget.selected
-            ? colors.primaryContainer.withValues(
-                alpha: colors.isDark ? 0.62 : 0.68,
-              )
-            : colors.isDark
-            ? const Color(0xFF1D202A)
-                  .withValues(alpha: widget.bright ? 0.50 : 0.42)
-            : Colors.white.withValues(alpha: widget.bright ? 0.50 : 0.40));
+        AppGlassTokens.chromeFill(
+          colors,
+          bright: widget.bright,
+          selected: widget.selected,
+          highContrast: highContrast,
+        );
 
     final plainFill =
         widget.tintColor ??
-        (widget.selected
-            ? colors.primaryContainer.withValues(
-                alpha: highContrast ? 1.0 : (colors.isDark ? 0.80 : 0.86),
-              )
-            : colors.isDark
-            ? const Color(0xFF1E212B).withValues(
-                alpha: highContrast ? 1.0 : (widget.bright ? 0.78 : 0.70),
-              )
-            : Colors.white.withValues(
-                alpha: highContrast ? 1.0 : (widget.bright ? 0.84 : 0.76),
-              ));
+        AppGlassTokens.chromeFill(
+          colors,
+          bright: widget.bright,
+          selected: widget.selected,
+          highContrast: highContrast,
+        );
 
     final shape = widget.radius >= Radii.pill
         ? Radii.pillShape
@@ -309,13 +504,13 @@ class _LiquidGlassSurfaceState extends State<LiquidGlassSurface>
         : <BoxShadow>[
             BoxShadow(
               color: (colors.isDark ? Colors.black : const Color(0xFF0A1633))
-                  .withValues(alpha: colors.isDark ? 0.28 : 0.055),
+                  .withValues(alpha: colors.isDark ? 0.24 : 0.045),
               blurRadius: 12,
               offset: const Offset(0, 4),
             ),
             BoxShadow(
               color: (colors.isDark ? Colors.black : const Color(0xFF0A1633))
-                  .withValues(alpha: colors.isDark ? 0.14 : 0.025),
+                  .withValues(alpha: colors.isDark ? 0.12 : 0.020),
               blurRadius: 2,
               offset: const Offset(0, 1),
             ),
@@ -345,10 +540,10 @@ class _LiquidGlassSurfaceState extends State<LiquidGlassSurface>
         shape: () => glassShape,
         effects: (scope) => scope
           ..vibrancy()
-          ..blur(widget.blurSigma * 0.36)
+          ..blur(AppGlassTokens.chromeBlur)
           ..lens(
-            12,
-            24,
+            16,
+            18,
             depthEffect: widget.depthEffect,
             chromaticAberration: widget.chromaticAberration,
           ),
@@ -383,18 +578,18 @@ class _LiquidGlassSurfaceState extends State<LiquidGlassSurface>
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
           colors: [
-            Color.lerp(plainFill, Colors.white, colors.isDark ? 0.07 : 0.24)!,
+            Color.lerp(plainFill, Colors.white, colors.isDark ? 0.04 : 0.10)!,
             plainFill,
           ],
         ),
       ),
       child: surfaceContent,
     );
-    final outerBorder = widget.selected
-        ? colors.primary.withValues(alpha: 0.34)
-        : colors.isDark
-        ? Colors.white.withValues(alpha: 0.10)
-        : const Color(0xFF0A1633).withValues(alpha: 0.055);
+    final outerBorder = AppGlassTokens.outerStroke(
+      colors,
+      selected: widget.selected,
+      highContrast: highContrast,
+    );
     final Widget glassBox = DecoratedBox(
       decoration: ShapeDecoration(
         shape: shape.copyWith(
@@ -1234,7 +1429,7 @@ class GlassIconButton extends StatelessWidget {
 
 /// 融合式液态玻璃按钮组：多枚图标共居一枚悬浮玻璃胶囊，如 `[🔍  ✓]`。
 class GlassActionGroup extends StatelessWidget {
-  const GlassActionGroup({super.key, required this.children, this.height = 38});
+  const GlassActionGroup({super.key, required this.children, this.height = 44});
 
   final List<Widget> children;
   final double height;
@@ -1315,7 +1510,7 @@ class BarActionButton extends StatelessWidget {
     this.tooltip,
     this.selected = false,
     this.iconSize = 20,
-    this.size = 42,
+    this.size = 44,
     this.radius = Radii.pill,
     this.bright = true,
   });
@@ -1492,18 +1687,24 @@ class _UndoBarState extends State<UndoBar> with SingleTickerProviderStateMixin {
         ],
       ),
     );
+    final undoFill = AppGlassTokens.overlayFill(
+      colors,
+      highContrast: highContrast,
+    );
+    final undoBody = DecoratedBox(
+      decoration: ShapeDecoration(color: undoFill, shape: shape),
+      child: barContent,
+    );
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: Gaps.lg),
       child: DecoratedBox(
         decoration: ShapeDecoration(
-          color: highContrast
-              ? colors.card
-              : colors.card.withValues(alpha: colors.isDark ? 0.78 : 0.80),
           shape: shape.copyWith(
             side: BorderSide(
-              color: colors.isDark
-                  ? Colors.white.withValues(alpha: 0.14)
-                  : Colors.white.withValues(alpha: 0.86),
+              color: AppGlassTokens.outerStroke(
+                colors,
+                highContrast: highContrast,
+              ),
               width: 0.8,
             ),
           ),
@@ -1520,10 +1721,12 @@ class _UndoBarState extends State<UndoBar> with SingleTickerProviderStateMixin {
                     strokeWidth: 1.0,
                   ),
             child: (highContrast || disable)
-                ? barContent
+                ? undoBody
                 : BackdropFilter(
-                    filter: LiquidGlassSurface._blurFilter(20),
-                    child: barContent,
+                    filter: LiquidGlassSurface._blurFilter(
+                      AppGlassTokens.overlaySigma,
+                    ),
+                    child: undoBody,
                   ),
           ),
         ),

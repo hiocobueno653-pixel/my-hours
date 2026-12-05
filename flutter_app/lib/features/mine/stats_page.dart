@@ -651,7 +651,10 @@ class _StatsPageState extends ConsumerState<StatsPage> {
       ],
     );
     if (isSubpage) {
-      return Scaffold(backgroundColor: colors.page, body: body);
+      return Scaffold(
+        backgroundColor: colors.page,
+        body: AppPageBackground(child: body),
+      );
     }
     return body;
   }
@@ -780,11 +783,10 @@ class _CategoryTypeToggle extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return SizedBox(
-      width: 112,
+      width: 118,
       child: Segmented<LedgerType>(
         values: const [LedgerType.expense, LedgerType.income],
         selected: value,
-        accentActive: true,
         labelOf: (type) => type == LedgerType.expense ? '支出' : '收入',
         onChanged: onChanged,
       ),
@@ -813,8 +815,8 @@ class _YearSwitchPill extends StatelessWidget {
           shape: Radii.pillShape,
           pressedScale: 0.92,
           child: SizedBox(
-            width: 32,
-            height: 40,
+            width: 44,
+            height: 44,
             child: Icon(icon, size: 18, color: colors.text2),
           ),
         ),
@@ -822,7 +824,7 @@ class _YearSwitchPill extends StatelessWidget {
     }
 
     return HeaderGlassSurface(
-      height: 40,
+      height: 44,
       radius: Radii.pill,
       bright: true,
       interactive: true,

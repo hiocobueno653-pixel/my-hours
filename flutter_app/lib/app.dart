@@ -233,7 +233,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
                 children: [
                   BackdropLayer(
                     backdrop: _backdrop,
-                    motionPixelRatio: 0.55,
+                    motionPixelRatio: AppGlassTokens.backdropMotionPixelRatio,
                     changeMargin: 24.0,
                     child: AppBackdropScope(
                       backdrop: nativeBackdrop,
@@ -287,25 +287,59 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
                             padding: const EdgeInsets.only(top: Gaps.sm),
                             child: IgnorePointer(
                               child: Center(
-                                child: Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: Gaps.lg,
-                                    vertical: 8,
-                                  ),
+                                child: DecoratedBox(
                                   decoration: ShapeDecoration(
-                                    color: colors.isDark
-                                        ? colors.block
-                                        : const Color(0xE6141416),
-                                    shape: Radii.shape(Radii.md),
+                                    shape: Radii.pillShape.copyWith(
+                                      side: BorderSide(
+                                        color: AppGlassTokens.outerStroke(
+                                          colors,
+                                          highContrast:
+                                              MediaQuery.maybeOf(context)
+                                                  ?.highContrast ??
+                                              false,
+                                        ),
+                                        width: 0.8,
+                                      ),
+                                    ),
+                                    shadows: context.floatingShadows,
                                   ),
-                                  child: Text(
-                                    _exitHint ?? '',
-                                    textAlign: TextAlign.center,
-                                    style: TextStyle(
-                                      fontSize: 12,
-                                      color: colors.isDark
-                                          ? colors.text
-                                          : Colors.white,
+                                  child: ClipPath(
+                                    clipper: const ShapeBorderClipper(
+                                      shape: Radii.pillShape,
+                                    ),
+                                    child: BackdropFilter(
+                                      filter: ImageFilter.blur(
+                                        sigmaX: disable
+                                            ? 0
+                                            : AppGlassTokens.overlaySigma,
+                                        sigmaY: disable
+                                            ? 0
+                                            : AppGlassTokens.overlaySigma,
+                                      ),
+                                      child: ColoredBox(
+                                        color: AppGlassTokens.overlayFill(
+                                          colors,
+                                          highContrast:
+                                              MediaQuery.maybeOf(context)
+                                                  ?.highContrast ??
+                                              false,
+                                        ),
+                                        child: Padding(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: Gaps.lg,
+                                            vertical: 9,
+                                          ),
+                                          child: Text(
+                                            _exitHint ?? '',
+                                            textAlign: TextAlign.center,
+                                            style: TextStyle(
+                                              fontSize: 12.5,
+                                              fontWeight: FontWeight.w500,
+                                              color: colors.text,
+                                            ),
+                                          ),
+                                        ),
+                                      ),
                                     ),
                                   ),
                                 ),
@@ -647,8 +681,8 @@ class _BottomNavBar extends StatelessWidget {
   static const double dockHeight = 60;
   static const double _maxWidth = 352;
   static final ImageFilter _fixedBarBlur = ImageFilter.blur(
-    sigmaX: 22,
-    sigmaY: 22,
+    sigmaX: AppGlassTokens.overlaySigma,
+    sigmaY: AppGlassTokens.overlaySigma,
   );
 
   final List<AppTab> tabs;
@@ -688,11 +722,10 @@ class _BottomNavBar extends StatelessWidget {
     final activeIndex = tabs.indexOf(active).clamp(0, tabs.length - 1);
 
     if (!floating) {
-      final barColor = highContrast
-          ? colors.card
-          : (colors.isDark
-                ? const Color(0xFF1A1C24).withValues(alpha: 0.72)
-                : Colors.white.withValues(alpha: 0.72));
+      final barColor = AppGlassTokens.overlayFill(
+        colors,
+        highContrast: highContrast,
+      );
       final barSurface = DecoratedBox(
         decoration: BoxDecoration(
           color: barColor,
@@ -743,55 +776,42 @@ class _BottomNavBar extends StatelessWidget {
 
     final bottomPad = MediaQuery.paddingOf(context).bottom;
     final bottomOffset = math.max(14.0, bottomPad + 8.0);
+    final resolvedDockQuality = highContrast
+        ? GlassQuality.plain
+        : glassQuality;
 
-    return Stack(
-      alignment: Alignment.bottomCenter,
-      clipBehavior: Clip.none,
-      children: [
-        if (!highContrast)
+    return GlassQualityScope(
+      quality: resolvedDockQuality,
+      child: Stack(
+        alignment: Alignment.bottomCenter,
+        clipBehavior: Clip.none,
+        children: [
           Positioned(
             left: 0,
             right: 0,
             bottom: 0,
-            height: dockHeight + bottomOffset + 44,
+            height: dockHeight + bottomOffset + 24,
             child: IgnorePointer(
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: [
-                      colors.page.withValues(alpha: 0.0),
-                      colors.page.withValues(
-                        alpha: colors.isDark ? 0.54 : 0.42,
-                      ),
-                      colors.page.withValues(
-                        alpha: colors.isDark ? 0.96 : 0.94,
-                      ),
-                    ],
-                    stops: const [0.0, 0.44, 1.0],
-                  ),
-                ),
+              child: ScrollEdgeVeil(
+                edge: ScrollEdgeVeilEdge.bottom,
+                backdrop: backdrop,
+                safeEdgeExtent: bottomOffset + 12,
               ),
             ),
           ),
-        Padding(
-          padding: EdgeInsets.fromLTRB(20, 0, 20, bottomOffset),
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: _maxWidth),
-              child: GlassQualityScope(
-                quality: highContrast ? GlassQuality.plain : glassQuality,
+          Padding(
+            padding: EdgeInsets.fromLTRB(20, 0, 20, bottomOffset),
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: _maxWidth),
                 child: LiquidGlassTheme(
                   colors: LiquidGlassTheme.of(context).copyWith(
                     accent: colors.primary,
                     content: colors.text,
-                    container: colors.isDark
-                        ? const Color(0xFF1A1C26)
-                              .withValues(alpha: highContrast ? 1.0 : 0.82)
-                        : Colors.white.withValues(
-                            alpha: highContrast ? 1.0 : 0.82,
-                          ),
+                    container: AppGlassTokens.chromeFill(
+                      colors,
+                      highContrast: highContrast,
+                    ),
                   ),
                   child: LiquidBottomTabs(
                     selectedTabIndex: activeIndex,
@@ -823,8 +843,8 @@ class _BottomNavBar extends StatelessWidget {
               ),
             ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 }

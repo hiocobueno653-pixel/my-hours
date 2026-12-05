@@ -751,12 +751,12 @@ class _SelectedDayCard extends StatelessWidget {
                 const SizedBox(width: 6),
                 Container(
                   padding: const EdgeInsets.symmetric(
-                    horizontal: 6,
+                    horizontal: 7,
                     vertical: 2,
                   ),
                   decoration: ShapeDecoration(
                     color: colors.primaryContainer,
-                    shape: Radii.shape(6),
+                    shape: Radii.pillShape,
                   ),
                   child: Text(
                     '今天',
@@ -817,7 +817,7 @@ class _SelectedDayCard extends StatelessWidget {
             )
           else if (record == null && entries.isEmpty)
             Text(
-              '这一天还没有${context.unit.quantity}或账目，点右上角或再点一次日历即可快速录入。',
+              '暂无${context.unit.quantity}或账目，点右上角或再点日历快速录入。',
               style: TextStyle(fontSize: 12.5, color: colors.text3),
             )
           else ...[
@@ -898,14 +898,25 @@ class _InlineAction extends StatelessWidget {
       shape: shape,
       pressedScale: 0.92,
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6.5),
+        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
         decoration: ShapeDecoration(
           color: primary
               ? colors.primaryContainer
               : (colors.isDark
                     ? Colors.white.withValues(alpha: 0.08)
                     : colors.block),
-          shape: shape,
+          shape: shape.copyWith(
+            side: BorderSide(
+              color: primary
+                  ? colors.primary.withValues(
+                      alpha: colors.isDark ? 0.24 : 0.14,
+                    )
+                  : colors.cardBorder.withValues(
+                      alpha: colors.isDark ? 0.65 : 0.55,
+                    ),
+              width: 0.75,
+            ),
+          ),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,

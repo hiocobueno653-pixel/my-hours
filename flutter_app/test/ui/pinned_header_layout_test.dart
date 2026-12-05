@@ -161,4 +161,42 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('$previousYear年${current.month}月'), findsOneWidget);
   });
+
+  testWidgets('顶栏边缘柔雾静止在页首时完全透明，滚动后平滑浮现', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(390, 844));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildAppTheme(AppColors.light, AppTokens.lightTokens),
+        home: Scaffold(
+          body: LiquidBackdropScaffold(
+            body: ListView(children: const [SizedBox(height: 1600)]),
+            overlays: const [
+              Positioned(
+                top: 0,
+                left: 0,
+                right: 0,
+                child: PinnedSubHeader(title: '使用设置', onBack: _noop),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    ScrollEdgeVeil veil() =>
+        tester.widget<ScrollEdgeVeil>(find.byType(ScrollEdgeVeil));
+    expect(veil().edge, ScrollEdgeVeilEdge.top);
+    expect(veil().visibility, 0.0);
+
+    await tester.dragFrom(const Offset(195, 500), const Offset(0, -120));
+    await tester.pumpAndSettle();
+
+    expect(veil().visibility, greaterThan(0.5));
+    expect(tester.takeException(), isNull);
+  });
 }
+
+void _noop() {}

@@ -1054,11 +1054,28 @@ class _FilterChipPill extends StatelessWidget {
           curve: LiquidSprings.snappyCurve,
           padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 7),
           decoration: ShapeDecoration(
-            color: selected ? colors.primary : colors.card,
+            color: selected ? null : colors.card,
+            gradient: selected
+                ? LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [
+                      Color.lerp(
+                        colors.primary,
+                        Colors.white,
+                        colors.isDark ? 0.08 : 0.12,
+                      )!,
+                      colors.primary,
+                    ],
+                  )
+                : null,
             shape: Radii.pillShape.copyWith(
               side: selected
                   ? BorderSide.none
-                  : BorderSide(color: colors.cardBorder, width: 0.8),
+                  : BorderSide(
+                      color: colors.cardBorder.withValues(alpha: 0.78),
+                      width: 0.8,
+                    ),
             ),
             shadows: selected
                 ? [
