@@ -59,7 +59,6 @@ class _StatsPageState extends ConsumerState<StatsPage> {
     final hasLedgerData = ledgerTrend.any(
       (point) => point.income > 0 || point.expense > 0,
     );
-    final totalWorkDays = yearStats.totalWorkDays;
     final selectedMonth = ref.watch(selectedMonthProvider);
     final categoryMonth =
         '$_year-${(parseMonthKey(selectedMonth)?.month ?? DateTime.now().month).toString().padLeft(2, '0')}';
@@ -100,168 +99,14 @@ class _StatsPageState extends ConsumerState<StatsPage> {
                   ),
                   const SizedBox(height: Gaps.md),
                 ],
-                Container(
-                  decoration: studioHeroDecoration(colors, radius: Radii.hero),
-                  child: ClipPath(
-                    clipper: ShapeBorderClipper(shape: Radii.shape(Radii.hero)),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Padding(
-                          padding: const EdgeInsets.fromLTRB(18, 16, 18, 14),
-                          child: Row(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      '全年${context.unit.quantity}',
-                                      style: TextStyle(
-                                        fontSize: 12,
-                                        fontWeight: FontWeight.w500,
-                                        color: colors.text2,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 4),
-                                    Row(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.baseline,
-                                      textBaseline: TextBaseline.alphabetic,
-                                      children: [
-                                        Flexible(
-                                          child: FittedBox(
-                                            fit: BoxFit.scaleDown,
-                                            alignment: Alignment.centerLeft,
-                                            child: AnimatedNumericText(
-                                              value: summary.totalHours,
-                                              formatter: (v) =>
-                                                  formatHoursValue(
-                                                    v.toDouble(),
-                                                  ),
-                                              style: TextStyle(
-                                                fontSize: 42,
-                                                height: 0.98,
-                                                fontWeight: FontWeight.w600,
-                                                letterSpacing: 0,
-                                                color: colors.text,
-                                              ),
-                                            ),
-                                          ),
-                                        ),
-                                        const SizedBox(width: 5),
-                                        Text(
-                                          context.unit.short,
-                                          style: TextStyle(
-                                            fontSize: 13.5,
-                                            fontWeight: FontWeight.w500,
-                                            color: colors.text3,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                    const SizedBox(height: 6),
-                                    Text(
-                                      '出勤 $totalWorkDays 天'
-                                      '${!kHoursOnly && summary.totalPay > 0 ? ' · 工资 ${formatAmount(summary.totalPay, withSymbol: true)}' : ''}',
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        fontSize: 12,
-                                        fontWeight: FontWeight.w500,
-                                        color: colors.text2,
-                                        fontFeatures: tabularFigures,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              const SizedBox(width: 12),
-                              _YearActivityMatrix(
-                                values: [
-                                  for (final point in hoursTrend) point.hours,
-                                ],
-                                year: _year,
-                              ),
-                            ],
-                          ),
-                        ),
-                        if (!kHoursOnly) ...[
-                          Divider(
-                            height: 1,
-                            thickness: 0.7,
-                            color: colors.divider,
-                          ),
-                          ColoredBox(
-                            color: colors.heroWell,
-                            child: Padding(
-                              padding: const EdgeInsets.fromLTRB(
-                                18,
-                                12,
-                                18,
-                                13,
-                              ),
-                              child: Row(
-                                children: [
-                                  _YearMetric(
-                                    label: '全年收入',
-                                    dotColor: colors.income,
-                                    numericValue: summary.totalIncome,
-                                    formatter: (v) => formatAmount(
-                                      v.toDouble(),
-                                      withSymbol: true,
-                                    ),
-                                    unit: '',
-                                    color: colors.text,
-                                    labelColor: colors.text3,
-                                    compact: true,
-                                  ),
-                                  _YearMetric(
-                                    label: '全年支出',
-                                    dotColor: colors.expense,
-                                    numericValue: summary.totalExpense,
-                                    formatter: (v) => formatAmount(
-                                      v.toDouble(),
-                                      withSymbol: true,
-                                    ),
-                                    unit: '',
-                                    color: colors.text,
-                                    labelColor: colors.text3,
-                                    compact: true,
-                                  ),
-                                  _YearMetric(
-                                    label: '年度净结余',
-                                    dotColor: colors.primary,
-                                    numericValue:
-                                        summary.totalIncome -
-                                        summary.totalExpense,
-                                    formatter: (v) => formatAmount(
-                                      v.toDouble(),
-                                      withSymbol: true,
-                                    ),
-                                    unit: '',
-                                    color:
-                                        summary.totalIncome >=
-                                            summary.totalExpense
-                                        ? colors.text
-                                        : colors.expense,
-                                    labelColor: colors.text3,
-                                    compact: true,
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ],
-                      ],
-                    ),
-                  ),
+                YearAchievementCard(
+                  key: const ValueKey('stats-year-hero'),
+                  year: _year,
                 ),
-                const SizedBox(height: Gaps.lg),
-                const SectionHeading(title: '年度成就'),
-                const SizedBox(height: Gaps.sm),
-                YearAchievementCard(year: _year),
+                if (!kHoursOnly) ...[
+                  const SizedBox(height: Gaps.cardGap),
+                  _YearLedgerStrip(year: _year, summary: summary),
+                ],
                 if (!kHoursOnly) ...[
                   const SizedBox(height: Gaps.cardGap),
                   _MonthNarrativeCard(
@@ -962,68 +807,76 @@ class _YearMetric extends StatelessWidget {
   }
 }
 
-/// 12 个月垂直微光律动条：像精密音频电平一样呈现全年投入节律，单月数据同样利落。
-class _YearActivityMatrix extends StatelessWidget {
-  const _YearActivityMatrix({required this.values, required this.year});
+/// 年度收支条：轻量呈现在成就卡下方，全年收入 / 支出 / 净结余一排并列。
+class _YearLedgerStrip extends StatelessWidget {
+  const _YearLedgerStrip({required this.year, required this.summary});
 
-  final List<double> values;
   final int year;
+  final YearSummary summary;
 
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    var maxVal = 0.0;
-    for (final v in values) {
-      if (v > maxVal) maxVal = v;
-    }
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.end,
-      children: [
-        Text(
-          '$year · 12M',
-          style: TextStyle(
-            fontSize: 10,
-            fontWeight: FontWeight.w600,
-            letterSpacing: 0,
-            color: colors.text3,
-            fontFeatures: tabularFigures,
+    return GlassCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            '$year 收支',
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              color: colors.text2,
+            ),
           ),
-        ),
-        const SizedBox(height: 8),
-        SizedBox(
-          height: 36,
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.end,
+          const SizedBox(height: Gaps.sm),
+          Row(
             children: [
-              for (var i = 0; i < 12; i++) ...[
-                if (i > 0) const SizedBox(width: 3.5),
-                () {
-                  final value = i < values.length ? values[i] : 0.0;
-                  final ratio = maxVal > 0
-                      ? (value / maxVal).clamp(0.0, 1.0)
-                      : 0.0;
-                  final h = value <= 0 ? 7.0 : (10.0 + ratio * 26.0);
-                  return Container(
-                    width: 5.5,
-                    height: h,
-                    decoration: BoxDecoration(
-                      color: value <= 0
-                          ? colors.block
-                          : Color.lerp(
-                              colors.primary.withValues(alpha: 0.38),
-                              colors.primary,
-                              ratio,
-                            ),
-                      borderRadius: BorderRadius.circular(999),
-                    ),
-                  );
-                }(),
-              ],
+              _YearMetric(
+                label: '全年收入',
+                dotColor: colors.income,
+                numericValue: summary.totalIncome,
+                formatter: (v) => formatAmount(
+                  v.toDouble(),
+                  withSymbol: true,
+                ),
+                unit: '',
+                color: colors.text,
+                labelColor: colors.text3,
+                compact: true,
+              ),
+              _YearMetric(
+                label: '全年支出',
+                dotColor: colors.expense,
+                numericValue: summary.totalExpense,
+                formatter: (v) => formatAmount(
+                  v.toDouble(),
+                  withSymbol: true,
+                ),
+                unit: '',
+                color: colors.text,
+                labelColor: colors.text3,
+                compact: true,
+              ),
+              _YearMetric(
+                label: '年度净结余',
+                dotColor: colors.primary,
+                numericValue: summary.totalIncome - summary.totalExpense,
+                formatter: (v) => formatAmount(
+                  v.toDouble(),
+                  withSymbol: true,
+                ),
+                unit: '',
+                color: summary.totalIncome >= summary.totalExpense
+                    ? colors.text
+                    : colors.expense,
+                labelColor: colors.text3,
+                compact: true,
+              ),
             ],
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 }

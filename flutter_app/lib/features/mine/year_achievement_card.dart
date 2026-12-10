@@ -362,8 +362,9 @@ class _CardFront extends StatelessWidget {
               child: FittedBox(
                 fit: BoxFit.scaleDown,
                 alignment: Alignment.centerLeft,
-                child: Text(
-                  formatHoursValue(data.totalHours),
+                child: AnimatedNumericText(
+                  value: data.totalHours,
+                  formatter: (v) => formatHoursValue(v.toDouble()),
                   style: TextStyle(
                     color: palette.ink,
                     fontSize: 46,
