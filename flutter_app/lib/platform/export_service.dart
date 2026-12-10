@@ -40,6 +40,14 @@ class ExportService {
     return file;
   }
 
+  /// 写入二进制临时文件（成就卡高清 PNG 等）。
+  static Future<File> writeBytes(Uint8List bytes, String fileName) async {
+    final dir = await getTemporaryDirectory();
+    final file = File('${dir.path}/$fileName');
+    await file.writeAsBytes(bytes, flush: true);
+    return file;
+  }
+
   /// 分享文件（系统面板）。
   static Future<void> share(File file, {String? subject}) async {
     await SharePlus.instance.share(
@@ -53,6 +61,7 @@ class ExportService {
   static String _mimeOf(String path) {
     if (path.endsWith('.json')) return 'application/json';
     if (path.endsWith('.csv')) return 'text/csv';
+    if (path.endsWith('.png')) return 'image/png';
     return 'application/octet-stream';
   }
 

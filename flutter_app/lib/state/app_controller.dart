@@ -960,3 +960,138 @@ final yearStatsProvider = Provider.family<YearStatsData, int>((ref, year) {
     totalWorkDays: totalWorkDays,
   );
 });
+
+/// 年度成就实体卡的数据：全部在派生 provider 里聚合一次，卡片只负责绘制。
+@immutable
+class YearAchievementData {
+  const YearAchievementData({
+    required this.year,
+    required this.totalHours,
+    required this.totalPay,
+    required this.workDays,
+    required this.monthlyHours,
+    required this.maxDailyHours,
+    required this.maxDailyDate,
+    required this.bestMonth,
+    required this.bestMonthHours,
+    required this.longestStreak,
+  });
+
+  final int year;
+  final double totalHours;
+  final double totalPay;
+  final int workDays;
+
+  /// 1–12 月的真实工时，用于卡面「时间指纹」蚀刻柱阵。
+  final List<double> monthlyHours;
+  final double maxDailyHours;
+  final String maxDailyDate;
+  final String bestMonth;
+  final double bestMonthHours;
+  final int longestStreak;
+
+  double get dailyAverage => workDays <= 0 ? 0 : totalHours / workDays;
+
+  /// 材质等级：0 雾面钛银 / 1 阳极钴蓝 / 2 拉丝香槟金 / 3 黑曜石黑金。
+  int get tier {
+    if (totalHours >= 1000) return 3;
+    if (totalHours >= 500) return 2;
+    if (totalHours >= 100) return 1;
+    return 0;
+  }
+
+  /// 下一等级门槛；已是最高等级时返回 null。
+  double? get nextTierHours => switch (tier) {
+    0 => 100,
+    1 => 500,
+    2 => 1000,
+    _ => null,
+  };
+
+  double get tierFloor => switch (tier) {
+    1 => 100,
+    2 => 500,
+    3 => 1000,
+    _ => 0,
+  };
+
+  double get tierProgress {
+    final next = nextTierHours;
+    if (next == null) return 1;
+    final floor = tierFloor;
+    return ((totalHours - floor) / (next - floor)).clamp(0.0, 1.0);
+  }
+
+  /// 按记录习惯自动生成的年度称号。
+  String get title {
+    if (longestStreak >= 21) return '时间建筑师';
+    if (totalHours >= 1000) return '星夜赶路人';
+    if (workDays >= 120) return '稳步耕耘者';
+    if (totalHours >= 100) return '时间学徒';
+    return '初入时页';
+  }
+}
+
+final yearAchievementProvider = Provider.family<YearAchievementData, int>((
+  ref,
+  year,
+) {
+  final records = ref.watch(recordsProvider);
+  final profiles = ref.watch(workProfilesProvider);
+  final prefix = '$year-';
+  final monthly = List<double>.filled(12, 0);
+  final dates = <DateTime>[];
+  var totalHours = 0.0;
+  var totalPay = 0.0;
+  var workDays = 0;
+  var maxDailyHours = 0.0;
+  var maxDailyDate = '';
+  for (final record in records) {
+    if (!record.date.startsWith(prefix) || record.hours <= 0) continue;
+    final parsed = DateTime.tryParse(record.date);
+    if (parsed != null) {
+      monthly[parsed.month - 1] += record.hours;
+      dates.add(DateTime(parsed.year, parsed.month, parsed.day));
+    }
+    totalHours += record.hours;
+    totalPay += recordPay(record, profiles);
+    workDays++;
+    if (record.hours > maxDailyHours) {
+      maxDailyHours = record.hours;
+      maxDailyDate = record.date;
+    }
+  }
+  dates.sort();
+  var longestStreak = 0;
+  var streak = 0;
+  DateTime? previous;
+  for (final date in dates) {
+    if (previous != null && date.difference(previous).inDays == 1) {
+      streak++;
+    } else {
+      streak = 1;
+    }
+    if (streak > longestStreak) longestStreak = streak;
+    previous = date;
+  }
+  var bestMonth = '';
+  var bestMonthHours = 0.0;
+  for (var i = 0; i < 12; i++) {
+    if (monthly[i] > bestMonthHours) {
+      bestMonthHours = monthly[i];
+      bestMonth = '$year-${(i + 1).toString().padLeft(2, '0')}';
+    }
+  }
+  return YearAchievementData(
+    year: year,
+    totalHours: roundMoney(totalHours),
+    totalPay: roundMoney(totalPay),
+    workDays: workDays,
+    monthlyHours: monthly,
+    maxDailyHours: maxDailyHours,
+    maxDailyDate: maxDailyDate,
+    bestMonth: bestMonth,
+    bestMonthHours: roundMoney(bestMonthHours),
+    longestStreak: longestStreak,
+  );
+});

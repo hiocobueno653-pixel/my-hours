@@ -121,7 +121,10 @@ void main() {
     final todayCard = find.byKey(const ValueKey('today-bento-card'));
     final initialHeight = tester.getSize(todayCard).height;
     final startButton = find.bySemanticsLabel('开始计时');
-    final initialButtonCenter = tester.getCenter(startButton);
+    // 计时胶囊是 Hero 卡底部的固定仪器：待机态与运行态的外框必须完全一致，
+    // 运行态只是把左侧读数与右侧操作键在胶囊内部形变出来。
+    final pill = find.byKey(const ValueKey('chronograph-pill'));
+    final initialPillRect = tester.getRect(pill);
     await tester.tap(startButton);
     expect(container.read(timerProvider)?.running, isTrue);
 
@@ -141,11 +144,14 @@ void main() {
     );
     final pauseButton = find.bySemanticsLabel('暂停计时');
     expect(pauseButton, findsOneWidget);
+    final pillRect = tester.getRect(pill);
     expect(
-      tester.getCenter(pauseButton).dx,
-      closeTo(initialButtonCenter.dx, 0.5),
-      reason: '次操作展开时，主计时变形按钮应固定在原位置不跳动',
+      pillRect.left,
+      closeTo(initialPillRect.left, 0.5),
+      reason: '计时胶囊进入运行态时不得被向左推动',
     );
+    expect(pillRect.width, closeTo(initialPillRect.width, 0.5));
+    expect(pillRect.height, closeTo(initialPillRect.height, 0.5));
     expect(find.text('完成'), findsOneWidget);
 
     await tester.tap(pauseButton);

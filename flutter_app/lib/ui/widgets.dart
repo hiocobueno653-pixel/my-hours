@@ -172,7 +172,7 @@ List<double> _monotonicStops(List<double> raw) {
 }
 
 /// 顶栏在标题行之下继续向下淡出的尾段高度。
-const double kHeaderVeilTail = 18;
+const double kHeaderVeilTail = 30;
 
 /// 顶栏材质：与状态栏无缝融合的轻度高斯模糊 + 页面底色半透明覆盖 +
 /// 尾段页面底色平滑淡出。
@@ -208,7 +208,9 @@ class HeaderChrome extends StatelessWidget {
     final blurAllowed =
         quality == GlassQuality.liquid && !highContrast && !disable;
 
-    final tintAlpha = colors.isDark ? 0.62 : 0.72;
+    // 标题带必须足够实：滚动内容进入顶栏下方时要被彻底遮住，
+    // 绝不能叠在标题或返回键后面。
+    final tintAlpha = colors.isDark ? 0.92 : 0.96;
     final total = chromeExtent + (tail < 8 ? 8.0 : tail);
     final mask = DecoratedBox(
       decoration: BoxDecoration(
@@ -239,7 +241,8 @@ class HeaderChrome extends StatelessWidget {
       return SizedBox(height: total, width: double.infinity, child: mask);
     }
 
-    final featherStart = (1 - (tail / chromeExtent)).clamp(0.0, 0.92);
+    // 模糊层在标题行底部之前就开始羽化，避免底边出现水平硬切线。
+    final featherStart = (1 - (tail / chromeExtent)).clamp(0.0, 0.86);
     return SizedBox(
       height: total,
       width: double.infinity,
@@ -1043,7 +1046,7 @@ class _ShapeOverlayPainter extends CustomPainter {
 /// 数字滚动文本：数值变化时从旧值平滑过渡到新值。
 ///
 /// 仅在视觉上滚动，不改变底层计算；统一启用等宽数字，避免宽度跳动。
-class AnimatedNumericText extends StatelessWidget {
+class AnimatedNumericText extends StatefulWidget {
   const AnimatedNumericText({
     super.key,
     required this.value,
@@ -1066,30 +1069,93 @@ class AnimatedNumericText extends StatelessWidget {
   final Curve? curve;
 
   @override
-  Widget build(BuildContext context) {
+  State<AnimatedNumericText> createState() => _AnimatedNumericTextState();
+}
+
+class _AnimatedNumericTextState extends State<AnimatedNumericText>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller = AnimationController(
+    vsync: this,
+    duration: widget.duration,
+    value: 1,
+  );
+  late double _from = widget.value.toDouble();
+  late double _to = widget.value.toDouble();
+
+  /// 当前真正显示的数值：下一次变化从它出发，保证中途改值不跳变。
+  double _shown = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _shown = _to;
+  }
+
+  @override
+  void didUpdateWidget(covariant AnimatedNumericText oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.value == widget.value) return;
     final disable = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
-    final resolvedStyle = (style ?? DefaultTextStyle.of(context).style)
-        .copyWith(fontFeatures: tabularFigures);
+    _controller.duration = motionDuration(
+      widget.duration,
+      disableAnimations: disable,
+    );
+    setState(() {
+      _from = _shown;
+      _to = widget.value.toDouble();
+    });
     if (disable) {
-      return Text(
-        formatter(value),
-        textAlign: textAlign,
-        maxLines: maxLines,
-        softWrap: softWrap,
-        style: resolvedStyle,
-      );
+      _controller.value = 1;
+      return;
     }
-    return TweenAnimationBuilder<double>(
-      tween: Tween<double>(end: value.toDouble()),
-      duration: motionDuration(duration, disableAnimations: disable),
-      curve: curve ?? LiquidSprings.smoothCurve,
-      builder: (context, current, _) => Text(
-        formatter(current),
-        textAlign: textAlign,
-        maxLines: maxLines,
-        softWrap: softWrap,
-        style: resolvedStyle,
-      ),
+    _controller.forward(from: 0);
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  /// 插值按端点精度量化：两端都是整数时只走整数台阶，
+  /// 否则小数位不超过终值文本，绝不闪现 `¥179.65` / `0.92h` 这类中间假小数。
+  double _quantize(double value) {
+    final fromIntegral = _from == _from.roundToDouble();
+    final toIntegral = _to == _to.roundToDouble();
+    if (fromIntegral && toIntegral) return value.roundToDouble();
+    final text = widget.formatter(_to);
+    final dot = text.indexOf('.');
+    final decimals = dot < 0 ? 0 : text.length - dot - 1;
+    if (decimals <= 0) return value.roundToDouble();
+    var factor = 1.0;
+    for (var i = 0; i < decimals; i++) {
+      factor *= 10;
+    }
+    return (value * factor).round() / factor;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final resolvedStyle = (widget.style ?? DefaultTextStyle.of(context).style)
+        .copyWith(fontFeatures: tabularFigures);
+    return AnimatedBuilder(
+      animation: _controller,
+      builder: (context, _) {
+        final disable = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+        final t = (widget.curve ?? LiquidSprings.smoothCurve).transform(
+          _controller.value,
+        );
+        final raw = _from + (_to - _from) * t;
+        _shown = _controller.isAnimating ? raw : _to;
+        final value = disable ? _to : _quantize(_shown);
+        return Text(
+          widget.formatter(value),
+          textAlign: widget.textAlign,
+          maxLines: widget.maxLines,
+          softWrap: widget.softWrap,
+          style: resolvedStyle,
+        );
+      },
     );
   }
 }
@@ -2220,7 +2286,7 @@ class _MonthArrowButton extends StatelessWidget {
 }
 
 /// 月份文本切换：旧月份淡出上移，新月份淡入落定。
-class AnimatedMonthLabel extends StatelessWidget {
+class AnimatedMonthLabel extends StatefulWidget {
   const AnimatedMonthLabel({
     super.key,
     required this.label,
@@ -2235,34 +2301,78 @@ class AnimatedMonthLabel extends StatelessWidget {
   final TextAlign textAlign;
 
   @override
+  State<AnimatedMonthLabel> createState() => _AnimatedMonthLabelState();
+}
+
+/// 两段式月份切换：**同一时刻只有一份文案在场**。
+///
+/// 旧文案在前 45% 内淡出，新文案在后 55% 才淡入；宽度变化交给
+/// [AnimatedSize]，因此「12月」与「2027年1月」绝不会同时可见、互相重叠。
+class _AnimatedMonthLabelState extends State<AnimatedMonthLabel>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller = AnimationController(
+    vsync: this,
+    duration: Timings.base,
+    value: 1,
+  );
+  late String _current = widget.label;
+  String? _previous;
+
+  static const double _split = 0.45;
+
+  @override
+  void didUpdateWidget(covariant AnimatedMonthLabel oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.label == widget.label) return;
+    final disable = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    if (disable) {
+      setState(() {
+        _previous = null;
+        _current = widget.label;
+      });
+      _controller.value = 1;
+      return;
+    }
+    // 动画进行中再次变化：以当前真正显示的文案作为旧文案，避免跳变。
+    setState(() {
+      _previous = _controller.value < _split ? _previous ?? _current : _current;
+      _current = widget.label;
+    });
+    _controller.forward(from: 0);
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final disable = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
-    return AnimatedSwitcher(
+    return AnimatedSize(
       duration: motionDuration(Timings.base, disableAnimations: disable),
-      switchInCurve: LiquidSprings.bouncyCurve,
-      switchOutCurve: Curves2.out,
-      layoutBuilder: (current, previous) =>
-          Stack(alignment: alignment, children: [...previous, ?current]),
-      transitionBuilder: (child, animation) {
-        return FadeTransition(
-          opacity: animation,
-          child: SlideTransition(
-            position: Tween<Offset>(
-              begin: const Offset(0, 0.20),
-              end: Offset.zero,
-            ).animate(animation),
-            child: ScaleTransition(
-              scale: Tween<double>(begin: 0.94, end: 1.0).animate(animation),
-              child: child,
+      curve: Curves2.out,
+      alignment: widget.alignment,
+      child: AnimatedBuilder(
+        animation: _controller,
+        builder: (context, _) {
+          final t = _controller.value;
+          final showingPrevious = _previous != null && t < _split;
+          final opacity = showingPrevious
+              ? (1 - t / _split).clamp(0.0, 1.0)
+              : ((t - _split) / (1 - _split)).clamp(0.0, 1.0);
+          final text = showingPrevious ? _previous! : _current;
+          return Opacity(
+            opacity: disable ? 1 : opacity,
+            child: Text(
+              text,
+              key: ValueKey(showingPrevious ? 'prev-$text' : 'cur-$text'),
+              textAlign: widget.textAlign,
+              style: widget.style,
             ),
-          ),
-        );
-      },
-      child: Text(
-        label,
-        key: ValueKey(label),
-        textAlign: textAlign,
-        style: style,
+          );
+        },
       ),
     );
   }

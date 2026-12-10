@@ -1,0 +1,659 @@
+import 'dart:math' as math;
+
+import 'package:flutter/material.dart';
+import 'package:flutter/physics.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../core/app_version.dart';
+import '../../core/formatters.dart';
+import '../../core/measure_unit.dart';
+import '../../core/motion.dart';
+import '../../core/theme_tokens.dart';
+import '../../state/app_controller.dart';
+import '../../ui/entity_icon.dart';
+import '../../ui/pinned_header.dart';
+import '../../ui/sheet.dart';
+import '../../ui/widgets.dart';
+
+/// 应用包名（与 `android/app/build.gradle.kts` 的 `applicationId` 一致）。
+const String kPackageName = 'com.myhours.app';
+
+/// 项目仓库地址。
+const String kRepoUrl = 'github.com/hiocobueno653-pixel/my-hours';
+
+/// 关于时页：品牌区、版本与数据说明、开源致谢与隐私承诺。
+class AboutPage extends ConsumerStatefulWidget {
+  const AboutPage({super.key, required this.onBack});
+
+  final VoidCallback onBack;
+
+  @override
+  ConsumerState<AboutPage> createState() => _AboutPageState();
+}
+
+class _AboutPageState extends ConsumerState<AboutPage>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _spin = AnimationController.unbounded(
+    vsync: this,
+    value: 0.0,
+  );
+  int _tapCount = 0;
+  DateTime? _lastTap;
+
+  @override
+  void dispose() {
+    _spin.dispose();
+    super.dispose();
+  }
+
+  String get _variantLabel => kHoursOnly ? '仅工时版' : '完整版';
+
+  String get _buildSummary => '$_variantLabel · $kPackageName';
+
+  void _copy(String text, String hint) {
+    Clipboard.setData(ClipboardData(text: text));
+    HapticFeedback.selectionClick();
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(hint), behavior: SnackBarBehavior.floating),
+    );
+  }
+
+  /// 图标连点 5 次触发「时光印记」彩蛋；日常点击只做一次轻弹。
+  void _onIconTap() {
+    final now = DateTime.now();
+    final last = _lastTap;
+    if (last == null || now.difference(last) > const Duration(seconds: 2)) {
+      _tapCount = 0;
+    }
+    _lastTap = now;
+    _tapCount++;
+    final disable = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    if (_tapCount < 5) {
+      HapticFeedback.lightImpact();
+      _rotate(_spin.value + 0.10, disable);
+      return;
+    }
+    _tapCount = 0;
+    HapticFeedback.mediumImpact();
+    _rotate(_spin.value + 1.0, disable);
+    Future<void>.delayed(Timings.slow, () {
+      if (!mounted) return;
+      HapticFeedback.heavyImpact();
+      _showTimeImprint();
+    });
+  }
+
+  void _rotate(double target, bool disable) {
+    if (disable) {
+      _spin.value = target;
+      return;
+    }
+    _spin.animateWith(
+      SpringSimulation(LiquidSprings.bouncy, _spin.value, target, 0),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    return Scaffold(
+      backgroundColor: colors.page,
+      body: AppPageBackground(
+        child: LiquidBackdropScaffold(
+          body: ListView(
+            physics: const BouncingScrollPhysics(
+              parent: AlwaysScrollableScrollPhysics(),
+            ),
+            padding: EdgeInsets.only(
+              top: PinnedSubHeader.contentTopPadding(context) + Gaps.lg,
+              bottom: MediaQuery.paddingOf(context).bottom + 40,
+            ),
+            children: [
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: Gaps.lg),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _BrandBlock(
+                      spin: _spin,
+                      onIconTap: _onIconTap,
+                      variantLabel: _variantLabel,
+                      onVersionTap: () => _copy(
+                        '时页 TIMEPAGE v$kAppVersion · $_buildSummary',
+                        '已复制版本信息',
+                      ),
+                      onChangelog: _showChangelog,
+                    ),
+                    const SizedBox(height: Gaps.xl),
+                    const SectionHeading(title: '版本与数据'),
+                    GlassCard(
+                      padding: const EdgeInsets.symmetric(vertical: 4),
+                      child: Column(
+                        children: [
+                          ListRow(
+                            title: '本地存储机制',
+                            subtitle: '应用私有 JSON · 三代容错备份 · 7 天每日快照',
+                            leading: const LineIconBadge(
+                              icon: Icons.shield_outlined,
+                            ),
+                            showChevron: true,
+                            onTap: _showStorageInfo,
+                          ),
+                          Divider(
+                            height: 1,
+                            color: colors.divider,
+                            indent: 64,
+                            endIndent: 16,
+                          ),
+                          ListRow(
+                            title: '当前构建信息',
+                            subtitle: _buildSummary,
+                            leading: const LineIconBadge(
+                              icon: Icons.memory_rounded,
+                            ),
+                            trailing: const Icon(
+                              Icons.copy_rounded,
+                              size: 16,
+                              color: Colors.transparent,
+                            ),
+                            onTap: () => _copy(_buildSummary, '已复制构建信息'),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: Gaps.lg),
+                    const SectionHeading(title: '更多'),
+                    GlassCard(
+                      padding: const EdgeInsets.symmetric(vertical: 4),
+                      child: Column(
+                        children: [
+                          ListRow(
+                            title: '项目仓库',
+                            subtitle: kRepoUrl,
+                            leading: const LineIconBadge(
+                              icon: Icons.code_rounded,
+                            ),
+                            showChevron: true,
+                            onTap: () => _copy('https://$kRepoUrl', '已复制仓库链接'),
+                          ),
+                          Divider(
+                            height: 1,
+                            color: colors.divider,
+                            indent: 64,
+                            endIndent: 16,
+                          ),
+                          ListRow(
+                            title: '开源许可',
+                            subtitle:
+                                'Flutter、Riverpod、FluidGlass、Fluent Emoji',
+                            leading: const LineIconBadge(
+                              icon: Icons.article_outlined,
+                            ),
+                            showChevron: true,
+                            onTap: _showLicenses,
+                          ),
+                          Divider(
+                            height: 1,
+                            color: colors.divider,
+                            indent: 64,
+                            endIndent: 16,
+                          ),
+                          ListRow(
+                            title: '隐私承诺',
+                            subtitle: '数据 100% 留存本机，零追踪、零上传',
+                            leading: const LineIconBadge(
+                              icon: Icons.lock_outline_rounded,
+                            ),
+                            showChevron: true,
+                            onTap: _showPrivacy,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          overlays: [
+            Positioned(
+              top: 0,
+              left: 0,
+              right: 0,
+              child: PinnedSubHeader(title: '关于', onBack: widget.onBack),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _showInfoSheet(String title, List<Widget> children) {
+    showAppSheet<void>(
+      context: context,
+      builder: (sheetContext) => SheetScaffold(
+        title: title,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(Gaps.lg, 0, Gaps.lg, Gaps.lg),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: children,
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _showChangelog() {
+    _showInfoSheet('更新日志', [
+      for (final entry in _changelog) ...[
+        _ChangelogEntry(version: entry.$1, notes: entry.$2),
+        const SizedBox(height: Gaps.md),
+      ],
+    ]);
+  }
+
+  void _showStorageInfo() {
+    _showInfoSheet('本地存储机制', [
+      _InfoParagraph(
+        title: '应用私有 JSON',
+        body: '所有记录写入应用私有目录下的单个 JSON 文件，不经过任何服务器。',
+      ),
+      const SizedBox(height: Gaps.md),
+      _InfoParagraph(title: '三代容错备份', body: '每次写盘后保留最近三代完整备份，写到一半被中断也能从上一代恢复。'),
+      const SizedBox(height: Gaps.md),
+      _InfoParagraph(
+        title: '7 天每日快照',
+        body: '每天首次启动自动留一份快照，误删或覆盖后可以回到 7 天内的任意一天。',
+      ),
+    ]);
+  }
+
+  void _showLicenses() {
+    _showInfoSheet('开源许可', [
+      for (final entry in _licenses) ...[
+        _InfoParagraph(title: entry.$1, body: entry.$2),
+        const SizedBox(height: Gaps.md),
+      ],
+    ]);
+  }
+
+  void _showPrivacy() {
+    _showInfoSheet('隐私承诺', [
+      _InfoParagraph(
+        title: '数据 100% 留存本机',
+        body: '时页不申请账号、不联网、不收集设备信息；导出与分享完全由你手动触发。',
+      ),
+      const SizedBox(height: Gaps.md),
+      _InfoParagraph(title: '删除即删除', body: '卸载应用或清空数据后，本机不再保留任何记录；备份文件由你自己保管。'),
+    ]);
+  }
+
+  /// 时光印记彩蛋：相伴天数、历史总工时与两条等价换算。
+  void _showTimeImprint() {
+    final records = ref.read(recordsProvider);
+    final entries = ref.read(entriesProvider);
+    DateTime? earliest;
+    var totalHours = 0.0;
+    for (final record in records) {
+      final date = DateTime.tryParse(record.date);
+      if (date != null && (earliest == null || date.isBefore(earliest))) {
+        earliest = date;
+      }
+      totalHours += record.hours;
+    }
+    for (final entry in entries) {
+      final date = DateTime.tryParse(entry.date);
+      if (date != null && (earliest == null || date.isBefore(earliest))) {
+        earliest = date;
+      }
+    }
+    final now = DateTime.now();
+    final days = earliest == null
+        ? 0
+        : now
+                  .difference(
+                    DateTime(earliest.year, earliest.month, earliest.day),
+                  )
+                  .inDays +
+              1;
+    final unit = context.unit;
+    final equivalences = totalHours <= 0
+        ? const <String>[]
+        : <String>[
+            '≈ ${(totalHours / 8).toStringAsFixed(1)} 个标准工作日',
+            '≈ ${(totalHours / 2).round()} 部电影的时间',
+          ];
+    showAppSheet<void>(
+      context: context,
+      builder: (sheetContext) => SheetScaffold(
+        title: '时光印记',
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(Gaps.lg, 0, Gaps.lg, Gaps.lg),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                earliest == null ? '时间正等你落笔。' : '我们已经相伴 $days 天。',
+                style: TextStyle(
+                  fontSize: TypeScale.title,
+                  fontWeight: FontWeight.w700,
+                  color: sheetContext.colors.text,
+                ),
+              ),
+              const SizedBox(height: Gaps.sm),
+              Text(
+                totalHours <= 0
+                    ? '还没有记录——第一条记录会是最好的开始。'
+                    : '历史累计 ${formatHoursValue(totalHours)}${unit.name}。',
+                style: TextStyle(
+                  fontSize: TypeScale.label,
+                  color: sheetContext.colors.text2,
+                ),
+              ),
+              if (equivalences.isNotEmpty) ...[
+                const SizedBox(height: Gaps.md),
+                for (final line in equivalences) ...[
+                  Row(
+                    children: [
+                      Icon(
+                        Icons.auto_awesome_outlined,
+                        size: 15,
+                        color: sheetContext.colors.primary,
+                      ),
+                      const SizedBox(width: 6),
+                      Text(
+                        line,
+                        style: TextStyle(
+                          fontSize: TypeScale.label,
+                          color: sheetContext.colors.text2,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                ],
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+const List<(String, List<String>)> _changelog = [
+  ('1.8.5', ['轻秩序视觉重构与双轨图标体系', '内置计算器键盘记账', '异步串行落盘与防抖写入']),
+  ('1.8.4', ['统一顶底渐进柔雾遮罩', '全站液态玻璃材质令牌', '修复顶栏与底栏遮罩硬切线']),
+  ('1.8.3', ['弹簧形变计时按钮与光晕', '固定顶底 Sheet 与日期胶囊', '无障碍点击热区放大']),
+  ('1.8.0', ['iOS 26 液态玻璃全站改版', '水滴弹簧动效体系', '减少动效模式支持']),
+];
+
+const List<(String, String)> _licenses = [
+  ('Flutter', 'BSD-3-Clause · Google'),
+  ('Riverpod', 'MIT · Remi Rousselet'),
+  ('FluidGlass', 'Apache-2.0'),
+  ('Fluent Emoji（3D 图标）', 'MIT · Microsoft'),
+  ('Outfit 字体', 'SIL Open Font License 1.1'),
+];
+
+class _BrandBlock extends StatelessWidget {
+  const _BrandBlock({
+    required this.spin,
+    required this.onIconTap,
+    required this.onVersionTap,
+    required this.onChangelog,
+    required this.variantLabel,
+  });
+
+  final Animation<double> spin;
+  final VoidCallback onIconTap;
+  final VoidCallback onVersionTap;
+  final VoidCallback onChangelog;
+  final String variantLabel;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final iconShape = Radii.shape(26);
+    return Column(
+      children: [
+        GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: onIconTap,
+          child: AnimatedBuilder(
+            animation: spin,
+            builder: (context, child) =>
+                Transform.rotate(angle: spin.value * 2 * math.pi, child: child),
+            child: Container(
+              width: 88,
+              height: 88,
+              decoration: ShapeDecoration(
+                color: colors.card,
+                shape: iconShape,
+                shadows: context.floatingShadows,
+              ),
+              child: ClipPath(
+                clipper: ShapeBorderClipper(shape: iconShape),
+                child: Image.asset(
+                  'assets/brand/app_icon.png',
+                  fit: BoxFit.cover,
+                  errorBuilder: (context, error, stackTrace) => Icon(
+                    Icons.schedule_rounded,
+                    size: 40,
+                    color: colors.primary,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(height: Gaps.lg),
+        Text(
+          '时页 TIMEPAGE',
+          textAlign: TextAlign.center,
+          style: TextStyle(
+            fontSize: TypeScale.section,
+            fontWeight: FontWeight.w700,
+            color: colors.text,
+          ),
+        ),
+        const SizedBox(height: Gaps.sm),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Pressable(
+              onTap: onVersionTap,
+              shape: Radii.pillShape,
+              pressedScale: 0.96,
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 5,
+                ),
+                decoration: ShapeDecoration(
+                  color: colors.primary,
+                  shape: Radii.pillShape,
+                ),
+                child: Text(
+                  'v$kAppVersion',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: colors.onPrimary,
+                    fontFeatures: tabularFigures,
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(width: Gaps.sm),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+              decoration: ShapeDecoration(
+                color: colors.block,
+                shape: Radii.pillShape,
+              ),
+              child: Text(
+                variantLabel,
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: colors.text2,
+                ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: Gaps.md),
+        Text(
+          '记录时间，记下生活。',
+          textAlign: TextAlign.center,
+          style: TextStyle(fontSize: TypeScale.label, color: colors.text2),
+        ),
+        const SizedBox(height: 2),
+        Text(
+          '纯本地离线存储，无账号、无广告。',
+          textAlign: TextAlign.center,
+          style: TextStyle(fontSize: TypeScale.label, color: colors.text2),
+        ),
+        const SizedBox(height: Gaps.lg),
+        Pressable(
+          onTap: onChangelog,
+          shape: Radii.pillShape,
+          pressedScale: 0.97,
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
+            decoration: ShapeDecoration(
+              color: colors.card,
+              shape: Radii.pillShape.copyWith(
+                side: BorderSide(color: colors.cardBorder, width: 0.5),
+              ),
+              shadows: context.shadows,
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.history_rounded, size: 16, color: colors.text2),
+                const SizedBox(width: 6),
+                Text(
+                  '查看更新日志',
+                  style: TextStyle(
+                    fontSize: TypeScale.label,
+                    fontWeight: FontWeight.w600,
+                    color: colors.text,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _ChangelogEntry extends StatelessWidget {
+  const _ChangelogEntry({required this.version, required this.notes});
+
+  final String version;
+  final List<String> notes;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Text(
+              'v$version',
+              style: TextStyle(
+                fontSize: TypeScale.label,
+                fontWeight: FontWeight.w700,
+                color: colors.text,
+                fontFeatures: tabularFigures,
+              ),
+            ),
+            if (version == kAppVersion) ...[
+              const SizedBox(width: 6),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                decoration: ShapeDecoration(
+                  color: colors.primaryContainer,
+                  shape: Radii.pillShape,
+                ),
+                child: Text(
+                  '当前',
+                  style: TextStyle(
+                    fontSize: TypeScale.micro,
+                    fontWeight: FontWeight.w600,
+                    color: colors.onPrimaryContainer,
+                  ),
+                ),
+              ),
+            ],
+          ],
+        ),
+        const SizedBox(height: 4),
+        for (final note in notes)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 2),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('· ', style: TextStyle(color: colors.text3, fontSize: 13)),
+                Expanded(
+                  child: Text(
+                    note,
+                    style: TextStyle(
+                      fontSize: TypeScale.label,
+                      color: colors.text2,
+                      height: 1.4,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+class _InfoParagraph extends StatelessWidget {
+  const _InfoParagraph({required this.title, required this.body});
+
+  final String title;
+  final String body;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          title,
+          style: TextStyle(
+            fontSize: TypeScale.label,
+            fontWeight: FontWeight.w700,
+            color: colors.text,
+          ),
+        ),
+        const SizedBox(height: 3),
+        Text(
+          body,
+          style: TextStyle(
+            fontSize: TypeScale.label,
+            color: colors.text2,
+            height: 1.45,
+          ),
+        ),
+      ],
+    );
+  }
+}

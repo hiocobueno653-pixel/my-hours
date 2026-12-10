@@ -15,6 +15,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/physics.dart';
 import 'package:flutter/services.dart';
 
+import '../core/formatters.dart';
 import '../core/motion.dart';
 import '../core/theme_tokens.dart';
 import '../platform/back_navigation.dart';
@@ -131,6 +132,7 @@ class SheetScaffold extends StatefulWidget {
     this.footer,
     this.titleWidget,
     this.guard,
+    this.header,
     this.maxHeightFactor = 0.92,
   });
 
@@ -144,6 +146,10 @@ class SheetScaffold extends StatefulWidget {
 
   /// 返回 true 表示「有未保存修改」，此时不关闭并给出提示。
   final bool Function()? guard;
+
+  /// 固定头部：位于标题行与滚动正文之间，**不参与滚动、不可被挤压**。
+  final Widget? header;
+
   final double maxHeightFactor;
 
   @override
@@ -421,6 +427,11 @@ class _SheetScaffoldState extends State<SheetScaffold>
               ],
             ),
           ),
+          if (widget.header != null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(Gaps.xl, 0, Gaps.xl, Gaps.sm),
+              child: widget.header!,
+            ),
           if (widget.footer == null)
             Flexible(
               child: SingleChildScrollView(
@@ -593,6 +604,63 @@ class FormRow extends StatelessWidget {
 }
 
 /// 快捷档位（工时/金额）。
+/// 单行快捷金额条：横向可滚动，杜绝最后一个胶囊换行成孤儿按钮。
+class QuickChipStrip extends StatelessWidget {
+  const QuickChipStrip({
+    super.key,
+    required this.values,
+    required this.onSelect,
+    this.suffix,
+  });
+
+  final List<double> values;
+  final ValueChanged<double> onSelect;
+  final String? suffix;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    return SizedBox(
+      height: 38,
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        physics: const BouncingScrollPhysics(),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (var i = 0; i < values.length; i++) ...[
+              if (i > 0) const SizedBox(width: Gaps.sm),
+              Pressable(
+                onTap: () => onSelect(values[i]),
+                haptic: false,
+                shape: Radii.pillShape,
+                pressedScale: 0.94,
+                child: Container(
+                  height: 34,
+                  alignment: Alignment.center,
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  decoration: ShapeDecoration(
+                    color: colors.block,
+                    shape: Radii.pillShape,
+                  ),
+                  child: Text(
+                    '${values[i] == values[i].roundToDouble() ? values[i].toInt().toString() : values[i]}${suffix ?? ''}',
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w500,
+                      color: colors.text2,
+                      fontFeatures: tabularFigures,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
 class QuickChips extends StatelessWidget {
   const QuickChips({
     super.key,

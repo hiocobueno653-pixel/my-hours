@@ -6,10 +6,9 @@ library;
 
 import 'dart:async';
 import 'dart:math' as math;
-import 'dart:ui' show ImageFilter, lerpDouble;
+import 'dart:ui' show lerpDouble;
 
 import 'package:flutter/material.dart';
-import 'package:flutter/physics.dart';
 import 'package:flutter/services.dart';
 
 import '../core/motion.dart';
@@ -121,22 +120,18 @@ class _DropletGlassMenuRoute extends PopupRoute<void> {
         reverseDuration: Duration.zero,
       );
     }
-    return AnimationController.unbounded(vsync: navigator!, value: 0.0);
+    // 标准苹果/Fluent 风格：200ms 锚点缩放淡入，150ms 收起，无形变、无裁切。
+    return AnimationController(
+      vsync: navigator!,
+      duration: const Duration(milliseconds: 200),
+      reverseDuration: const Duration(milliseconds: 150),
+    );
   }
 
   @override
   Simulation? createSimulation({required bool forward}) {
-    if (disableAnimations) return null;
-    if (forward) {
-      final spring = LiquidSprings.dropletBloom;
-      return SpringSimulation(spring, 0.0, 1.0, 0.45);
-    }
-    final spring = SpringDescription.withDampingRatio(
-      mass: 1.0,
-      stiffness: 520.0,
-      ratio: 0.96,
-    );
-    return SpringSimulation(spring, controller!.value, 0.0, 0.0);
+    // 不再用弹簧形变：曲线在 overlay 里用 easeOutCubic 统一处理。
+    return null;
   }
 
   @override
@@ -193,7 +188,11 @@ class _DropletGlassMenuOverlayState extends State<_DropletGlassMenuOverlay> {
     final screen = media.size;
     final safeTop = media.padding.top + 12;
     final safeBottom = screen.height - media.padding.bottom - 20;
-    final width = math.min(widget.panelWidth, screen.width - 40);
+    // 首帧视口可能为 0：宽度必须是 0 以上的值，否则会抛出负约束断言。
+    final width = math.min(
+      widget.panelWidth,
+      math.max(0.0, screen.width - 40),
+    );
     final estimatedHeight = _estimateMenuHeight(widget.items)
         .clamp(80.0, screen.height * 0.68);
 
@@ -236,26 +235,21 @@ class _DropletGlassMenuOverlayState extends State<_DropletGlassMenuOverlay> {
                 final raw = widget.disableAnimations
                     ? 1.0
                     : widget.animation.value;
-                final t = raw.clamp(0.0, 1.0);
-                final opacity = widget.disableAnimations
+                final eased = Curves.easeOutCubic.transform(
+                  raw.clamp(0.0, 1.0),
+                );
+                final scale = widget.disableAnimations
                     ? 1.0
-                    : (t / 0.22).clamp(0.0, 1.0);
-                final pullShift = widget.disableAnimations
-                    ? 0.0
-                    : (1.0 - Curves.easeOutCubic.transform(t)) *
-                          (anchorOnTop ? -18.0 : 18.0);
-
+                    : lerpDouble(0.90, 1.0, eased)!;
                 return Opacity(
-                  opacity: opacity,
-                  child: Transform.translate(
-                    offset: Offset(0, pullShift),
-                    child: _DropletMenuSurface(
-                      rawProgress: raw,
-                      anchorOnTop: anchorOnTop,
-                      anchorOnRight: anchorOnRight,
-                      disableAnimations: widget.disableAnimations,
-                      child: child!,
+                  opacity: widget.disableAnimations ? 1.0 : eased,
+                  child: Transform.scale(
+                    alignment: Alignment(
+                      anchorOnRight ? 1.0 : -1.0,
+                      anchorOnTop ? -1.0 : 1.0,
                     ),
+                    scale: scale,
+                    child: _DropletMenuSurface(child: child!),
                   ),
                 );
               },
@@ -360,386 +354,45 @@ class _DropletGlassMenuOverlayState extends State<_DropletGlassMenuOverlay> {
 }
 
 class _DropletMenuSurface extends StatelessWidget {
-  const _DropletMenuSurface({
-    required this.rawProgress,
-    required this.anchorOnTop,
-    required this.anchorOnRight,
-    required this.disableAnimations,
-    required this.child,
-  });
+  const _DropletMenuSurface({required this.child});
 
-  static final ImageFilter _menuBlur = ImageFilter.blur(
-    sigmaX: AppGlassTokens.overlaySigma,
-    sigmaY: AppGlassTokens.overlaySigma,
-  );
-
-  final double rawProgress;
-  final bool anchorOnTop;
-  final bool anchorOnRight;
-  final bool disableAnimations;
   final Widget child;
 
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
     final isDark = colors.isDark;
-    final highContrast = MediaQuery.maybeOf(context)?.highContrast ?? false;
-    final surface = AppGlassTokens.overlayFill(
-      colors,
-      highContrast: highContrast,
+    final fill = isDark
+        ? const Color(0xFF1B2436)
+        : Colors.white.withValues(alpha: 0.96);
+    final border = isDark
+        ? Colors.white.withValues(alpha: 0.08)
+        : const Color(0xFF111827).withValues(alpha: 0.06);
+    final shape = RoundedSuperellipseBorder(
+      borderRadius: BorderRadius.circular(19),
     );
-    final t = rawProgress.clamp(0.0, 1.0);
-    final overshoot = math.max(0.0, rawProgress - 1.0);
-    final widthEase = (Curves.easeOutCubic.transform(t) + overshoot * 0.48)
-        .clamp(0.0, 1.05);
-    final heightEase = (Curves.easeOutQuart.transform(t) + overshoot * 0.72)
-        .clamp(0.0, 1.06);
-    final contentScaleX = disableAnimations
-        ? 1.0
-        : lerpDouble(0.56, 1.0, widthEase)!.clamp(0.45, 1.05);
-    final contentScaleY = disableAnimations
-        ? 1.0
-        : lerpDouble(0.52, 1.0, heightEase)!.clamp(0.45, 1.06);
-    final contentAlign = Alignment(
-      anchorOnRight ? 1.0 : -1.0,
-      anchorOnTop ? -1.0 : 1.0,
-    );
-
-    final Widget innerContent = disableAnimations || t > 0.988
-        ? child
-        : Transform(
-            alignment: contentAlign,
-            transform: Matrix4.diagonal3Values(
-              contentScaleX,
-              contentScaleY,
-              1.0,
-            ),
-            child: child,
-          );
-    final surfaceBody = ColoredBox(color: surface, child: innerContent);
-
-    return CustomPaint(
-      painter: _LiquidDropletShadowPainter(
-        rawProgress: rawProgress,
-        anchorOnTop: anchorOnTop,
-        anchorOnRight: anchorOnRight,
-        isDark: isDark,
-        disableAnimations: disableAnimations,
+    return DecoratedBox(
+      decoration: ShapeDecoration(
+        color: fill,
+        shape: shape.copyWith(side: BorderSide(color: border, width: 0.5)),
+        shadows: [
+          // 苹果式双层弥散投影：近层贴地、远层托起。
+          BoxShadow(
+            color: Colors.black.withValues(alpha: isDark ? 0.30 : 0.06),
+            blurRadius: 8,
+            offset: const Offset(0, 2),
+          ),
+          BoxShadow(
+            color: Colors.black.withValues(alpha: isDark ? 0.42 : 0.10),
+            blurRadius: 32,
+            offset: const Offset(0, 12),
+          ),
+        ],
       ),
-      foregroundPainter: highContrast
-          ? null
-          : _LiquidDropletRimPainter(
-              rawProgress: rawProgress,
-              anchorOnTop: anchorOnTop,
-              anchorOnRight: anchorOnRight,
-              isDark: isDark,
-              disableAnimations: disableAnimations,
-            ),
-      child: ClipPath(
-        clipper: _LiquidDropletClipper(
-          rawProgress: rawProgress,
-          anchorOnTop: anchorOnTop,
-          anchorOnRight: anchorOnRight,
-          disableAnimations: disableAnimations,
-        ),
-        child: highContrast || disableAnimations
-            ? surfaceBody
-            : BackdropFilter(filter: _menuBlur, child: surfaceBody),
-      ),
+      child: child,
     );
   }
 }
-
-/// 液态水滴三段形态路径生成器：
-/// 1) 触点水滴拉出（锚点角尖收、对角水腹圆润鼓胀）；
-/// 2) 脱离触点后的饱满椭圆水珠；
-/// 3) 弹簧回弹定型为连续曲率超椭圆玻璃卡片。
-Path buildLiquidDropletPath(
-  Size size, {
-  required double rawProgress,
-  required bool anchorOnTop,
-  required bool anchorOnRight,
-  required bool disableAnimations,
-}) {
-  final width = size.width;
-  final height = size.height;
-  if (width <= 0 || height <= 0) return Path();
-  if (disableAnimations || (rawProgress - 1.0).abs() < 0.001) {
-    return Path()..addRSuperellipse(
-      RSuperellipse.fromRectAndRadius(
-        Offset.zero & size,
-        const Radius.circular(22),
-      ),
-    );
-  }
-
-  final t = rawProgress.clamp(0.0, 1.0);
-  final overshoot = math.max(0.0, rawProgress - 1.0);
-  final widthEase = (Curves.easeOutCubic.transform(t) + overshoot * 0.48).clamp(
-    0.0,
-    1.05,
-  );
-  final heightEase = (Curves.easeOutQuart.transform(t) + overshoot * 0.72)
-      .clamp(0.0, 1.06);
-
-  final startW = math.min(width * 0.34, 58.0);
-  final startH = math.min(height * 0.24, 42.0);
-  final curW = lerpDouble(startW, width, widthEase)!.clamp(24.0, width * 1.06);
-  final curH = lerpDouble(
-    startH,
-    height,
-    heightEase,
-  )!.clamp(24.0, height * 1.06);
-
-  final rectLeft = anchorOnRight ? (width - curW) : 0.0;
-  final rectTop = anchorOnTop ? 0.0 : (height - curH);
-  final rect = Rect.fromLTWH(rectLeft, rectTop, curW, curH);
-
-  final teardrop = math.sin(((t - 0.02) / 0.62).clamp(0.0, 1.0) * math.pi);
-  final ovalness =
-      1.0 -
-      Curves.easeInOutCubic.transform(((t - 0.30) / 0.64).clamp(0.0, 1.0));
-
-  final minDim = math.min(curW, curH);
-  final finalR = math.min(22.0, minDim * 0.44);
-  final maxR = minDim * 0.495;
-
-  final bellyR = lerpDouble(finalR, maxR, ovalness)!;
-  final sideR = lerpDouble(finalR, maxR * 0.94, ovalness)!;
-  final baseAnchorR = lerpDouble(finalR, maxR * 0.86, ovalness)!;
-  final pinchR = math.min(minDim * 0.11, 14.0);
-  final anchorR = lerpDouble(baseAnchorR, pinchR, teardrop * 0.94)!;
-
-  double rTL;
-  double rTR;
-  double rBR;
-  double rBL;
-  if (anchorOnTop && anchorOnRight) {
-    rTR = anchorR;
-    rBL = bellyR;
-    rTL = sideR;
-    rBR = sideR;
-  } else if (anchorOnTop && !anchorOnRight) {
-    rTL = anchorR;
-    rBR = bellyR;
-    rTR = sideR;
-    rBL = sideR;
-  } else if (!anchorOnTop && anchorOnRight) {
-    rBR = anchorR;
-    rTL = bellyR;
-    rTR = sideR;
-    rBL = sideR;
-  } else {
-    rBL = anchorR;
-    rTR = bellyR;
-    rTL = sideR;
-    rBR = sideR;
-  }
-
-  // 防止相邻圆角之和超出边长导致路径自交。
-  double scale = 1.0;
-  if (rTL + rTR > curW) scale = math.min(scale, curW / (rTL + rTR));
-  if (rBL + rBR > curW) scale = math.min(scale, curW / (rBL + rBR));
-  if (rTL + rBL > curH) scale = math.min(scale, curH / (rTL + rBL));
-  if (rTR + rBR > curH) scale = math.min(scale, curH / (rTR + rBR));
-  if (scale < 1.0) {
-    rTL *= scale;
-    rTR *= scale;
-    rBR *= scale;
-    rBL *= scale;
-  }
-
-  // 液体球润到超椭圆平滑过渡的贝塞尔控制柄系数。
-  final k = lerpDouble(0.61, 0.55228, ovalness)!;
-  final neckStretch = teardrop * 0.08 * minDim;
-  final l = rect.left;
-  final r = rect.right;
-  final top = rect.top;
-  final b = rect.bottom;
-
-  // 锚点角处沿两条邻边轻微收束，形成真实水滴颈弧。
-  final trTipX = (anchorOnTop && anchorOnRight) ? r : r;
-  final trTipY = (anchorOnTop && anchorOnRight) ? top : top;
-  final topPull = (anchorOnTop && anchorOnRight) ? neckStretch : 0.0;
-  final topLeftPull = (anchorOnTop && !anchorOnRight) ? neckStretch : 0.0;
-  final botRightPull = (!anchorOnTop && anchorOnRight) ? neckStretch : 0.0;
-  final botLeftPull = (!anchorOnTop && !anchorOnRight) ? neckStretch : 0.0;
-
-  final path = Path()
-    ..moveTo(l + rTL, top)
-    // 顶边 -> 右上角
-    ..lineTo(trTipX - rTR, trTipY)
-    ..cubicTo(
-      trTipX - rTR + rTR * k + topPull * 0.15,
-      trTipY,
-      trTipX,
-      trTipY + rTR - rTR * k - topPull * 0.15,
-      trTipX,
-      trTipY + rTR,
-    )
-    // 右边 -> 右下角
-    ..lineTo(r, b - rBR)
-    ..cubicTo(
-      r,
-      b - rBR + rBR * k + botRightPull * 0.15,
-      r - rBR + rBR * k + botRightPull * 0.15,
-      b,
-      r - rBR,
-      b,
-    )
-    // 底边 -> 左下角
-    ..lineTo(l + rBL, b)
-    ..cubicTo(
-      l + rBL - rBL * k - botLeftPull * 0.15,
-      b,
-      l,
-      b - rBL + rBL * k + botLeftPull * 0.15,
-      l,
-      b - rBL,
-    )
-    // 左边 -> 左上角
-    ..lineTo(l, top + rTL)
-    ..cubicTo(
-      l,
-      top + rTL - rTL * k - topLeftPull * 0.15,
-      l + rTL - rTL * k - topLeftPull * 0.15,
-      top,
-      l + rTL,
-      top,
-    )
-    ..close();
-  return path;
-}
-
-class _LiquidDropletClipper extends CustomClipper<Path> {
-  const _LiquidDropletClipper({
-    required this.rawProgress,
-    required this.anchorOnTop,
-    required this.anchorOnRight,
-    required this.disableAnimations,
-  });
-
-  final double rawProgress;
-  final bool anchorOnTop;
-  final bool anchorOnRight;
-  final bool disableAnimations;
-
-  @override
-  Path getClip(Size size) => buildLiquidDropletPath(
-    size,
-    rawProgress: rawProgress,
-    anchorOnTop: anchorOnTop,
-    anchorOnRight: anchorOnRight,
-    disableAnimations: disableAnimations,
-  );
-
-  @override
-  bool shouldReclip(_LiquidDropletClipper old) =>
-      old.rawProgress != rawProgress ||
-      old.anchorOnTop != anchorOnTop ||
-      old.anchorOnRight != anchorOnRight ||
-      old.disableAnimations != disableAnimations;
-}
-
-class _LiquidDropletShadowPainter extends CustomPainter {
-  const _LiquidDropletShadowPainter({
-    required this.rawProgress,
-    required this.anchorOnTop,
-    required this.anchorOnRight,
-    required this.isDark,
-    required this.disableAnimations,
-  });
-
-  final double rawProgress;
-  final bool anchorOnTop;
-  final bool anchorOnRight;
-  final bool isDark;
-  final bool disableAnimations;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final path = buildLiquidDropletPath(
-      size,
-      rawProgress: rawProgress,
-      anchorOnTop: anchorOnTop,
-      anchorOnRight: anchorOnRight,
-      disableAnimations: disableAnimations,
-    );
-    final alphaScale = disableAnimations ? 1.0 : rawProgress.clamp(0.0, 1.0);
-    canvas.drawPath(
-      path.shift(const Offset(0, 8)),
-      Paint()
-        ..color = const Color(0xFF0F172A)
-            .withValues(alpha: (isDark ? 0.42 : 0.11) * alphaScale)
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 14),
-    );
-  }
-
-  @override
-  bool shouldRepaint(_LiquidDropletShadowPainter old) =>
-      old.rawProgress != rawProgress ||
-      old.isDark != isDark ||
-      old.anchorOnTop != anchorOnTop ||
-      old.anchorOnRight != anchorOnRight;
-}
-
-class _LiquidDropletRimPainter extends CustomPainter {
-  const _LiquidDropletRimPainter({
-    required this.rawProgress,
-    required this.anchorOnTop,
-    required this.anchorOnRight,
-    required this.isDark,
-    required this.disableAnimations,
-  });
-
-  final double rawProgress;
-  final bool anchorOnTop;
-  final bool anchorOnRight;
-  final bool isDark;
-  final bool disableAnimations;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final path = buildLiquidDropletPath(
-      size,
-      rawProgress: rawProgress,
-      anchorOnTop: anchorOnTop,
-      anchorOnRight: anchorOnRight,
-      disableAnimations: disableAnimations,
-    );
-    final rect = Offset.zero & size;
-    final rimShader = LinearGradient(
-      begin: Alignment.topLeft,
-      end: Alignment.bottomRight,
-      colors: isDark
-          ? [
-              Colors.white.withValues(alpha: 0.22),
-              Colors.white.withValues(alpha: 0.07),
-              Colors.white.withValues(alpha: 0.12),
-            ]
-          : [
-              Colors.white.withValues(alpha: 0.86),
-              const Color(0xFF0F172A).withValues(alpha: 0.08),
-              const Color(0xFF0F172A).withValues(alpha: 0.05),
-            ],
-    ).createShader(rect);
-    canvas.drawPath(
-      path,
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.05
-        ..shader = rimShader,
-    );
-  }
-
-  @override
-  bool shouldRepaint(_LiquidDropletRimPainter old) =>
-      old.rawProgress != rawProgress ||
-      old.isDark != isDark ||
-      old.anchorOnTop != anchorOnTop ||
-      old.anchorOnRight != anchorOnRight;
-}
-
 class _GlassMenuRow extends StatelessWidget {
   const _GlassMenuRow({
     required this.action,
@@ -857,14 +510,11 @@ class _AccordionSubmenuItem extends StatelessWidget {
             : EdgeInsets.zero,
         decoration: expanded
             ? ShapeDecoration(
-                color: colors.isDark ? colors.block : colors.page,
-                shape: Radii.shape(12).copyWith(
-                  side: BorderSide(
-                    color: colors.isDark
-                        ? Colors.white.withValues(alpha: 0.08)
-                        : const Color(0xFF0F172A).withValues(alpha: 0.05),
-                  ),
-                ),
+                // 内嵌浅底块自然分隔：不再套一层带描边的外框卡片。
+                color: colors.isDark
+                    ? const Color(0xFF232E44)
+                    : const Color(0xFFF4F6FA),
+                shape: Radii.shape(12),
               )
             : null,
         child: Column(
@@ -993,22 +643,32 @@ class GlassSelectMenu<T> extends StatelessWidget {
         child: Pressable(
           onTap: () => _open(anchorContext),
           shape: Radii.pillShape,
-          pressedScale: 0.95,
+          pressedScale: 0.96,
           child: Container(
             constraints: const BoxConstraints(minHeight: 34),
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
             decoration: ShapeDecoration(
+              // 原生弹出菜单按钮质感：纯白/微亮表面 + 0.5px 清晰淡边 + 极轻底影。
               color: colors.isDark
-                  ? Colors.white.withValues(alpha: 0.08)
-                  : colors.block,
+                  ? const Color(0xFF1B2436)
+                  : Colors.white,
               shape: Radii.pillShape.copyWith(
                 side: BorderSide(
-                  color: colors.cardBorder.withValues(
-                    alpha: colors.isDark ? 0.65 : 0.55,
-                  ),
-                  width: 0.75,
+                  color: colors.isDark
+                      ? Colors.white.withValues(alpha: 0.10)
+                      : const Color(0xFF111827).withValues(alpha: 0.08),
+                  width: 0.5,
                 ),
               ),
+              shadows: [
+                BoxShadow(
+                  color: Colors.black.withValues(
+                    alpha: colors.isDark ? 0.24 : 0.05,
+                  ),
+                  blurRadius: 6,
+                  offset: const Offset(0, 1),
+                ),
+              ],
             ),
             child: Row(
               mainAxisSize: MainAxisSize.min,
@@ -1022,7 +682,11 @@ class GlassSelectMenu<T> extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(width: 4),
-                Icon(Icons.unfold_more_rounded, size: 16, color: colors.text3),
+                Icon(
+                  Icons.unfold_more_rounded,
+                  size: 17,
+                  color: colors.text2,
+                ),
               ],
             ),
           ),

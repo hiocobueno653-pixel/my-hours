@@ -16,7 +16,7 @@ import 'dart:io';
 /// iconKey -> Fluent Emoji 资产目录名。
 const Map<String, String> manifest = <String, String>{
   // 生活 / 支出
-  'food': 'Fork and knife with plate',
+  'food': 'Steaming bowl',
   'coffee': 'Hot beverage',
   'milk_tea': 'Bubble tea',
   'fruit': 'Red apple',
@@ -35,8 +35,8 @@ const Map<String, String> manifest = <String, String>{
   'rent': 'House with garden',
   'utilities': 'High voltage',
   'water': 'Droplet',
-  'medical': 'Hospital',
-  'medicine': 'Pill',
+  'medical': 'Pill',
+  'medicine': 'Adhesive bandage',
   'study': 'Books',
   'education': 'Graduation cap',
   'entertainment': 'Video game',
@@ -58,13 +58,14 @@ const Map<String, String> manifest = <String, String>{
   'savings': 'Coin',
   'invest': 'Chart increasing',
   'refund': 'Money with wings',
-  'reimburse': 'Receipt',
-  'other': 'Label',
+  'reimburse': 'Memo',
+  'other': 'Receipt',
   // 收入
   'salary': 'Money bag',
   'bonus': 'Trophy',
   'parttime': 'Briefcase',
   'transfer': 'Handshake',
+  'income_other': 'Dollar banknote',
   // 工作身份
   'work_site': 'Construction worker',
   'tutor': 'Backpack',

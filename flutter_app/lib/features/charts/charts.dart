@@ -545,7 +545,9 @@ class _BarPairPainter extends CustomPainter {
       }
       if (i < xLabelPainters.length) {
         final tp = xLabelPainters[i];
-        final x = (cx - tp.width / 2).clamp(0.0, size.width - tp.width);
+        const edgePadding = 2.0;
+        final maxLeft = math.max(0.0, size.width - tp.width - edgePadding);
+        final x = (cx - tp.width / 2).clamp(edgePadding, maxLeft).toDouble();
         tp.paint(canvas, Offset(x, chartHeight + 6));
       }
     }
@@ -1319,7 +1321,10 @@ class _TrendPainter extends CustomPainter {
             );
       final pillW = peakTp.width + 12;
       final pillH = peakTp.height + 5;
-      final px = (peak.dx - pillW / 2).clamp(0.0, size.width - pillW);
+      // 左右各留 4px：气泡文字与圆角必须 100% 完整露出，绝不贴边裁剪。
+      const edgePadding = 4.0;
+      final maxLeft = math.max(0.0, size.width - pillW - edgePadding);
+      final px = (peak.dx - pillW / 2).clamp(edgePadding, maxLeft);
       final py = math.max(0.0, peak.dy - pillH - 9);
       canvas.drawRRect(
         RRect.fromRectAndRadius(
@@ -1336,7 +1341,9 @@ class _TrendPainter extends CustomPainter {
 
     for (var i = 0; i < xLabelPainters.length; i++) {
       final tp = xLabelPainters[i];
-      final x = (step * i - tp.width / 2).clamp(0.0, size.width - tp.width);
+      final x = (step * i - tp.width / 2)
+          .clamp(2.0, math.max(2.0, size.width - tp.width - 2.0))
+          .toDouble();
       tp.paint(canvas, Offset(x, chartHeight + 5));
     }
   }

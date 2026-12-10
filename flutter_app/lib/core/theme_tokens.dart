@@ -405,6 +405,127 @@ ShapeDecoration studioHeroDecoration(
   );
 }
 
+/// 首页 Hero 卡的氛围表面。
+///
+/// 鲜明 = 主题色高亮主卡（前景反白）；氛围 / 柔和 = 低饱和主题柔雾底；
+/// 单色 = 浅岩灰渐变；深色模式统一为深邃主题微光。
+class HeroSurface {
+  const HeroSurface({
+    required this.gradient,
+    required this.foreground,
+    required this.foreground2,
+    required this.foreground3,
+    required this.stroke,
+    required this.well,
+    required this.accent,
+    required this.shadow,
+    required this.onSaturated,
+  });
+
+  /// 卡片主渐变（左上 → 右下）。
+  final List<Color> gradient;
+
+  /// 主数字与标题。
+  final Color foreground;
+
+  /// 次级说明。
+  final Color foreground2;
+
+  /// 角标、单位与最弱信息。
+  final Color foreground3;
+
+  /// 极细内高光描边。
+  final Color stroke;
+
+  /// 卡内嵌块（快捷胶囊槽、状态底）填充。
+  final Color well;
+
+  /// 进度环与高光用的强调色。
+  final Color accent;
+
+  /// 弥散影颜色。
+  final Color shadow;
+
+  /// 表面是否为高饱和主题色（此时所有前景必须反白）。
+  final bool onSaturated;
+}
+
+HeroSurface heroSurface(AppColors colors, AppColorStyle style) {
+  final primary = colors.primary;
+  if (colors.isDark) {
+    final tinted = style != AppColorStyle.monochrome;
+    return HeroSurface(
+      gradient: [
+        tinted
+            ? Color.lerp(colors.card, primary, 0.26)!
+            : Color.lerp(colors.card, Colors.white, 0.07)!,
+        tinted ? Color.lerp(colors.card, primary, 0.05)! : colors.card,
+      ],
+      foreground: colors.text,
+      foreground2: colors.text2,
+      foreground3: colors.text3,
+      stroke: Colors.white.withValues(alpha: 0.10),
+      well: Colors.white.withValues(alpha: 0.08),
+      accent: primary,
+      shadow: const Color(0x4D000000),
+      onSaturated: false,
+    );
+  }
+  return switch (style) {
+    AppColorStyle.vivid => _saturatedHero(colors),
+    AppColorStyle.atmospheric => _mistHero(colors, 0.86, 0.94),
+    AppColorStyle.soft => _mistHero(colors, 0.92, 0.97),
+    AppColorStyle.monochrome => HeroSurface(
+      gradient: const [Color(0xFFE8EBF2), Color(0xFFF8F9FC)],
+      foreground: colors.text,
+      foreground2: colors.text2,
+      foreground3: colors.text3,
+      stroke: Colors.white.withValues(alpha: 0.82),
+      well: Colors.white.withValues(alpha: 0.72),
+      accent: colors.primary,
+      shadow: const Color(0x140F172A),
+      onSaturated: false,
+    ),
+  };
+}
+
+HeroSurface _saturatedHero(AppColors colors) {
+  final primary = colors.primary;
+  final ink = colors.onPrimary;
+  return HeroSurface(
+    gradient: [
+      Color.lerp(primary, Colors.white, 0.08)!,
+      Color.lerp(primary, const Color(0xFF0B1220), 0.20)!,
+    ],
+    foreground: ink,
+    foreground2: ink.withValues(alpha: 0.84),
+    foreground3: ink.withValues(alpha: 0.64),
+    stroke: ink.withValues(alpha: 0.26),
+    well: ink.withValues(alpha: 0.16),
+    accent: ink,
+    shadow: Color.lerp(primary, Colors.black, 0.24)!.withValues(alpha: 0.30),
+    onSaturated: true,
+  );
+}
+
+HeroSurface _mistHero(AppColors colors, double topMix, double bottomMix) {
+  final primary = colors.primary;
+  return HeroSurface(
+    gradient: [
+      Color.lerp(primary, Colors.white, topMix)!,
+      Color.lerp(primary, Colors.white, bottomMix)!,
+    ],
+    foreground: colors.text,
+    foreground2: colors.text2,
+    foreground3: colors.text3,
+    stroke: Colors.white.withValues(alpha: 0.86),
+    well: Colors.white.withValues(alpha: 0.68),
+    accent: primary,
+    shadow: primary.withValues(alpha: 0.16),
+    onSaturated: false,
+  );
+}
+
 double _contrastRatio(Color a, Color b) {
   final la = a.computeLuminance();
   final lb = b.computeLuminance();

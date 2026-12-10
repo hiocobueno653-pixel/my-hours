@@ -19,6 +19,7 @@ import '../charts/charts.dart';
 import '../ledger/category_manager.dart';
 import '../work/budget_panel.dart';
 import '../work/wage_panel.dart';
+import 'about_page.dart';
 import 'backup_page.dart';
 import 'settings_page.dart';
 import 'theme_page.dart';
@@ -462,14 +463,46 @@ class MyView extends ConsumerWidget {
                           (close) => SettingsPage(onBack: close),
                         ),
                       ),
+                      Divider(
+                        height: 1,
+                        color: colors.divider,
+                        indent: 64,
+                        endIndent: 16,
+                      ),
+                      ListRow(
+                        title: '关于时页',
+                        subtitle: '版本、存储机制与开源致谢',
+                        leading: const LineIconBadge(
+                          icon: Icons.info_outline_rounded,
+                        ),
+                        showChevron: true,
+                        onTap: () => _openSubpage(
+                          context,
+                          (close) => AboutPage(onBack: close),
+                        ),
+                      ),
                     ],
                   ),
                 ),
                 const SizedBox(height: Gaps.xl),
                 Center(
-                  child: Text(
-                    '时页 TIMEPAGE · $kAppVersion · 数据完全本地保存',
-                    style: TextStyle(fontSize: 11.5, color: colors.text3),
+                  child: Pressable(
+                    onTap: () => _openSubpage(
+                      context,
+                      (close) => AboutPage(onBack: close),
+                    ),
+                    shape: Radii.pillShape,
+                    pressedScale: 0.97,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 6,
+                      ),
+                      child: Text(
+                        '时页 TIMEPAGE · $kAppVersion · 数据完全本地保存',
+                        style: TextStyle(fontSize: 11.5, color: colors.text3),
+                      ),
+                    ),
                   ),
                 ),
                 const SizedBox(height: Gaps.sm),

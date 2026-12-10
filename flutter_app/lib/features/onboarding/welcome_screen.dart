@@ -242,7 +242,11 @@ class _WelcomeHeading extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = context.colors;
     final dark = colors.isDark;
-    final width = math.min(260.0, MediaQuery.sizeOf(context).width - 96);
+    // 首帧视口可能还没上报尺寸（引擎给出 0×0），此时不能算出负宽度。
+    final width = math.min(
+      260.0,
+      math.max(0.0, MediaQuery.sizeOf(context).width - 96),
+    );
     return Column(
       children: [
         Stack(

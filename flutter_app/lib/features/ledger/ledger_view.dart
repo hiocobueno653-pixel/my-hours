@@ -1495,7 +1495,7 @@ class _EntryRow extends StatelessWidget {
                           entry.category,
                           isIncome: isIncome,
                         ),
-                    size: 38,
+                    size: 40,
                     fallbackIcon: visual.icon,
                   ),
                   const SizedBox(width: 12),
@@ -1854,16 +1854,9 @@ class _LedgerEditorSheetState extends ConsumerState<LedgerEditorSheet> {
     return SheetScaffold(
       title: widget.entry == null ? '记一笔' : '编辑账目',
       guard: () => _isDirty && !_submitted,
-      footer: _remarkFocused
-          ? null
-          : _AmountKeypad(
-              onDigit: _pressDigit,
-              onDot: _pressDot,
-              onOperator: _pressOperator,
-              onBackspace: _pressBackspace,
-              onConfirm: _save,
-            ),
-      child: Column(
+      // 固定头部：分段 + 大号金额 + 单行快捷金额，永远不被列表滚动挤压。
+      header: Column(
+        mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Segmented<LedgerType>(
@@ -1875,7 +1868,7 @@ class _LedgerEditorSheetState extends ConsumerState<LedgerEditorSheet> {
               _category = defaultCategoriesOf(type).first;
             }),
           ),
-          const SizedBox(height: Gaps.lg),
+          const SizedBox(height: Gaps.md),
           _AmountDisplay(operand: _operand, expression: expression),
           if (_error != null) ...[
             const SizedBox(height: Gaps.xs),
@@ -1885,96 +1878,132 @@ class _LedgerEditorSheetState extends ConsumerState<LedgerEditorSheet> {
               style: TextStyle(fontSize: 12.5, color: colors.expense),
             ),
           ],
-          const SizedBox(height: Gaps.md),
-          QuickChips(
+          const SizedBox(height: Gaps.sm),
+          QuickChipStrip(
             values: const [10, 20, 50, 100, 200, 500],
             onSelect: _applyQuickAmount,
           ),
-          const SizedBox(height: Gaps.lg),
-          _CategoryGrid(
-            categories: categories,
-            selected: _category,
-            iconKeyOf: (category) => _iconKeyOf(settings, category),
-            onSelect: (category) {
-              HapticFeedback.selectionClick();
-              setState(() => _category = category);
-            },
-            onManage: () => showCategoryManager(context),
-          ),
-          const SizedBox(height: Gaps.lg),
-          Row(
-            children: [
-              Pressable(
-                onTap: _pickDate,
-                shape: Radii.pillShape,
-                pressedScale: 0.95,
-                child: Container(
-                  height: 38,
-                  padding: const EdgeInsets.symmetric(horizontal: 12),
-                  decoration: ShapeDecoration(
-                    color: colors.block,
-                    shape: Radii.pillShape,
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        Icons.calendar_today_outlined,
-                        size: 15,
-                        color: colors.text2,
-                      ),
-                      const SizedBox(width: 6),
-                      Text(
-                        formatDateLabel(_date),
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w500,
-                          color: colors.text,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              const SizedBox(width: Gaps.sm),
-              Expanded(
-                child: Container(
-                  height: 38,
-                  padding: const EdgeInsets.symmetric(horizontal: Gaps.md),
-                  decoration: ShapeDecoration(
-                    color: colors.block,
-                    shape: Radii.pillShape,
-                  ),
-                  child: Center(
-                    child: TextField(
-                      key: const ValueKey('ledger-remark-field'),
-                      controller: _remark,
-                      focusNode: _remarkFocus,
-                      maxLength: maxLedgerRemarkLength,
-                      maxLines: 1,
-                      style: TextStyle(fontSize: 13.5, color: colors.text),
-                      decoration: InputDecoration(
-                        isDense: true,
-                        border: InputBorder.none,
-                        counterText: '',
-                        hintText: '备注（选填）',
-                        hintStyle: TextStyle(
-                          fontSize: 13.5,
-                          color: colors.text3,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
         ],
+      ),
+      // 键盘正上方的轻工具条：日期胶囊 + 一键备注；点备注时切系统键盘。
+      footer: _remarkFocused
+          ? null
+          : Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                _EditorToolbar(
+                  date: _date,
+                  remarkController: _remark,
+                  remarkFocus: _remarkFocus,
+                  onPickDate: _pickDate,
+                ),
+                const SizedBox(height: Gaps.sm),
+                _AmountKeypad(
+                  onDigit: _pressDigit,
+                  onDot: _pressDot,
+                  onOperator: _pressOperator,
+                  onBackspace: _pressBackspace,
+                  onConfirm: _save,
+                ),
+              ],
+            ),
+      child: _CategoryGrid(
+        categories: categories,
+        selected: _category,
+        iconKeyOf: (category) => _iconKeyOf(settings, category),
+        onSelect: (category) {
+          HapticFeedback.selectionClick();
+          setState(() => _category = category);
+        },
+        onManage: () => showCategoryManager(context),
       ),
     );
   }
 }
 
+/// 键盘上方的轻工具条：日期选择胶囊 + 备注输入框。
+class _EditorToolbar extends StatelessWidget {
+  const _EditorToolbar({
+    required this.date,
+    required this.remarkController,
+    required this.remarkFocus,
+    required this.onPickDate,
+  });
+
+  final String date;
+  final TextEditingController remarkController;
+  final FocusNode remarkFocus;
+  final VoidCallback onPickDate;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    return Row(
+      children: [
+        Pressable(
+          onTap: onPickDate,
+          shape: Radii.pillShape,
+          pressedScale: 0.95,
+          child: Container(
+            height: 38,
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            decoration: ShapeDecoration(
+              color: colors.block,
+              shape: Radii.pillShape,
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  Icons.calendar_today_outlined,
+                  size: 15,
+                  color: colors.text2,
+                ),
+                const SizedBox(width: 6),
+                Text(
+                  formatDateLabel(date),
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w500,
+                    color: colors.text,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(width: Gaps.sm),
+        Expanded(
+          child: Container(
+            height: 38,
+            padding: const EdgeInsets.symmetric(horizontal: Gaps.md),
+            decoration: ShapeDecoration(
+              color: colors.block,
+              shape: Radii.pillShape,
+            ),
+            child: Center(
+              child: TextField(
+                key: const ValueKey('ledger-remark-field'),
+                controller: remarkController,
+                focusNode: remarkFocus,
+                maxLength: maxLedgerRemarkLength,
+                maxLines: 1,
+                style: TextStyle(fontSize: 13.5, color: colors.text),
+                decoration: InputDecoration(
+                  isDense: true,
+                  border: InputBorder.none,
+                  counterText: '',
+                  hintText: '备注（选填）',
+                  hintStyle: TextStyle(fontSize: 13.5, color: colors.text3),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
 /// 居中超大号无框金额：等宽大数字是绝对焦点。
 class _AmountDisplay extends StatelessWidget {
   const _AmountDisplay({required this.operand, required this.expression});
@@ -2070,7 +2099,7 @@ class _CategoryGrid extends StatelessWidget {
             crossAxisCount: columns,
             mainAxisSpacing: 10,
             crossAxisSpacing: 6,
-            childAspectRatio: 0.86,
+            childAspectRatio: 0.78,
           ),
           itemBuilder: (context, index) {
             if (index == categories.length) {
@@ -2094,7 +2123,7 @@ class _CategoryGrid extends StatelessWidget {
               onTap: () => onSelect(category),
               child: EntityIcon(
                 iconKey: iconKeyOf(category),
-                size: 44,
+                size: 52,
                 selected: category == selected,
               ),
             );

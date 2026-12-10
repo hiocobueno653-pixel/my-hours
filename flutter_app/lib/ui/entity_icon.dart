@@ -70,6 +70,7 @@ const List<String> kEntityIconKeys = <String>[
   'tech_job',
   'service_job',
   'factory_job',
+  'income_other',
 ];
 
 /// 图标键 -> 资源路径。
@@ -87,6 +88,10 @@ String resolveCategoryIconKey(String category, {required bool isIncome}) {
   final label = category.trim();
   bool has(List<String> words) => words.any(label.contains);
 
+  // 内置分类先走精确表：保证每个内置分类 100% 唯一、绝不撞图。
+  final exact = _exactCategoryIcons[label];
+  if (exact != null) return exact;
+
   if (isIncome) {
     if (has(['工资', '薪', '结算'])) return 'salary';
     if (has(['奖金', '奖', '红包'])) return 'bonus';
@@ -96,7 +101,7 @@ String resolveCategoryIconKey(String category, {required bool isIncome}) {
     if (has(['报销'])) return 'reimburse';
     if (has(['转账', '收款'])) return 'transfer';
     if (has(['礼', '赠'])) return 'gift';
-    return 'salary';
+    return 'income_other';
   }
 
   if (has(['餐饮', '饭', '餐', '外卖', '食堂'])) return 'food';
@@ -117,7 +122,7 @@ String resolveCategoryIconKey(String category, {required bool isIncome}) {
   if (has(['房租', '租金', '房贷'])) return 'rent';
   if (has(['水电', '电费', '燃气', '物业'])) return 'utilities';
   if (has(['水费'])) return 'water';
-  if (has(['家居', '家具', '家电'])) return 'home';
+  if (has(['家居', '家具', '家电', '居住', '居家'])) return 'home';
   if (has(['医疗', '看病', '医院', '体检'])) return 'medical';
   if (has(['药'])) return 'medicine';
   if (has(['学习', '书', '资料'])) return 'study';
@@ -145,6 +150,25 @@ String resolveCategoryIconKey(String category, {required bool isIncome}) {
   return 'other';
 }
 
+/// 内置分类的固定图标键（唯一且互不重复）。
+const Map<String, String> _exactCategoryIcons = <String, String>{
+  // 支出
+  '餐饮': 'food',
+  '交通': 'transport',
+  '购物': 'shopping',
+  '居住': 'home',
+  '医疗': 'medical',
+  '学习': 'study',
+  '娱乐': 'entertainment',
+  '其他支出': 'other',
+  // 收入
+  '工资': 'salary',
+  '奖金': 'bonus',
+  '兼职': 'parttime',
+  '报销': 'reimburse',
+  '其他收入': 'income_other',
+};
+
 /// 工作名 -> 图标键（多份工作身份）。
 String resolveWorkIconKey(String name) {
   final label = name.trim();
@@ -165,7 +189,7 @@ class EntityIcon extends StatelessWidget {
   const EntityIcon({
     super.key,
     required this.iconKey,
-    this.size = 40,
+    this.size = 52,
     this.selected = false,
     this.fallbackIcon,
   });
@@ -182,11 +206,12 @@ class EntityIcon extends StatelessWidget {
     final colors = context.colors;
     final base = colors.isDark
         ? const Color(0xFF1E293B)
-        : const Color(0xFFF1F3F7);
+        : const Color(0xFFF2F4F8);
     final ring = selected
-        ? BorderSide(color: colors.primary, width: size >= 44 ? 2 : 1.6)
+        ? BorderSide(color: colors.primary, width: 1.8)
         : BorderSide.none;
-    final inner = size * 0.68;
+    // 图标占圆底 62%–68%，居中并垫一层极淡底部投影增强悬浮感。
+    final inner = size * 0.66;
     return Container(
       width: size,
       height: size,
@@ -204,16 +229,42 @@ class EntityIcon extends StatelessWidget {
               ]
             : null,
       ),
-      child: Image.asset(
-        entityIconAssetPath(iconKey),
-        width: inner,
-        height: inner,
-        fit: BoxFit.contain,
-        errorBuilder: (context, error, stackTrace) => Icon(
-          fallbackIcon ?? Icons.category_outlined,
-          size: size * 0.46,
-          color: colors.text2,
-        ),
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          Positioned(
+            bottom: inner * 0.02,
+            child: Container(
+              width: inner * 0.62,
+              height: inner * 0.14,
+              decoration: BoxDecoration(
+                color: Colors.black.withValues(
+                  alpha: colors.isDark ? 0.34 : 0.10,
+                ),
+                borderRadius: BorderRadius.circular(inner),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withValues(
+                      alpha: colors.isDark ? 0.30 : 0.10,
+                    ),
+                    blurRadius: inner * 0.14,
+                  ),
+                ],
+              ),
+            ),
+          ),
+          Image.asset(
+            entityIconAssetPath(iconKey),
+            width: inner,
+            height: inner,
+            fit: BoxFit.contain,
+            errorBuilder: (context, error, stackTrace) => Icon(
+              fallbackIcon ?? Icons.category_outlined,
+              size: size * 0.46,
+              color: colors.text2,
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -292,7 +343,7 @@ Future<String?> showEntityIconPicker(BuildContext context, {String? current}) {
                         child: Center(
                           child: EntityIcon(
                             iconKey: key,
-                            size: 44,
+                            size: 52,
                             selected: key == current,
                           ),
                         ),

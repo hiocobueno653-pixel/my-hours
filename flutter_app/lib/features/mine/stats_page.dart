@@ -15,6 +15,7 @@ import '../../state/app_controller.dart';
 import '../../ui/pinned_header.dart';
 import '../../ui/widgets.dart';
 import '../charts/charts.dart';
+import 'year_achievement_card.dart';
 
 /// 统计页：可作为一级 Tab（onBack == null）或二级页面（onBack != null）。
 class StatsPage extends ConsumerStatefulWidget {
@@ -257,6 +258,10 @@ class _StatsPageState extends ConsumerState<StatsPage> {
                     ),
                   ),
                 ),
+                const SizedBox(height: Gaps.lg),
+                const SectionHeading(title: '年度成就'),
+                const SizedBox(height: Gaps.sm),
+                YearAchievementCard(year: _year),
                 if (!kHoursOnly) ...[
                   const SizedBox(height: Gaps.cardGap),
                   _MonthNarrativeCard(

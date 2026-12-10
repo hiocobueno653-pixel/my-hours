@@ -1,11 +1,11 @@
-"""把 build/icons_src/*.png 压缩为 assets/icons/3d/<iconKey>.webp（128x128）。
+"""把 build/icons_src/*.png 压缩为 assets/icons/3d/<iconKey>.webp（160x160）。
 
 用法（在 flutter_app 目录下）：
     dart run tool/fetch_3d_icons.dart
     python tool/compress_icons.py
 
 依赖：Pillow（仅工具链依赖，不进入 pubspec.yaml）。
-总产物体积上限 1.5MB，超出直接失败。
+总产物体积上限 2MB，超出直接失败。
 """
 
 from __future__ import annotations
@@ -17,9 +17,9 @@ from PIL import Image
 
 SOURCE = Path("build/icons_src")
 TARGET = Path("assets/icons/3d")
-SIZE = 128
+SIZE = 160
 QUALITY = 82
-LIMIT_BYTES = 1_500_000
+LIMIT_BYTES = 2_000_000
 
 
 def main() -> int:

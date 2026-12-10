@@ -185,6 +185,13 @@ abstract final class LiquidSprings {
         ratio: 0.70,
       );
 
+  /// 计时胶囊的水平流体形变：约 320ms 落定，带一点表面张力。
+  static final SpringDescription chronograph =
+      SpringDescription.withDurationAndBounce(
+        duration: const Duration(milliseconds: 320),
+        bounce: 0.10,
+      );
+
   static final Curve bouncyCurve = SpringCurve(bouncy, seconds: 0.42);
   static final Curve snappyCurve = SpringCurve(snappy, seconds: 0.30);
   static final Curve smoothCurve = SpringCurve(smooth, seconds: 0.40);
