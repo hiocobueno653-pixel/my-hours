@@ -3,11 +3,13 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/app_version.dart';
 import '../../core/settings.dart';
 import '../../core/theme_tokens.dart';
 import '../../data/dates.dart';
 import '../../state/app_controller.dart';
 import '../../state/timer_controller.dart';
+import '../../ui/entity_icon.dart';
 import '../../ui/pinned_header.dart';
 import '../../ui/widgets.dart';
 import '../../ui/dialog.dart';
@@ -71,7 +73,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage>
                   parent: AlwaysScrollableScrollPhysics(),
                 ),
                 padding: EdgeInsets.only(
-                  top: PinnedSubHeader.totalHeight(context) + 12,
+                  top: PinnedSubHeader.contentTopPadding(context),
                   bottom: bottomSafe + 28,
                 ),
                 children: [
@@ -89,9 +91,8 @@ class _SettingsPageState extends ConsumerState<SettingsPage>
                                 title: '计量单位',
                                 subtitle:
                                     '决定「${context.unit.quantity}」与短单位显示方式',
-                                leading: AppIconBadge(
+                                leading: LineIconBadge(
                                   icon: Icons.straighten_rounded,
-                                  color: colors.primary,
                                 ),
                                 trailing: Container(
                                   padding: const EdgeInsets.symmetric(
@@ -127,9 +128,8 @@ class _SettingsPageState extends ConsumerState<SettingsPage>
                                   orElse: () => '检测中…',
                                 ),
                                 showChevron: canOpenNotificationSettings,
-                                leading: AppIconBadge(
+                                leading: LineIconBadge(
                                   icon: Icons.notifications_active_outlined,
-                                  color: colors.warning,
                                 ),
                                 onTap: canOpenNotificationSettings
                                     ? () => unawaited(
@@ -149,9 +149,8 @@ class _SettingsPageState extends ConsumerState<SettingsPage>
                               LiquidSwitchRow(
                                 title: '大字模式',
                                 subtitle: '整体字号放大约 12%',
-                                leading: const AppIconBadge(
+                                leading: const LineIconBadge(
                                   icon: Icons.format_size_rounded,
-                                  color: Color(0xFF5856D6),
                                 ),
                                 value: settings.largeText,
                                 onChanged: settings.setLargeText,
@@ -165,9 +164,8 @@ class _SettingsPageState extends ConsumerState<SettingsPage>
                               LiquidSwitchRow(
                                 title: '减少动效',
                                 subtitle: '关闭过渡位移动画，页面响应更直接',
-                                leading: const AppIconBadge(
+                                leading: const LineIconBadge(
                                   icon: Icons.motion_photos_off_outlined,
-                                  color: Color(0xFF0EA5E9),
                                 ),
                                 value: settings.reduceMotion,
                                 onChanged: (value) =>
@@ -184,9 +182,9 @@ class _SettingsPageState extends ConsumerState<SettingsPage>
                             title: '清空全部数据',
                             subtitle:
                                 '删除全部${context.unit.quantity}、账目、分类、工作与预算，不可恢复',
-                            leading: AppIconBadge(
+                            leading: LineIconBadge(
                               icon: Icons.delete_outline_rounded,
-                              color: colors.expense,
+                              danger: true,
                             ),
                             danger: true,
                             onTap: () async {
@@ -225,7 +223,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage>
                         const SizedBox(height: Gaps.xl),
                         Center(
                           child: Text(
-                            '时页 TIMEPAGE · 1.8.4 · 数据全部保存在本机',
+                            '时页 TIMEPAGE · $kAppVersion · 数据全部保存在本机',
                             style: TextStyle(
                               fontSize: 11.5,
                               color: colors.text3,

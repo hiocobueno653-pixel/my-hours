@@ -147,15 +147,11 @@ class _BarPairChartState extends State<BarPairChart>
           fontFeatures: tabularFigures,
         );
         _yLabelPainters = [
-          _layoutTextPainter(_compactNumber(targetMax.roundToDouble()), yStyle),
-          _layoutTextPainter(
-            _compactNumber((targetMax * 2 / 3).roundToDouble()),
-            yStyle,
-          ),
-          _layoutTextPainter(
-            _compactNumber((targetMax / 3).roundToDouble()),
-            yStyle,
-          ),
+          for (var i = 0; i < 4; i++)
+            _layoutTextPainter(
+              _compactNumber((targetMax * (4 - i) / 4).roundToDouble()),
+              yStyle,
+            ),
         ];
       }
     }
@@ -260,6 +256,7 @@ class _BarPairChartState extends State<BarPairChart>
     for (final v in widget.seriesB) {
       if (v > targetMax) targetMax = v;
     }
+    final axisMax = _niceAxisMax(targetMax, intervals: 4);
     return Semantics(
       container: true,
       excludeSemantics: true,
@@ -269,7 +266,7 @@ class _BarPairChartState extends State<BarPairChart>
         builder: (context, constraints) {
           final fontFamily = DefaultTextStyle.of(context).style.fontFamily;
           _syncLabelCaches(
-            targetMax: targetMax,
+            targetMax: axisMax,
             labelColor: colors.text3,
             selectedLabelColor: colors.primary,
             fontFamily: fontFamily,
@@ -333,7 +330,7 @@ class _BarPairChartState extends State<BarPairChart>
                   toA: widget.seriesA,
                   fromB: _fromB,
                   toB: widget.seriesB,
-                  targetMax: targetMax,
+                  targetMax: axisMax,
                   colorA: widget.colorA,
                   colorB: widget.colorB,
                   gridColor: colors.divider,
@@ -361,6 +358,30 @@ class _BarPairChartState extends State<BarPairChart>
 String _compactNumber(double value) {
   if (value == value.roundToDouble()) return value.toInt().toString();
   return value.toStringAsFixed(1);
+}
+
+/// nice-number 步长：1 / 2 / 2.5 / 5 的整十整百倍。
+double _niceStep(double rawStep) {
+  if (rawStep <= 0 || !rawStep.isFinite) return 1;
+  final exponent = (math.log(rawStep) / math.ln10).floor();
+  final base = math.pow(10, exponent).toDouble();
+  final fraction = rawStep / base;
+  final nice = fraction <= 1
+      ? 1.0
+      : fraction <= 2
+      ? 2.0
+      : fraction <= 2.5
+      ? 2.5
+      : fraction <= 5
+      ? 5.0
+      : 10.0;
+  return nice * base;
+}
+
+/// 轴上限 = nice 步长 × 区间数，保证刻度落在 0 / 50 / 100 / 150 / 200 这类整数上。
+double _niceAxisMax(double rawMax, {required int intervals}) {
+  if (rawMax <= 0 || !rawMax.isFinite) return 0;
+  return _niceStep(rawMax / intervals) * intervals;
 }
 
 class _BarPairPainter extends CustomPainter {
@@ -410,7 +431,9 @@ class _BarPairPainter extends CustomPainter {
   double _valueAt(List<double> from, List<double> to, int index, double t) {
     if (index >= to.length) return 0.0;
     final start = index < from.length ? from[index] : 0.0;
-    return start + (to[index] - start) * t;
+    final value = start + (to[index] - start) * t;
+    if (targetMax <= 0) return 0.0;
+    return value.clamp(0.0, targetMax);
   }
 
   @override
@@ -419,27 +442,16 @@ class _BarPairPainter extends CustomPainter {
     const bottomInset = 20.0;
     final chartHeight = size.height - bottomInset;
     final t = LiquidSprings.smoothCurve.transform(dataAnimation.value);
-    var scaleMax = targetMax;
-    final countA = toA.length;
-    for (var i = 0; i < countA; i++) {
-      final v = _valueAt(fromA, toA, i, t);
-      if (v > scaleMax) scaleMax = v;
-    }
-    final countB = toB.length;
-    for (var i = 0; i < countB; i++) {
-      final v = _valueAt(fromB, toB, i, t);
-      if (v > scaleMax) scaleMax = v;
-    }
-    final scale = scaleMax <= 0 ? 1.0 : chartHeight / (scaleMax * 1.15);
+    final scale = targetMax <= 0 ? 1.0 : chartHeight / targetMax;
 
     final gridPaint = Paint()
       ..color = gridColor.withValues(alpha: 0.65)
       ..style = PaintingStyle.stroke
       ..strokeWidth = 0.8;
     final dashPath = Path();
-    for (var i = 0; i <= 3; i++) {
-      final y = chartHeight * i / 3;
-      if (i == 3) {
+    for (var i = 0; i <= 4; i++) {
+      final y = chartHeight * i / 4;
+      if (i == 4) {
         canvas.drawLine(Offset(0, y), Offset(size.width, y), gridPaint);
       } else {
         _addDashedLine(dashPath, Offset(0, y), Offset(size.width, y));
@@ -447,10 +459,10 @@ class _BarPairPainter extends CustomPainter {
     }
     canvas.drawPath(dashPath, gridPaint);
 
-    if (yLabelPainters.length == 3) {
-      yLabelPainters[0].paint(canvas, const Offset(0, 2));
-      yLabelPainters[1].paint(canvas, Offset(0, chartHeight / 3 + 2));
-      yLabelPainters[2].paint(canvas, Offset(0, chartHeight * 2 / 3 + 2));
+    if (yLabelPainters.length == 4) {
+      for (var i = 0; i < 4; i++) {
+        yLabelPainters[i].paint(canvas, Offset(0, chartHeight * i / 4 + 2));
+      }
     }
 
     final slot = size.width / labels.length;
@@ -533,7 +545,8 @@ class _BarPairPainter extends CustomPainter {
       }
       if (i < xLabelPainters.length) {
         final tp = xLabelPainters[i];
-        tp.paint(canvas, Offset(cx - tp.width / 2, chartHeight + 6));
+        final x = (cx - tp.width / 2).clamp(0.0, size.width - tp.width);
+        tp.paint(canvas, Offset(x, chartHeight + 6));
       }
     }
   }
@@ -894,6 +907,7 @@ class _TrendChartState extends State<TrendChart>
 
   void _syncLabelCaches({
     required double targetMax,
+    required double peakMax,
     required Color labelColor,
     required Color onColor,
     required String? fontFamily,
@@ -937,14 +951,14 @@ class _TrendChartState extends State<TrendChart>
       }
     }
 
-    final peakKey = Object.hash(targetMax, onColor.toARGB32(), fontFamily);
+    final peakKey = Object.hash(peakMax, onColor.toARGB32(), fontFamily);
     if (_peakCacheKey != peakKey) {
       _peakLabelPainter?.dispose();
       _peakCacheKey = peakKey;
-      _peakLabelPainter = targetMax <= 0
+      _peakLabelPainter = peakMax <= 0
           ? null
           : _layoutTextPainter(
-              _compactNumber(targetMax),
+              _compactNumber(peakMax),
               TextStyle(
                 fontSize: 10.5,
                 fontWeight: FontWeight.w700,
@@ -1018,8 +1032,10 @@ class _TrendChartState extends State<TrendChart>
     for (final v in widget.values) {
       if (v > targetMax) targetMax = v;
     }
+    final axisMax = _niceAxisMax(targetMax, intervals: 2);
     _syncLabelCaches(
-      targetMax: targetMax,
+      targetMax: axisMax,
+      peakMax: targetMax,
       labelColor: colors.text3,
       onColor: colors.onPrimary,
       fontFamily: fontFamily,
@@ -1060,6 +1076,7 @@ class _TrendChartState extends State<TrendChart>
                   fromValues: _fromValues,
                   toValues: widget.values,
                   labelMax: targetMax,
+                  axisMax: axisMax,
                   labels: widget.labels,
                   color: widget.color,
                   onColor: colors.onPrimary,
@@ -1089,6 +1106,7 @@ class _TrendPainter extends CustomPainter {
     required this.fromValues,
     required this.toValues,
     required this.labelMax,
+    required this.axisMax,
     required this.labels,
     required this.color,
     required this.onColor,
@@ -1107,6 +1125,7 @@ class _TrendPainter extends CustomPainter {
   final List<double> fromValues;
   final List<double> toValues;
   final double labelMax;
+  final double axisMax;
   final List<String> labels;
   final Color color;
   final Color onColor;
@@ -1127,22 +1146,22 @@ class _TrendPainter extends CustomPainter {
     final t = LiquidSprings.smoothCurve.transform(animation.value);
     final values = List<double>.generate(count, (i) {
       final start = i < fromValues.length ? fromValues[i] : 0.0;
-      return start + (toValues[i] - start) * t;
+      final value = start + (toValues[i] - start) * t;
+      return axisMax <= 0 ? 0.0 : value.clamp(0.0, axisMax);
     });
-    var scaleMax = labelMax;
-    for (final v in values) {
-      if (v > scaleMax) scaleMax = v;
-    }
     const bottomInset = 18.0;
+    // 顶部预留气泡高度，保证峰值标签不被裁切。
+    const topInset = 18.0;
     final chartHeight = size.height - bottomInset;
-    final top = scaleMax <= 0 ? 1.0 : scaleMax * 1.12;
+    final plotHeight = math.max(1.0, chartHeight - topInset);
+    final top = axisMax <= 0 ? 1.0 : axisMax;
     final step = values.length <= 1
         ? size.width
         : size.width / (values.length - 1);
 
     final points = <Offset>[
       for (var i = 0; i < values.length; i++)
-        Offset(step * i, chartHeight - (values[i] / top) * chartHeight),
+        Offset(step * i, chartHeight - (values[i] / top) * plotHeight),
     ];
 
     // Catmull-Rom 斜率（夹取，避免过冲到负值）
@@ -1182,8 +1201,8 @@ class _TrendPainter extends CustomPainter {
       ..strokeWidth = 0.8;
     final dashPath = Path();
     for (var i = 0; i <= 2; i++) {
-      final y = chartHeight * i / 2;
-      if (i == 2) {
+      final y = chartHeight - plotHeight * i / 2;
+      if (i == 0) {
         canvas.drawLine(Offset(0, y), Offset(size.width, y), gridPaint);
       } else {
         _addDashedLine(dashPath, Offset(0, y), Offset(size.width, y));
@@ -1192,8 +1211,11 @@ class _TrendPainter extends CustomPainter {
     canvas.drawPath(dashPath, gridPaint);
 
     if (yLabelPainters.length == 2) {
-      yLabelPainters[0].paint(canvas, const Offset(0, 2));
-      yLabelPainters[1].paint(canvas, Offset(0, chartHeight / 2 + 2));
+      yLabelPainters[0].paint(canvas, Offset(0, chartHeight - plotHeight + 2));
+      yLabelPainters[1].paint(
+        canvas,
+        Offset(0, chartHeight - plotHeight / 2 + 2),
+      );
     }
 
     final areaPaint = Paint()
@@ -1324,6 +1346,7 @@ class _TrendPainter extends CustomPainter {
       !listEquals(old.fromValues, fromValues) ||
       !listEquals(old.toValues, toValues) ||
       old.labelMax != labelMax ||
+      old.axisMax != axisMax ||
       !listEquals(old.labels, labels) ||
       old.color != color ||
       old.onColor != onColor ||

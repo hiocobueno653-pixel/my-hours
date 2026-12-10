@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:fluid_glass/fluid_glass.dart';
 import 'package:my_hours/core/theme_tokens.dart';
 import 'package:my_hours/data/dates.dart';
 import 'package:my_hours/ui/glass_menu.dart';
@@ -162,22 +163,75 @@ void main() {
     expect(find.text('$previousYear年${current.month}月'), findsOneWidget);
   });
 
-  testWidgets('顶栏边缘柔雾静止在页首时完全透明，滚动后平滑浮现', (tester) async {
+  testWidgets('顶栏材质覆盖标题行并向下淡出，减少动效时不含模糊层', (tester) async {
     await tester.binding.setSurfaceSize(const Size(390, 844));
     addTearDown(() => tester.binding.setSurfaceSize(null));
 
     await tester.pumpWidget(
       MaterialApp(
         theme: buildAppTheme(AppColors.light, AppTokens.lightTokens),
-        home: Scaffold(
-          body: LiquidBackdropScaffold(
-            body: ListView(children: const [SizedBox(height: 1600)]),
-            overlays: const [
+        home: MediaQuery(
+          data: const MediaQueryData(
+            size: Size(390, 844),
+            disableAnimations: true,
+          ),
+          child: Scaffold(
+            body: LiquidBackdropScaffold(
+              body: ListView(children: const [SizedBox(height: 1600)]),
+              overlays: const [
+                Positioned(
+                  top: 0,
+                  left: 0,
+                  right: 0,
+                  child: PinnedSubHeader(title: '使用设置', onBack: _noop),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    final chrome = find.byType(HeaderChrome);
+    expect(chrome, findsOneWidget);
+    expect(
+      tester.getSize(chrome).height,
+      PinnedSubHeader.totalHeight(
+            tester.element(find.byType(PinnedSubHeader)),
+          ) +
+          kHeaderVeilTail,
+    );
+    // 减少动效档位：顶栏背景层不得挂载任何高斯模糊。
+    for (final forbidden in <Finder>[
+      find.byType(BackdropFilter),
+      find.byType(ProgressiveBlur),
+      find.byType(DrawBackdrop),
+    ]) {
+      expect(find.descendant(of: chrome, matching: forbidden), findsNothing);
+    }
+
+    await tester.dragFrom(const Offset(195, 500), const Offset(0, -120));
+    await tester.pumpAndSettle();
+    expect(chrome, findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('顶栏模糊半径恒定且只覆盖标题行', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(390, 844));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildAppTheme(AppColors.light, AppTokens.lightTokens),
+        home: const Scaffold(
+          body: Stack(
+            children: [
               Positioned(
                 top: 0,
                 left: 0,
                 right: 0,
-                child: PinnedSubHeader(title: '使用设置', onBack: _noop),
+                child: HeaderChrome(chromeExtent: 104),
               ),
             ],
           ),
@@ -186,15 +240,110 @@ void main() {
     );
     await tester.pump();
 
-    ScrollEdgeVeil veil() =>
-        tester.widget<ScrollEdgeVeil>(find.byType(ScrollEdgeVeil));
-    expect(veil().edge, ScrollEdgeVeilEdge.top);
-    expect(veil().visibility, 0.0);
+    final chrome = find.byType(HeaderChrome);
+    expect(tester.getSize(chrome).height, 104 + kHeaderVeilTail);
 
-    await tester.dragFrom(const Offset(195, 500), const Offset(0, -120));
-    await tester.pumpAndSettle();
+    // 模糊半径是编译期常量，不随滚动逐帧变化。
+    expect(HeaderChrome.blurSigma, lessThanOrEqualTo(16));
+    final blur = find.descendant(
+      of: chrome,
+      matching: find.byType(BackdropFilter),
+    );
+    if (blur.evaluate().isNotEmpty) {
+      // 模糊只覆盖标题行，绝不向下延伸到尾段。
+      expect(tester.getSize(blur).height, 104);
+    }
 
-    expect(veil().visibility, greaterThan(0.5));
+    final mask =
+        tester
+                .widget<DecoratedBox>(
+                  find.descendant(
+                    of: chrome,
+                    matching: find.byType(DecoratedBox),
+                  ),
+                )
+                .decoration
+            as BoxDecoration;
+    final linear = mask.gradient! as LinearGradient;
+    expect(linear.colors.last.a, 0.0);
+    expect(linear.stops!.first, 0.0);
+    expect(linear.stops!.last, 1.0);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('顶栏主列表顶部内边距覆盖渐变遮罩全长', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(390, 844));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+
+    late BuildContext captured;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildAppTheme(AppColors.light, AppTokens.lightTokens),
+        home: Scaffold(
+          body: Builder(
+            builder: (context) {
+              captured = context;
+              return const SizedBox.shrink();
+            },
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    final topInset = MediaQuery.paddingOf(captured).top;
+    expect(
+      PinnedHeader.contentTopPadding(captured),
+      greaterThanOrEqualTo(
+        PinnedHeader.totalHeight(captured) + kHeaderVeilTail,
+      ),
+    );
+    expect(
+      PinnedHeader.contentTopPadding(captured),
+      greaterThanOrEqualTo(topInset + Gaps.headerHeight),
+    );
+    expect(
+      PinnedSubHeader.contentTopPadding(captured),
+      greaterThanOrEqualTo(
+        PinnedSubHeader.totalHeight(captured) + kHeaderVeilTail,
+      ),
+    );
+    expect(
+      MorphingSearchHeader.contentTopPadding(captured),
+      greaterThanOrEqualTo(
+        MorphingSearchHeader.totalHeight(captured) + kHeaderVeilTail,
+      ),
+    );
+  });
+
+  testWidgets('底部胶囊外围遮罩为纯渐变，不含任何高斯模糊', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(390, 844));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildAppTheme(AppColors.light, AppTokens.lightTokens),
+        home: const Scaffold(
+          body: Align(
+            alignment: Alignment.bottomCenter,
+            child: DockEdgeMask(dockOffset: 14, dockHeight: 60, fadeAbove: 20),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    final mask = find.byType(DockEdgeMask);
+    expect(mask, findsOneWidget);
+    expect(tester.getSize(mask).height, 94);
+    expect(
+      find.descendant(of: mask, matching: find.byType(BackdropFilter)),
+      findsNothing,
+    );
+    expect(
+      find.descendant(of: mask, matching: find.byType(ProgressiveBlur)),
+      findsNothing,
+    );
     expect(tester.takeException(), isNull);
   });
 }

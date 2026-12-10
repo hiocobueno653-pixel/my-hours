@@ -743,9 +743,8 @@ class _StartButton extends StatelessWidget {
                         offset: const Offset(0, 6),
                       ),
                       BoxShadow(
-                        color: const Color(0xFF0A1633).withValues(
-                          alpha: colors.isDark ? 0.28 : 0.08,
-                        ),
+                        color: const Color(0xFF0A1633)
+                            .withValues(alpha: colors.isDark ? 0.28 : 0.08),
                         blurRadius: 3,
                         offset: const Offset(0, 1),
                       ),

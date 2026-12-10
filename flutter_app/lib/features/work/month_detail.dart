@@ -27,9 +27,10 @@ class MonthDetailSheet extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final colors = context.colors;
-    final state = ref.watch(appControllerProvider);
+    final allRecords = ref.watch(recordsProvider);
+    final workProfiles = ref.watch(workProfilesProvider);
     final records =
-        getMonthRecords(state.records, month)
+        getMonthRecords(allRecords, month)
             .where(
               (record) =>
                   record.hours > 0 ||
@@ -38,8 +39,8 @@ class MonthDetailSheet extends ConsumerWidget {
             )
             .toList()
           ..sort((a, b) => b.date.compareTo(a.date));
-    final summary = getMonthSummary(state.records, month);
-    final pay = getMonthPay(state.records, month, state.workProfiles);
+    final summary = getMonthSummary(allRecords, month);
+    final pay = getMonthPay(allRecords, month, workProfiles);
 
     return SheetScaffold(
       title: '${formatMonthLabel(month)} 明细',
@@ -168,7 +169,7 @@ class MonthDetailSheet extends ConsumerWidget {
                                   alignment: Alignment.centerRight,
                                   child: Text(
                                     formatAmount(
-                                      recordPay(records[i], state.workProfiles),
+                                      recordPay(records[i], workProfiles),
                                       withSymbol: true,
                                     ),
                                     style: TextStyle(

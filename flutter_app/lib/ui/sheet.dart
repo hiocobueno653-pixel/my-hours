@@ -8,6 +8,7 @@
 library;
 
 import 'dart:async';
+import 'dart:math' as math;
 import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
@@ -296,6 +297,9 @@ class _SheetScaffoldState extends State<SheetScaffold>
   Widget build(BuildContext context) {
     final colors = context.colors;
     final media = MediaQuery.of(context);
+    final viewInsets = MediaQuery.viewInsetsOf(context).bottom;
+    // 键盘弹起时底部安全区由键盘接管，避免与 viewInsets 叠加造成跳动。
+    final safeBottom = viewInsets > 0 ? 0.0 : media.padding.bottom;
     final highContrast = media.highContrast;
     final disable = media.disableAnimations;
     final actions = widget.actions ?? const <Widget>[];
@@ -426,7 +430,7 @@ class _SheetScaffoldState extends State<SheetScaffold>
                   Gaps.xl,
                   0,
                   Gaps.xl,
-                  Gaps.xl + media.padding.bottom,
+                  Gaps.xl + safeBottom,
                 ),
                 child: widget.child,
               ),
@@ -464,7 +468,7 @@ class _SheetScaffoldState extends State<SheetScaffold>
                   Gaps.xl,
                   Gaps.sm,
                   Gaps.xl,
-                  Gaps.md + media.padding.bottom,
+                  Gaps.md + safeBottom,
                 ),
                 child: widget.footer,
               ),
@@ -484,7 +488,7 @@ class _SheetScaffoldState extends State<SheetScaffold>
         });
       },
       child: Padding(
-        padding: EdgeInsets.only(bottom: media.viewInsets.bottom),
+        padding: EdgeInsets.only(bottom: viewInsets),
         child: ValueListenableBuilder<double>(
           valueListenable: _dragOffset,
           builder: (context, offset, child) => Transform.translate(
@@ -494,7 +498,13 @@ class _SheetScaffoldState extends State<SheetScaffold>
           child: RepaintBoundary(
             child: Container(
               constraints: BoxConstraints(
-                maxHeight: media.size.height * widget.maxHeightFactor,
+                maxHeight: math.max(
+                  160.0,
+                  math.min(
+                    media.size.height * widget.maxHeightFactor,
+                    media.size.height - viewInsets - 12,
+                  ),
+                ),
               ),
               decoration: ShapeDecoration(
                 shape: sheetShape.copyWith(

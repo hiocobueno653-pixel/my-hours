@@ -8,33 +8,32 @@ import '../core/motion.dart';
 import '../core/theme_tokens.dart';
 import 'widgets.dart';
 
-const double _headerFadeOverhang = 10;
+/// 顶栏渐变遮罩在标题行之下继续淡出的尾段高度。
+const double _headerVeilTail = kHeaderVeilTail;
 
-/// 顶部滚动边缘柔雾遮罩：
-/// 静止在页首时完全透明不压正文，滚动经过顶栏后随滚动进度平滑浮现，
-/// 按系统状态栏高度锚定保护区，并与底部浮动 Dock 共用同一套 [ScrollEdgeVeil] 材质。
+/// 首行卡片与渐变遮罩透明端之间的安全留白。
+const double _headerContentGap = 4;
+
+/// 顶栏材质层：恒定 sigma 的轻度模糊 + 页面底色覆盖 + 尾段淡出，不拦截手势。
 class _HeaderScrim extends StatelessWidget {
-  const _HeaderScrim({required this.topInset, this.scrollProgress = 0});
+  const _HeaderScrim({required this.chromeExtent});
 
-  final double topInset;
-  final double scrollProgress;
+  final double chromeExtent;
 
   @override
   Widget build(BuildContext context) {
-    return ScrollEdgeVeil(
-      edge: ScrollEdgeVeilEdge.top,
-      visibility: scrollProgress,
-      safeEdgeExtent: topInset,
-    );
+    return HeaderChrome(chromeExtent: chromeExtent);
   }
 }
 
 /// 从页面主滚动控制器读取一个 0~1 的紧凑进度，供顶栏标题与遮罩滚动动态使用。
 class _HeaderScrollProgress extends StatelessWidget {
-  const _HeaderScrollProgress({required this.builder, this.range = 72});
+  const _HeaderScrollProgress({required this.builder});
 
   final Widget Function(BuildContext context, double progress) builder;
-  final double range;
+
+  /// 标题收紧动画的滚动行程。
+  static const double range = 72;
 
   double _smoothProgress(double pixels) {
     final raw = (pixels / range).clamp(0.0, 1.0);
@@ -100,6 +99,23 @@ class PinnedHeader extends StatelessWidget {
       height +
       (hasBottom ? bottomHeight : 0);
 
+  /// 主滚动列表应使用的顶部内边距：顶栏总高度 + 羽化尾段 + 安全留白，
+  /// 保证初始未滚动时第一行卡片完全落在清晰区。
+  static double contentTopPadding(
+    BuildContext context, {
+    double height = Gaps.headerHeight,
+    bool hasBottom = false,
+    double bottomHeight = 48,
+  }) =>
+      totalHeight(
+        context,
+        height: height,
+        hasBottom: hasBottom,
+        bottomHeight: bottomHeight,
+      ) +
+      _headerVeilTail +
+      _headerContentGap;
+
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
@@ -111,7 +127,7 @@ class PinnedHeader extends StatelessWidget {
       hasBottom: bottom != null,
       bottomHeight: bottomHeight,
     );
-    final scrimHeight = total + _headerFadeOverhang;
+    final scrimHeight = total + _headerVeilTail;
 
     return SizedBox(
       height: scrimHeight,
@@ -123,13 +139,7 @@ class PinnedHeader extends StatelessWidget {
             left: 0,
             right: 0,
             height: scrimHeight,
-            child: IgnorePointer(
-              child: _HeaderScrollProgress(
-                range: 28,
-                builder: (context, progress) =>
-                    _HeaderScrim(topInset: topInset, scrollProgress: progress),
-              ),
-            ),
+            child: IgnorePointer(child: _HeaderScrim(chromeExtent: total)),
           ),
           Positioned(
             top: topInset,
@@ -283,11 +293,16 @@ class PinnedSubHeader extends StatelessWidget {
   static double totalHeight(BuildContext context) =>
       MediaQuery.paddingOf(context).top + Gaps.headerHeight;
 
+  /// 主滚动列表应使用的顶部内边距。
+  static double contentTopPadding(BuildContext context) =>
+      totalHeight(context) + _headerVeilTail + _headerContentGap;
+
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
     final topInset = MediaQuery.paddingOf(context).top;
-    final scrimHeight = totalHeight(context) + _headerFadeOverhang;
+    final total = totalHeight(context);
+    final scrimHeight = total + _headerVeilTail;
 
     return SizedBox(
       height: scrimHeight,
@@ -299,13 +314,7 @@ class PinnedSubHeader extends StatelessWidget {
             left: 0,
             right: 0,
             height: scrimHeight,
-            child: IgnorePointer(
-              child: _HeaderScrollProgress(
-                range: 28,
-                builder: (context, progress) =>
-                    _HeaderScrim(topInset: topInset, scrollProgress: progress),
-              ),
-            ),
+            child: IgnorePointer(child: _HeaderScrim(chromeExtent: total)),
           ),
           Positioned(
             top: topInset,
@@ -396,6 +405,15 @@ class MorphingSearchHeader extends StatefulWidget {
     double height = Gaps.headerHeight,
   }) => MediaQuery.paddingOf(context).top + height;
 
+  /// 主滚动列表应使用的顶部内边距。
+  static double contentTopPadding(
+    BuildContext context, {
+    double height = Gaps.headerHeight,
+  }) =>
+      totalHeight(context, height: height) +
+      _headerVeilTail +
+      _headerContentGap;
+
   @override
   State<MorphingSearchHeader> createState() => _MorphingSearchHeaderState();
 }
@@ -437,7 +455,7 @@ class _MorphingSearchHeaderState extends State<MorphingSearchHeader> {
       context,
       height: widget.height,
     );
-    final scrimHeight = total + _headerFadeOverhang;
+    final scrimHeight = total + _headerVeilTail;
 
     return SizedBox(
       height: scrimHeight,
@@ -449,13 +467,7 @@ class _MorphingSearchHeaderState extends State<MorphingSearchHeader> {
             left: 0,
             right: 0,
             height: scrimHeight,
-            child: IgnorePointer(
-              child: _HeaderScrollProgress(
-                range: 28,
-                builder: (context, progress) =>
-                    _HeaderScrim(topInset: topInset, scrollProgress: progress),
-              ),
-            ),
+            child: IgnorePointer(child: _HeaderScrim(chromeExtent: total)),
           ),
           Positioned(
             top: topInset,

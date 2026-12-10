@@ -219,14 +219,17 @@ void main() {
     );
     await tester.pump();
 
+    // 累加型（+1h）与直接设定型（设8h）在文案上明确区分。
     await tester.tap(find.text('+1h'));
     await tester.pump();
     expect(container.read(appControllerProvider).records.single.hours, 1);
 
-    await tester.tap(find.text('8h'));
+    await tester.tap(find.text('设8h'));
     await tester.pump();
     expect(container.read(appControllerProvider).records.single.hours, 8);
-    container.read(appControllerProvider.notifier).flushPendingPersist();
+    await tester.runAsync(
+      () => container.read(appControllerProvider.notifier).flushPendingPersist(),
+    );
     await tester.pump();
   });
 }

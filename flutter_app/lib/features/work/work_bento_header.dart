@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/physics.dart';
@@ -19,6 +18,7 @@ import '../../data/records.dart';
 import '../../state/app_controller.dart';
 import '../../state/timer_controller.dart';
 import '../../ui/dialog.dart';
+import '../../ui/entity_icon.dart';
 import '../../ui/widgets.dart';
 import '../charts/charts.dart';
 import 'wage_panel.dart';
@@ -432,15 +432,6 @@ class _TodayWorkspaceCardState extends ConsumerState<_TodayWorkspaceCard> {
         clipper: ShapeBorderClipper(shape: consoleShape),
         child: Stack(
           children: [
-            Positioned(
-              right: -89,
-              top: -53,
-              width: 268,
-              height: 268,
-              child: IgnorePointer(
-                child: _TimerAura(active: active, running: running),
-              ),
-            ),
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
               child: Column(
@@ -687,10 +678,7 @@ class _TodayWorkspaceCardState extends ConsumerState<_TodayWorkspaceCard> {
                                                   ? Text(
                                                       '0',
                                                       style: TextStyle(
-                                                        color: colors.text3
-                                                            .withValues(
-                                                              alpha: 0.55,
-                                                            ),
+                                                        color: colors.text,
                                                         fontSize: 42,
                                                         height: 0.98,
                                                         fontWeight:
@@ -886,10 +874,11 @@ class _TodayWorkspaceCardState extends ConsumerState<_TodayWorkspaceCard> {
                                     ),
                                   _QuickStepChip(
                                     label:
-                                        '${i == quickSteps.length - 1 ? '' : '+'}'
+                                        '${i == quickSteps.length - 1 ? '设' : '+'}'
                                         '${formatHoursValue(quickSteps[i])}'
                                         '${context.unit.short}',
                                     enabled: canQuickEdit,
+                                    setter: i == quickSteps.length - 1,
                                     onTap: () {
                                       HapticFeedback.lightImpact();
                                       widget.onQuickAmount(
@@ -1267,11 +1256,15 @@ class _QuickStepChip extends StatelessWidget {
     required this.label,
     required this.enabled,
     required this.onTap,
+    this.setter = false,
   });
 
   final String label;
   final bool enabled;
   final VoidCallback onTap;
+
+  /// 直接设定型（设 8h），与累加型（+0.5h / +1h）在字重与色阶上区分开。
+  final bool setter;
 
   @override
   Widget build(BuildContext context) {
@@ -1295,9 +1288,9 @@ class _QuickStepChip extends StatelessWidget {
               child: Text(
                 label,
                 style: TextStyle(
-                  color: colors.text,
+                  color: setter ? colors.text2 : colors.text,
                   fontSize: 12.5,
-                  fontWeight: FontWeight.w600,
+                  fontWeight: setter ? FontWeight.w500 : FontWeight.w600,
                   fontFeatures: tabularFigures,
                 ),
               ),
@@ -1372,204 +1365,7 @@ class _ToolbarMiniAction extends StatelessWidget {
   }
 }
 
-Path _buildScallopPath({
-  required Size size,
-  required int lobes,
-  required double morph,
-  required double baseRadius,
-  required double lobeDepth,
-  required double harmonic,
-  double rotation = 0.0,
-}) {
-  final centerX = size.width / 2;
-  final centerY = size.height / 2;
-  final diameter = math.min(size.width, size.height);
-  final segmentCount = lobes * 4;
-  final stepAngle = (math.pi * 2) / segmentCount;
-  final tangentScale = stepAngle / 3;
-
-  double sampleRadius(double angle) {
-    final phase = angle + math.pi / 2 - rotation;
-    final wave =
-        math.cos(lobes * phase) - harmonic * math.cos(2 * lobes * phase);
-    return (baseRadius + lobeDepth * morph * wave) * diameter;
-  }
-
-  double sampleRadiusDerivative(double angle) {
-    final phase = angle + math.pi / 2 - rotation;
-    final waveDerivative =
-        -lobes * math.sin(lobes * phase) +
-        harmonic * 2 * lobes * math.sin(2 * lobes * phase);
-    return lobeDepth * morph * waveDerivative * diameter;
-  }
-
-  Offset pointAt(double angle) {
-    final radius = sampleRadius(angle);
-    return Offset(
-      centerX + radius * math.cos(angle),
-      centerY + radius * math.sin(angle),
-    );
-  }
-
-  Offset tangentAt(double angle) {
-    final radius = sampleRadius(angle);
-    final derivative = sampleRadiusDerivative(angle);
-    final cosAngle = math.cos(angle);
-    final sinAngle = math.sin(angle);
-    return Offset(
-      derivative * cosAngle - radius * sinAngle,
-      derivative * sinAngle + radius * cosAngle,
-    );
-  }
-
-  final path = Path();
-  var currentPoint = pointAt(0);
-  var currentTangent = tangentAt(0);
-  path.moveTo(currentPoint.dx, currentPoint.dy);
-
-  for (var step = 1; step <= segmentCount; step++) {
-    final nextAngle = step == segmentCount ? 0.0 : step * stepAngle;
-    final nextPoint = pointAt(nextAngle);
-    final nextTangent = tangentAt(nextAngle);
-    final control1 = currentPoint + currentTangent * tangentScale;
-    final control2 = nextPoint - nextTangent * tangentScale;
-    path.cubicTo(
-      control1.dx,
-      control1.dy,
-      control2.dx,
-      control2.dy,
-      nextPoint.dx,
-      nextPoint.dy,
-    );
-    currentPoint = nextPoint;
-    currentTangent = nextTangent;
-  }
-  path.close();
-  return path;
-}
-
-class _TimerAura extends StatefulWidget {
-  const _TimerAura({required this.active, required this.running});
-
-  final bool active;
-  final bool running;
-
-  @override
-  State<_TimerAura> createState() => _TimerAuraState();
-}
-
-class _TimerAuraState extends State<_TimerAura>
-    with SingleTickerProviderStateMixin {
-  static final SpringDescription _auraSpring =
-      SpringDescription.withDurationAndBounce(
-        duration: const Duration(milliseconds: 560),
-        bounce: 0.26,
-      );
-
-  late final AnimationController _controller = AnimationController.unbounded(
-    vsync: this,
-    value: _targetOf(active: widget.active, running: widget.running),
-  );
-
-  double _targetOf({required bool active, required bool running}) {
-    if (running) return 1.0;
-    if (active) return 0.36;
-    return 0.0;
-  }
-
-  @override
-  void didUpdateWidget(covariant _TimerAura oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    final target = _targetOf(active: widget.active, running: widget.running);
-    final previous = _targetOf(
-      active: oldWidget.active,
-      running: oldWidget.running,
-    );
-    if (target == previous) return;
-    final disable = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
-    if (disable) {
-      _controller.value = target;
-      return;
-    }
-    _controller.animateWith(
-      SpringSimulation(
-        _auraSpring,
-        _controller.value,
-        target,
-        _controller.velocity,
-      ),
-    );
-  }
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.colors;
-    final idleFill = colors.isDark
-        ? Color.alphaBlend(Colors.white.withValues(alpha: 0.045), colors.card)
-        : Color.alphaBlend(colors.text.withValues(alpha: 0.042), colors.card);
-    final pausedFill = Color.alphaBlend(
-      colors.warning.withValues(alpha: colors.isDark ? 0.14 : 0.095),
-      colors.card,
-    );
-    final runningFill = Color.alphaBlend(
-      colors.primary.withValues(alpha: colors.isDark ? 0.20 : 0.115),
-      colors.card,
-    );
-    return RepaintBoundary(
-      child: AnimatedBuilder(
-        animation: _controller,
-        builder: (context, _) {
-          final progress = _controller.value;
-          final clamped = progress.clamp(0.0, 1.0);
-          final fill = widget.active && !widget.running
-              ? Color.lerp(
-                  idleFill,
-                  pausedFill,
-                  (clamped / 0.36).clamp(0.0, 1.0),
-                )!
-              : Color.lerp(idleFill, runningFill, clamped)!;
-          return Transform.rotate(
-            angle: progress * (math.pi / 11),
-            child: Transform.scale(
-              scale: 1.0 + progress * 0.08,
-              child: CustomPaint(painter: _ScallopAuraPainter(color: fill)),
-            ),
-          );
-        },
-      ),
-    );
-  }
-}
-
-class _ScallopAuraPainter extends CustomPainter {
-  const _ScallopAuraPainter({required this.color});
-
-  final Color color;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final path = _buildScallopPath(
-      size: size,
-      lobes: 12,
-      morph: 1.0,
-      baseRadius: 0.472,
-      lobeDepth: 0.028,
-      harmonic: 0.14,
-    );
-    canvas.drawPath(path, Paint()..color = color);
-  }
-
-  @override
-  bool shouldRepaint(_ScallopAuraPainter oldDelegate) =>
-      oldDelegate.color != color;
-}
-
+/// 主计时按钮：克制的胶囊形态。宽度固定，保证次操作展开时主按钮原地不动。
 class _TimerMorphButton extends StatefulWidget {
   const _TimerMorphButton({
     required this.running,
@@ -1588,44 +1384,15 @@ class _TimerMorphButton extends StatefulWidget {
 }
 
 class _TimerMorphButtonState extends State<_TimerMorphButton>
-    with TickerProviderStateMixin {
-  static final SpringDescription _morphSpring =
-      SpringDescription.withDurationAndBounce(
-        duration: const Duration(milliseconds: 520),
-        bounce: 0.30,
-      );
+    with SingleTickerProviderStateMixin {
+  static const double _width = 118;
+  static const double _height = 40;
 
-  late final AnimationController _morphController =
-      AnimationController.unbounded(
-        vsync: this,
-        value: widget.running ? 1.0 : 0.0,
-      );
   late final AnimationController _pressController =
       AnimationController.unbounded(vsync: this, value: 0.0);
 
   @override
-  void didUpdateWidget(covariant _TimerMorphButton oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.running == widget.running) return;
-    final target = widget.running ? 1.0 : 0.0;
-    final disable = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
-    if (disable) {
-      _morphController.value = target;
-      return;
-    }
-    _morphController.animateWith(
-      SpringSimulation(
-        _morphSpring,
-        _morphController.value,
-        target,
-        _morphController.velocity,
-      ),
-    );
-  }
-
-  @override
   void dispose() {
-    _morphController.dispose();
     _pressController.dispose();
     super.dispose();
   }
@@ -1653,6 +1420,14 @@ class _TimerMorphButtonState extends State<_TimerMorphButton>
   Widget build(BuildContext context) {
     final colors = context.colors;
     final disabled = widget.disabled;
+    final disable = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    final fill = disabled ? colors.block : colors.primary;
+    final foreground = disabled ? colors.text3 : colors.onPrimary;
+    final icon = disabled
+        ? Icons.lock_outline_rounded
+        : widget.running
+        ? Icons.pause_rounded
+        : Icons.play_arrow_rounded;
     return Semantics(
       button: true,
       enabled: !disabled,
@@ -1667,48 +1442,84 @@ class _TimerMorphButtonState extends State<_TimerMorphButton>
         onTap: disabled ? null : widget.onTap,
         child: RepaintBoundary(
           child: AnimatedBuilder(
-            animation: Listenable.merge([_morphController, _pressController]),
+            animation: _pressController,
             builder: (context, _) {
-              final morph = disabled ? 0.0 : _morphController.value;
               final press = _pressController.value;
-              final scale = (1.0 - press * 0.085).clamp(0.86, 1.06);
+              final scale = (1.0 - press * 0.045).clamp(0.92, 1.04);
               return Transform.scale(
                 scale: scale,
-                child: SizedBox.square(
-                  dimension: 58,
-                  child: Stack(
-                    alignment: Alignment.center,
-                    children: [
-                      Positioned.fill(
-                        child: CustomPaint(
-                          painter: _ScallopButtonPainter(
-                            morph: morph,
-                            press: press.clamp(0.0, 1.0),
-                            disabled: disabled,
-                            primary: colors.primary,
-                            disabledFill: colors.block,
-                            disabledBorder: colors.cardBorder,
-                            isDark: colors.isDark,
-                          ),
+                child: Container(
+                  width: _width,
+                  height: _height,
+                  decoration: ShapeDecoration(
+                    color: fill,
+                    shape: Radii.pillShape.copyWith(
+                      side: BorderSide(
+                        color: disabled
+                            ? colors.cardBorder
+                            : Colors.white.withValues(
+                                alpha: colors.isDark ? 0.14 : 0.22,
+                              ),
+                        width: 0.8,
+                      ),
+                    ),
+                    shadows: disabled
+                        ? null
+                        : [
+                            BoxShadow(
+                              color: colors.primary.withValues(
+                                alpha: colors.isDark ? 0.28 : 0.16,
+                              ),
+                              blurRadius: 10,
+                              offset: const Offset(0, 4),
+                            ),
+                          ],
+                  ),
+                  child: Center(
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 14),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            AnimatedSwitcher(
+                              duration: motionDuration(
+                                Timings.fast,
+                                disableAnimations: disable,
+                              ),
+                              transitionBuilder: (child, animation) =>
+                                  FadeTransition(
+                                    opacity: animation,
+                                    child: ScaleTransition(
+                                      scale: Tween<double>(
+                                        begin: 0.8,
+                                        end: 1.0,
+                                      ).animate(animation),
+                                      child: child,
+                                    ),
+                                  ),
+                              child: Icon(
+                                icon,
+                                key: ValueKey(icon.codePoint),
+                                size: 18,
+                                color: foreground,
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                            Text(
+                              widget.label,
+                              maxLines: 1,
+                              style: TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w600,
+                                color: foreground,
+                              ),
+                            ),
+                          ],
                         ),
                       ),
-                      if (disabled)
-                        Icon(
-                          Icons.lock_outline_rounded,
-                          size: 20,
-                          color: colors.text3,
-                        )
-                      else
-                        SizedBox.square(
-                          dimension: 22,
-                          child: CustomPaint(
-                            painter: _PlayPauseMorphPainter(
-                              progress: morph.clamp(0.0, 1.0),
-                              color: colors.onPrimary,
-                            ),
-                          ),
-                        ),
-                    ],
+                    ),
                   ),
                 ),
               );
@@ -1720,194 +1531,15 @@ class _TimerMorphButtonState extends State<_TimerMorphButton>
   }
 }
 
-class _ScallopButtonPainter extends CustomPainter {
-  const _ScallopButtonPainter({
-    required this.morph,
-    required this.press,
-    required this.disabled,
-    required this.primary,
-    required this.disabledFill,
-    required this.disabledBorder,
-    required this.isDark,
-  });
-
-  final double morph;
-  final double press;
-  final bool disabled;
-  final Color primary;
-  final Color disabledFill;
-  final Color disabledBorder;
-  final bool isDark;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final rotation = (morph - 1.0) * (math.pi / 9);
-    final path = _buildScallopPath(
-      size: size,
-      lobes: 9,
-      morph: morph,
-      baseRadius: 0.465,
-      lobeDepth: 0.038,
-      harmonic: 0.15,
-      rotation: rotation,
-    );
-
-    if (disabled) {
-      canvas.drawPath(path, Paint()..color = disabledFill);
-      canvas.drawPath(
-        path,
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 0.9
-          ..color = disabledBorder.withValues(alpha: 0.8),
-      );
-      return;
-    }
-
-    final shadowAlpha = (isDark ? 0.42 : 0.30) * (1.0 - press * 0.35);
-    final shadowOffsetY = 5.5 - press * 2.5;
-    canvas.save();
-    canvas.translate(0, shadowOffsetY);
-    canvas.drawPath(
-      path,
-      Paint()
-        ..color = primary.withValues(alpha: shadowAlpha)
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 11),
-    );
-    canvas.restore();
-
-    final rect = Offset.zero & size;
-    final fillPaint = Paint()
-      ..shader = LinearGradient(
-        begin: Alignment.topLeft,
-        end: Alignment.bottomRight,
-        colors: [
-          Color.lerp(primary, Colors.white, isDark ? 0.12 : 0.16)!,
-          primary,
-          Color.lerp(primary, Colors.black, 0.06)!,
-        ],
-        stops: const [0.0, 0.56, 1.0],
-      ).createShader(rect);
-    canvas.drawPath(path, fillPaint);
-
-    final rimPaint = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.0
-      ..shader = LinearGradient(
-        begin: Alignment.topCenter,
-        end: Alignment.bottomCenter,
-        colors: [
-          Colors.white.withValues(alpha: isDark ? 0.32 : 0.46),
-          Colors.white.withValues(alpha: 0.05),
-        ],
-      ).createShader(rect);
-    canvas.drawPath(path, rimPaint);
-  }
-
-  @override
-  bool shouldRepaint(_ScallopButtonPainter oldDelegate) =>
-      oldDelegate.morph != morph ||
-      oldDelegate.press != press ||
-      oldDelegate.disabled != disabled ||
-      oldDelegate.primary != primary ||
-      oldDelegate.disabledFill != disabledFill ||
-      oldDelegate.disabledBorder != disabledBorder ||
-      oldDelegate.isDark != isDark;
-}
-
-class _PlayPauseMorphPainter extends CustomPainter {
-  const _PlayPauseMorphPainter({required this.progress, required this.color});
-
-  final double progress;
-  final Color color;
-
-  static const List<Offset> _playLeft = [
-    Offset(0.27, 0.17),
-    Offset(0.56, 0.34),
-    Offset(0.56, 0.66),
-    Offset(0.27, 0.83),
-  ];
-  static const List<Offset> _playRight = [
-    Offset(0.54, 0.33),
-    Offset(0.83, 0.50),
-    Offset(0.83, 0.50),
-    Offset(0.54, 0.67),
-  ];
-  static const List<Offset> _pauseLeft = [
-    Offset(0.28, 0.22),
-    Offset(0.37, 0.22),
-    Offset(0.37, 0.78),
-    Offset(0.28, 0.78),
-  ];
-  static const List<Offset> _pauseRight = [
-    Offset(0.63, 0.22),
-    Offset(0.72, 0.22),
-    Offset(0.72, 0.78),
-    Offset(0.63, 0.78),
-  ];
-
-  Path _interpolatedQuad(List<Offset> from, List<Offset> to, Size size) {
-    final path = Path();
-    for (var index = 0; index < 4; index++) {
-      final point = Offset.lerp(from[index], to[index], progress)!;
-      final scaledX = point.dx * size.width;
-      final scaledY = point.dy * size.height;
-      if (index == 0) {
-        path.moveTo(scaledX, scaledY);
-      } else {
-        path.lineTo(scaledX, scaledY);
-      }
-    }
-    path.close();
-    return path;
-  }
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final strokeWidth = math.min(size.width, size.height) * 0.10;
-    final fillPaint = Paint()
-      ..color = color
-      ..style = PaintingStyle.fill;
-    final strokePaint = Paint()
-      ..color = color
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = strokeWidth
-      ..strokeJoin = StrokeJoin.round
-      ..strokeCap = StrokeCap.round;
-
-    final leftPath = _interpolatedQuad(_playLeft, _pauseLeft, size);
-    final rightPath = _interpolatedQuad(_playRight, _pauseRight, size);
-
-    canvas.drawPath(leftPath, fillPaint);
-    canvas.drawPath(leftPath, strokePaint);
-    canvas.drawPath(rightPath, fillPaint);
-    canvas.drawPath(rightPath, strokePaint);
-  }
-
-  @override
-  bool shouldRepaint(_PlayPauseMorphPainter oldDelegate) =>
-      oldDelegate.progress != progress || oldDelegate.color != color;
-}
-
+/// 轨道 A：系统骨架图标——单色线性 + 中性底托，不带彩色底块。
 class _BentoMicroBadge extends StatelessWidget {
-  const _BentoMicroBadge({required this.icon, required this.color});
+  const _BentoMicroBadge({required this.icon});
 
   final IconData icon;
-  final Color color;
 
   @override
-  Widget build(BuildContext context) {
-    final colors = context.colors;
-    return Container(
-      width: 24,
-      height: 24,
-      decoration: ShapeDecoration(
-        color: color.withValues(alpha: colors.isDark ? 0.20 : 0.12),
-        shape: Radii.shape(7.5),
-      ),
-      child: Icon(icon, size: 13.5, color: color),
-    );
-  }
+  Widget build(BuildContext context) =>
+      LineIconBadge(icon: icon, size: 24, iconSize: 14);
 }
 
 class _MonthHoursCard extends StatelessWidget {
@@ -1936,16 +1568,13 @@ class _MonthHoursCard extends StatelessWidget {
       shape: const RoundedRectangleBorder(),
       pressedScale: 0.975,
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(14, 12, 12, 12),
+        padding: const EdgeInsets.fromLTRB(14, 11, 12, 11),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Row(
               children: [
-                _BentoMicroBadge(
-                  icon: Icons.schedule_rounded,
-                  color: colors.primary,
-                ),
+                _BentoMicroBadge(icon: Icons.schedule_outlined),
                 const SizedBox(width: 7),
                 Text(
                   '本月${context.unit.quantity}',
@@ -1963,7 +1592,7 @@ class _MonthHoursCard extends StatelessWidget {
                 ),
               ],
             ),
-            const SizedBox(height: 10),
+            const SizedBox(height: 8),
             Row(
               crossAxisAlignment: CrossAxisAlignment.baseline,
               textBaseline: TextBaseline.alphabetic,
@@ -1981,6 +1610,7 @@ class _MonthHoursCard extends StatelessWidget {
                         height: 1.05,
                         fontWeight: FontWeight.w700,
                         letterSpacing: -0.5,
+                        fontFeatures: tabularFigures,
                       ),
                     ),
                   ),
@@ -1996,9 +1626,9 @@ class _MonthHoursCard extends StatelessWidget {
                 ),
               ],
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: 7),
             ProgressBar(ratio: progress, color: colors.primary, height: 4),
-            const SizedBox(height: 6),
+            const SizedBox(height: 5),
             Text(
               '${summary.workDays}天 · 日均 ${formatHoursValue(summary.averageHours)}${context.unit.short}',
               maxLines: 1,
@@ -2046,7 +1676,7 @@ class _MonthSalaryCard extends StatelessWidget {
       shape: const RoundedRectangleBorder(),
       pressedScale: 0.975,
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(14, 12, 12, 12),
+        padding: const EdgeInsets.fromLTRB(14, 11, 12, 11),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -2054,9 +1684,8 @@ class _MonthSalaryCard extends StatelessWidget {
               children: [
                 _BentoMicroBadge(
                   icon: kHoursOnly
-                      ? Icons.event_available_rounded
-                      : Icons.account_balance_wallet_rounded,
-                  color: colors.income,
+                      ? Icons.event_available_outlined
+                      : Icons.account_balance_wallet_outlined,
                 ),
                 const SizedBox(width: 7),
                 Text(
@@ -2075,7 +1704,7 @@ class _MonthSalaryCard extends StatelessWidget {
                 ),
               ],
             ),
-            const SizedBox(height: 10),
+            const SizedBox(height: 8),
             Row(
               crossAxisAlignment: CrossAxisAlignment.baseline,
               textBaseline: TextBaseline.alphabetic,
@@ -2105,6 +1734,7 @@ class _MonthSalaryCard extends StatelessWidget {
                               height: 1.05,
                               fontWeight: FontWeight.w700,
                               letterSpacing: -0.5,
+                              fontFeatures: tabularFigures,
                             ),
                           )
                         : AnimatedNumericText(
@@ -2119,6 +1749,7 @@ class _MonthSalaryCard extends StatelessWidget {
                               height: 1.05,
                               fontWeight: FontWeight.w700,
                               letterSpacing: -0.5,
+                              fontFeatures: tabularFigures,
                             ),
                           ),
                   ),
@@ -2136,9 +1767,9 @@ class _MonthSalaryCard extends StatelessWidget {
                 ],
               ],
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: 7),
             ProgressBar(ratio: ratio, color: colors.income, height: 4),
-            const SizedBox(height: 6),
+            const SizedBox(height: 5),
             Text(
               kHoursOnly
                   ? '出勤率 ${workdays <= 0 ? 0 : ((summary.workDays / workdays) * 100).round().clamp(0, 100)}% · 应出勤 $workdays 天'
@@ -2182,10 +1813,7 @@ class _MonthBalanceMiniCard extends StatelessWidget {
           children: [
             Row(
               children: [
-                _BentoMicroBadge(
-                  icon: Icons.savings_rounded,
-                  color: colors.income,
-                ),
+                _BentoMicroBadge(icon: Icons.savings_outlined),
                 const SizedBox(width: 7),
                 Text(
                   '本月结余',
@@ -2264,10 +1892,7 @@ class _TodayLedgerMiniCard extends StatelessWidget {
           children: [
             Row(
               children: [
-                _BentoMicroBadge(
-                  icon: Icons.receipt_long_rounded,
-                  color: colors.warning,
-                ),
+                _BentoMicroBadge(icon: Icons.receipt_long_outlined),
                 const SizedBox(width: 7),
                 Text(
                   '今日账目',
@@ -2344,12 +1969,10 @@ class _TodayLedgerStrip extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
         child: Row(
           children: [
-            const AppIconBadge(
+            const LineIconBadge(
               icon: Icons.receipt_long_rounded,
-              color: Color(0xFF5856D6),
               size: 28,
               iconSize: 15,
-              tinted: true,
             ),
             const SizedBox(width: 9),
             Text(
@@ -2405,12 +2028,10 @@ class _MonthBalanceStrip extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
         child: Row(
           children: [
-            AppIconBadge(
+            LineIconBadge(
               icon: Icons.account_balance_wallet_rounded,
-              color: colors.income,
               size: 28,
               iconSize: 15,
-              tinted: true,
             ),
             const SizedBox(width: 8),
             Text(

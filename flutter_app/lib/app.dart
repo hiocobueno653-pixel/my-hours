@@ -12,6 +12,7 @@ import 'core/measure_unit.dart';
 import 'core/motion.dart';
 import 'core/settings.dart';
 import 'core/theme_tokens.dart';
+import 'data/dates.dart';
 import 'features/ledger/ledger_view.dart';
 import 'features/mine/my_view.dart';
 import 'features/mine/stats_page.dart';
@@ -90,10 +91,12 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.inactive ||
         state == AppLifecycleState.detached) {
-      ProviderScope.containerOf(
-        context,
-        listen: false,
-      ).read(appControllerProvider.notifier).flushPendingPersist();
+      unawaited(
+        ProviderScope.containerOf(
+          context,
+          listen: false,
+        ).read(appControllerProvider.notifier).flushPendingPersist(),
+      );
     }
   }
 
@@ -135,9 +138,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
       context,
       listen: false,
     ).read(selectedMonthProvider.notifier).setMonth(targetMonth);
-    setState(() {
-      _tab = AppTab.ledger;
-    });
+    // 不切换底层 Tab：弹层必须叠在当前页面之上，避免页面重排造成重影叠穿。
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!mounted) {
         _ledgerOpening = false;
@@ -149,6 +150,16 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
         _ledgerOpening = false;
       }
     });
+  }
+
+  /// 分体式底栏右侧圆形悬浮钮：一键记一笔账（纯工时版回到工时页）。
+  void _handleQuickAdd() {
+    HapticFeedback.lightImpact();
+    if (widget.hoursOnly) {
+      _selectTab(AppTab.work);
+      return;
+    }
+    _openLedgerForDate(todayISO());
   }
 
   void _handleRootBack() {
@@ -254,6 +265,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
                         floating: floatingDock,
                         onSelect: _selectTab,
                         onReselect: _reselectTab,
+                        onQuickAdd: _handleQuickAdd,
                       ),
                     ),
                   Positioned(
@@ -676,14 +688,12 @@ class _BottomNavBar extends StatelessWidget {
     required this.floating,
     required this.onSelect,
     required this.onReselect,
+    required this.onQuickAdd,
   });
 
   static const double dockHeight = 60;
   static const double _maxWidth = 352;
-  static final ImageFilter _fixedBarBlur = ImageFilter.blur(
-    sigmaX: AppGlassTokens.overlaySigma,
-    sigmaY: AppGlassTokens.overlaySigma,
-  );
+  static const double _orbGap = 10;
 
   final List<AppTab> tabs;
   final AppTab active;
@@ -692,6 +702,7 @@ class _BottomNavBar extends StatelessWidget {
   final bool floating;
   final ValueChanged<AppTab> onSelect;
   final VoidCallback onReselect;
+  final VoidCallback onQuickAdd;
 
   static String labelOf(BuildContext context, AppTab tab) => switch (tab) {
     AppTab.work => context.unit.quantity,
@@ -768,14 +779,17 @@ class _BottomNavBar extends StatelessWidget {
           ),
         ),
       );
-      if (highContrast || disable) return barSurface;
-      return ClipRect(
-        child: BackdropFilter(filter: _fixedBarBlur, child: barSurface),
-      );
+      // 落定式底栏是全宽背景容器：不再挂载任何全宽高斯模糊层，
+      // 只使用实底叠加色调，避免模糊外溢与水平硬切线。
+      return barSurface;
     }
 
     final bottomPad = MediaQuery.paddingOf(context).bottom;
     final bottomOffset = math.max(14.0, bottomPad + 8.0);
+    // 胶囊宽度只由屏幕宽度决定，与滚动位置、账目数量无关，杜绝横向挤压跳动。
+    final available =
+        MediaQuery.sizeOf(context).width - 32 - dockHeight - _orbGap;
+    final dockWidth = math.max(180.0, math.min(_maxWidth, available));
     final resolvedDockQuality = highContrast
         ? GlassQuality.plain
         : glassQuality;
@@ -790,60 +804,111 @@ class _BottomNavBar extends StatelessWidget {
             left: 0,
             right: 0,
             bottom: 0,
-            height: dockHeight + bottomOffset + 24,
+            height: dockHeight + bottomOffset + 16,
             child: IgnorePointer(
-              child: ScrollEdgeVeil(
-                edge: ScrollEdgeVeilEdge.bottom,
-                backdrop: backdrop,
-                safeEdgeExtent: bottomOffset + 12,
+              child: DockEdgeMask(
+                dockOffset: bottomOffset,
+                dockHeight: dockHeight,
+                fadeAbove: 16,
               ),
             ),
           ),
           Padding(
-            padding: EdgeInsets.fromLTRB(20, 0, 20, bottomOffset),
+            padding: EdgeInsets.fromLTRB(16, 0, 16, bottomOffset),
             child: Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: _maxWidth),
-                child: LiquidGlassTheme(
-                  colors: LiquidGlassTheme.of(context).copyWith(
-                    accent: colors.primary,
-                    content: colors.text,
-                    container: AppGlassTokens.chromeFill(
-                      colors,
-                      highContrast: highContrast,
-                    ),
-                  ),
-                  child: LiquidBottomTabs(
-                    selectedTabIndex: activeIndex,
-                    onTabSelected: (index) {
-                      if (index >= 0 && index < tabs.length) {
-                        onSelect(tabs[index]);
-                      }
-                    },
-                    onTabReselected: (_) => onReselect(),
-                    backdrop: backdrop,
-                    tabsCount: tabs.length,
-                    height: dockHeight,
-                    isInteractive: !disable,
-                    children: [
-                      for (final tab in tabs)
-                        LiquidBottomTab(
-                          onPressed: () {
-                            if (tab == active) {
-                              onReselect();
-                            } else {
-                              onSelect(tab);
+              child: RepaintBoundary(
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    SizedBox(
+                      width: dockWidth,
+                      child: LiquidGlassTheme(
+                        colors: LiquidGlassTheme.of(context).copyWith(
+                          accent: colors.primary,
+                          content: colors.text,
+                          container: AppGlassTokens.chromeFill(
+                            colors,
+                            highContrast: highContrast,
+                          ),
+                        ),
+                        child: LiquidBottomTabs(
+                          selectedTabIndex: activeIndex,
+                          onTabSelected: (index) {
+                            if (index >= 0 && index < tabs.length) {
+                              onSelect(tabs[index]);
                             }
                           },
-                          children: [_LiquidTabFace(tab: tab)],
+                          onTabReselected: (_) => onReselect(),
+                          backdrop: backdrop,
+                          tabsCount: tabs.length,
+                          height: dockHeight,
+                          isInteractive: !disable,
+                          children: [
+                            for (final tab in tabs)
+                              LiquidBottomTab(
+                                onPressed: () {
+                                  if (tab == active) {
+                                    onReselect();
+                                  } else {
+                                    onSelect(tab);
+                                  }
+                                },
+                                children: [_LiquidTabFace(tab: tab)],
+                              ),
+                          ],
                         ),
-                    ],
-                  ),
+                      ),
+                    ),
+                    const SizedBox(width: _orbGap),
+                    _DockOrb(
+                      height: dockHeight,
+                      backdrop: backdrop,
+                      onTap: onQuickAdd,
+                      highContrast: highContrast,
+                    ),
+                  ],
                 ),
               ),
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// 分体式底栏右侧独立圆形液态玻璃按钮：模糊严格裁切在自身圆角轮廓内。
+class _DockOrb extends StatelessWidget {
+  const _DockOrb({
+    required this.height,
+    required this.backdrop,
+    required this.onTap,
+    required this.highContrast,
+  });
+
+  final double height;
+  final Backdrop backdrop;
+  final VoidCallback onTap;
+  final bool highContrast;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    return AppBackdropScope(
+      backdrop: backdrop,
+      child: Pressable(
+        onTap: onTap,
+        shape: Radii.pillShape,
+        pressedScale: 0.92,
+        child: LiquidGlassSurface(
+          width: height,
+          height: height,
+          radius: Radii.pill,
+          interactive: !highContrast,
+          child: Center(
+            child: Icon(Icons.add_rounded, size: 27, color: colors.primary),
+          ),
+        ),
       ),
     );
   }

@@ -12,6 +12,7 @@ import '../../data/constants.dart';
 import '../../data/dates.dart';
 import '../../ui/dialog.dart';
 import '../../ui/glass_menu.dart';
+import '../../ui/entity_icon.dart';
 import '../../ui/pinned_header.dart';
 import '../../ui/widgets.dart';
 import 'custom_color_sheet.dart';
@@ -40,7 +41,7 @@ class ThemePage extends ConsumerWidget {
                   parent: AlwaysScrollableScrollPhysics(),
                 ),
                 padding: EdgeInsets.only(
-                  top: PinnedSubHeader.totalHeight(context) + 12,
+                  top: PinnedSubHeader.contentTopPadding(context),
                   bottom: MediaQuery.paddingOf(context).bottom + 40,
                 ),
                 children: [
@@ -88,11 +89,8 @@ class ThemePage extends ConsumerWidget {
                                 subtitle: settings.themeMode == ThemeMode.light
                                     ? '仅深色模式生效'
                                     : '深色模式下使用纯黑页面与深色卡片',
-                                leading: AppIconBadge(
+                                leading: LineIconBadge(
                                   icon: Icons.contrast_rounded,
-                                  color: colors.isDark
-                                      ? colors.text
-                                      : const Color(0xFF18181C),
                                 ),
                                 value: settings.pureBlack,
                                 onChanged: settings.themeMode == ThemeMode.light
@@ -257,9 +255,8 @@ class ThemePage extends ConsumerWidget {
                           child: ListRow(
                             title: '字体',
                             subtitle: '系统默认字体 · 保持现有字形不变',
-                            leading: const AppIconBadge(
+                            leading: const LineIconBadge(
                               icon: Icons.text_fields_rounded,
-                              color: Color(0xFF5856D6),
                             ),
                           ),
                         ),

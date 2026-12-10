@@ -35,20 +35,14 @@ void main() {
       _wrap(const RollingDigitsText(text: '01:23', style: style)),
     );
     expect(find.byType(AnimatedSwitcher), findsNWidgets(4));
-    expect(
-      tester.getSemantics(find.byType(RollingDigitsText)).label,
-      '01:23',
-    );
+    expect(tester.getSemantics(find.byType(RollingDigitsText)).label, '01:23');
 
     await tester.pumpWidget(
       _wrap(const RollingDigitsText(text: '01:24', style: style)),
     );
     await tester.pump(const Duration(milliseconds: 60));
     await tester.pumpAndSettle();
-    expect(
-      tester.getSemantics(find.byType(RollingDigitsText)).label,
-      '01:24',
-    );
+    expect(tester.getSemantics(find.byType(RollingDigitsText)).label, '01:24');
 
     await tester.pumpWidget(
       _wrap(
@@ -65,11 +59,7 @@ void main() {
     var undone = 0;
     await tester.pumpWidget(
       _wrap(
-        UndoBar(
-          message: '已删除 餐饮 ¥28',
-          seconds: 2,
-          onUndo: () => undone += 1,
-        ),
+        UndoBar(message: '已删除 餐饮 ¥28', seconds: 2, onUndo: () => undone += 1),
       ),
     );
     expect(find.byType(FractionallySizedBox), findsOneWidget);
@@ -86,11 +76,7 @@ void main() {
 
     await tester.pumpWidget(
       _wrap(
-        UndoBar(
-          message: '已删除 餐饮 ¥28',
-          seconds: 2,
-          onUndo: () {},
-        ),
+        UndoBar(message: '已删除 餐饮 ¥28', seconds: 2, onUndo: () {}),
         disableAnimations: true,
       ),
     );
@@ -255,9 +241,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('首页左上角标题随计量单位变化，长按可弹出单位菜单并切换；未来月显示未来月份提示', (
-    tester,
-  ) async {
+  testWidgets('首页左上角标题随计量单位变化，长按可弹出单位菜单并切换；未来月显示未来月份提示', (tester) async {
     tester.view.physicalSize = const Size(400, 900);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -303,10 +287,7 @@ void main() {
 
     expect(settings.measureUnit.id, MeasureUnit.schoolHours.id);
     expect(
-      find.descendant(
-        of: find.byType(PinnedHeader),
-        matching: find.text('学时'),
-      ),
+      find.descendant(of: find.byType(PinnedHeader), matching: find.text('学时')),
       findsOneWidget,
     );
 

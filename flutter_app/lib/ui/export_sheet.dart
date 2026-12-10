@@ -6,6 +6,7 @@ import '../data/backup.dart';
 import '../data/models.dart';
 import '../platform/export_service.dart';
 import 'sheet.dart';
+import 'entity_icon.dart';
 import 'widgets.dart';
 
 /// CSV 导出面板：月工时 / 月账本 / 月中概览。
@@ -32,10 +33,7 @@ Future<void> showExportSheet(
               ListRow(
                 title: '本月${context.unit.quantity}表',
                 subtitle: '日期、星期、${context.unit.name}、备注与月总计',
-                leading: AppIconBadge(
-                  icon: Icons.table_rows_rounded,
-                  color: colors.primary,
-                ),
+                leading: LineIconBadge(icon: Icons.table_rows_rounded),
                 showChevron: true,
                 onTap: () => _export(
                   context,
@@ -56,10 +54,7 @@ Future<void> showExportSheet(
                 ListRow(
                   title: '本月账本',
                   subtitle: '类型、分类、金额、关联${context.unit.name}与结余',
-                  leading: AppIconBadge(
-                    icon: Icons.receipt_long_rounded,
-                    color: colors.income,
-                  ),
+                  leading: LineIconBadge(icon: Icons.receipt_long_rounded),
                   showChevron: true,
                   onTap: () => _export(
                     context,
@@ -78,10 +73,7 @@ Future<void> showExportSheet(
                 ListRow(
                   title: '月中概览',
                   subtitle: '${context.unit.quantity} + 收支 + 分类小计',
-                  leading: const AppIconBadge(
-                    icon: Icons.assessment_rounded,
-                    color: Color(0xFF5856D6),
-                  ),
+                  leading: const LineIconBadge(icon: Icons.assessment_rounded),
                   showChevron: true,
                   onTap: () => _export(
                     context,

@@ -178,7 +178,6 @@ class _MonthViewState extends ConsumerState<MonthView> {
               '（${monthDelta.percent >= 0 ? '+' : ''}${monthDelta.percent}%）';
     final dates = monthWork.dates;
     final workdays = monthWork.workdays;
-    final underpaidDays = monthWork.underpaidDays;
     final recordsByDate = monthWork.recordsByDate;
     final entriesByDate = monthLedger.entriesByDate;
     final activeDate = _resolveSelectedDate(month, today, dates, recordsByDate);
@@ -191,7 +190,7 @@ class _MonthViewState extends ConsumerState<MonthView> {
           parent: AlwaysScrollableScrollPhysics(),
         ),
         padding: EdgeInsets.only(
-          top: PinnedHeader.totalHeight(context) + 12,
+          top: PinnedHeader.contentTopPadding(context),
           bottom: pageBottomInset(context),
         ),
         children: [
@@ -248,13 +247,6 @@ class _MonthViewState extends ConsumerState<MonthView> {
                           : colors.expense,
                     ),
                   ),
-                if (!kHoursOnly && underpaidDays > 0) ...[
-                  const SizedBox(height: Gaps.cardGap),
-                  _MissingRateHint(
-                    days: underpaidDays,
-                    onTap: () => showWorkManager(context),
-                  ),
-                ],
                 const SizedBox(height: Gaps.cardGap),
                 RepaintBoundary(
                   child: _SwipeableCalendar(
@@ -544,6 +536,7 @@ class _MonthViewState extends ConsumerState<MonthView> {
               ? Icons.undo_rounded
               : Icons.check_circle_outline_rounded,
           onSelected: () {
+            HapticFeedback.selectionClick();
             ref
                 .read(appControllerProvider.notifier)
                 .setRecordSettled(date, !settled);
@@ -642,56 +635,6 @@ class _PastMonthBanner extends StatelessWidget {
   }
 }
 
-class _MissingRateHint extends StatelessWidget {
-  const _MissingRateHint({required this.days, required this.onTap});
-
-  final int days;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.colors;
-    return Pressable(
-      onTap: onTap,
-      shape: Radii.shape(Radii.md),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-        decoration: ShapeDecoration(
-          color: colors.warningSoft,
-          shape: Radii.shape(Radii.md).copyWith(
-            side: BorderSide(color: colors.warning.withValues(alpha: 0.25)),
-          ),
-        ),
-        child: Row(
-          children: [
-            Icon(Icons.info_outline_rounded, size: 17, color: colors.warning),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Text(
-                '有 $days 天${context.unit.quantity}未设${context.unit.rateName}，暂无法计入工资',
-                style: TextStyle(
-                  fontSize: 12.5,
-                  fontWeight: FontWeight.w500,
-                  color: colors.text,
-                ),
-              ),
-            ),
-            Text(
-              '去设置',
-              style: TextStyle(
-                fontSize: 12.5,
-                fontWeight: FontWeight.w600,
-                color: colors.warning,
-              ),
-            ),
-            Icon(Icons.chevron_right_rounded, size: 16, color: colors.warning),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
 class _SelectedDayCard extends StatelessWidget {
   const _SelectedDayCard({
     super.key,
@@ -770,22 +713,12 @@ class _SelectedDayCard extends StatelessWidget {
               ],
               if (settled) ...[
                 const SizedBox(width: 6),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 2.5,
-                  ),
-                  decoration: ShapeDecoration(
-                    color: colors.incomeSoft,
-                    shape: Radii.pillShape,
-                  ),
-                  child: Text(
-                    '已结算',
-                    style: TextStyle(
-                      fontSize: 10.5,
-                      fontWeight: FontWeight.w600,
-                      color: colors.income,
-                    ),
+                Text(
+                  '已结算',
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                    color: colors.income,
                   ),
                 ),
               ],
@@ -1162,7 +1095,7 @@ class _SwipeableCalendarState extends State<_SwipeableCalendar> {
 
     return GlassCard(
       radius: Radii.hero,
-      padding: const EdgeInsets.fromLTRB(14, 12, 14, 10),
+      padding: const EdgeInsets.fromLTRB(12, 14, 12, 12),
       child: Column(
         children: [
           Row(
@@ -1427,38 +1360,24 @@ class _CalendarCell extends StatelessWidget {
       }
     }
 
-    final Color? heatTint = !hasRecord || isRest
-        ? null
-        : isSettled
-        ? colors.income.withValues(alpha: colors.isDark ? 0.14 : 0.085)
-        : isOvertime
-        ? colors.warning.withValues(alpha: colors.isDark ? 0.15 : 0.095)
-        : colors.block.withValues(
-            alpha: hours >= 8
-                ? (colors.isDark ? 0.72 : 0.76)
-                : (colors.isDark ? 0.45 : 0.48),
-          );
-    final cellBg = isSelected
-        ? colors.primary
-        : isToday
-        ? colors.primaryContainer
-        : (heatTint ?? Colors.transparent);
+    // 瓷砖感日历格：无记录为低透明度柔和浅块，有记录/当日/选中升级为纯白微凸瓷砖。
+    final raised = hasRecord || isToday || isSelected;
+    final cellBg = raised
+        ? colors.card
+        : colors.isDark
+        ? Colors.white.withValues(alpha: 0.06)
+        : colors.block.withValues(alpha: 0.62);
+    final showAccentBar = isToday || isSelected;
 
-    const borderSide = BorderSide.none;
-
-    final dayColor = isSelected
-        ? colors.onPrimary
-        : isToday
-        ? colors.primary
-        : isFuture
+    final dayColor = isFuture
         ? colors.text3.withValues(alpha: 0.48)
+        : (isToday || isSelected)
+        ? colors.primary
         : isWeekend
         ? colors.text2
         : colors.text;
 
-    final hoursColor = isSelected
-        ? colors.onPrimary.withValues(alpha: 0.86)
-        : isRest
+    final hoursColor = isRest
         ? colors.text3
         : isSettled
         ? colors.income
@@ -1484,29 +1403,22 @@ class _CalendarCell extends StatelessWidget {
           pressedScale: 0.92,
           child: _LazyDecoratedBox(
             decoration: ShapeDecoration(
-              color: isSelected ? null : cellBg,
-              gradient: isSelected
-                  ? LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      colors: [
-                        Color.lerp(
-                          colors.primary,
-                          Colors.white,
-                          colors.isDark ? 0.08 : 0.12,
-                        )!,
-                        colors.primary,
-                      ],
-                    )
-                  : null,
-              shape: cellShape.copyWith(side: borderSide),
-              shadows: isSelected
+              color: cellBg,
+              shape: cellShape.copyWith(
+                side: BorderSide(
+                  color: colors.isDark
+                      ? Colors.white.withValues(alpha: 0.06)
+                      : Colors.white,
+                  width: 0.8,
+                ),
+              ),
+              shadows: raised
                   ? [
                       BoxShadow(
-                        color: colors.primary.withValues(
-                          alpha: colors.isDark ? 0.28 : 0.22,
+                        color: Colors.black.withValues(
+                          alpha: colors.isDark ? 0.24 : 0.055,
                         ),
-                        blurRadius: 8,
+                        blurRadius: 6,
                         offset: const Offset(0, 2),
                       ),
                     ]
@@ -1557,7 +1469,23 @@ class _CalendarCell extends StatelessWidget {
                     ),
                   ),
                 ),
-                if (income > 0 || expense > 0)
+                if (showAccentBar)
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    bottom: 4,
+                    child: Center(
+                      child: Container(
+                        width: 12,
+                        height: 2.6,
+                        decoration: BoxDecoration(
+                          color: colors.primary,
+                          borderRadius: BorderRadius.circular(2),
+                        ),
+                      ),
+                    ),
+                  )
+                else if (income > 0 || expense > 0)
                   Positioned(
                     left: 0,
                     right: 0,
@@ -1566,18 +1494,8 @@ class _CalendarCell extends StatelessWidget {
                       mainAxisAlignment: MainAxisAlignment.center,
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        if (income > 0)
-                          _CellDot(
-                            color: isSelected
-                                ? const Color(0xFF4ADEA8)
-                                : colors.income,
-                          ),
-                        if (expense > 0)
-                          _CellDot(
-                            color: isSelected
-                                ? const Color(0xFFF87171)
-                                : colors.expense,
-                          ),
+                        if (income > 0) _CellDot(color: colors.income),
+                        if (expense > 0) _CellDot(color: colors.expense),
                       ],
                     ),
                   ),
@@ -2169,7 +2087,7 @@ class _DayEditorSheetState extends ConsumerState<DayEditorSheet> {
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    final state = ref.watch(appControllerProvider);
+    final workProfiles = ref.watch(workProfilesProvider);
     return SheetScaffold(
       title: '${formatDateLabel(_date)} ${context.unit.quantity}',
       guard: () => _isDirty && !_submitted,
@@ -2220,7 +2138,7 @@ class _DayEditorSheetState extends ConsumerState<DayEditorSheet> {
                 spacing: Gaps.sm,
                 runSpacing: Gaps.sm,
                 children: [
-                  for (final profile in state.workProfiles)
+                  for (final profile in workProfiles)
                     Pressable(
                       onTap: () => setState(() => _workId = profile.id),
                       shape: Radii.shape(Radii.sm),
@@ -2470,11 +2388,11 @@ class DayDetailSheet extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final colors = context.colors;
-    final state = ref.watch(appControllerProvider);
-    final pay = recordPay(record, state.workProfiles);
-    final work = state.workProfiles.firstWhere(
+    final workProfiles = ref.watch(workProfilesProvider);
+    final pay = recordPay(record, workProfiles);
+    final work = workProfiles.firstWhere(
       (p) => p.id == (record.workId ?? defaultWorkId),
-      orElse: () => state.workProfiles.first,
+      orElse: () => workProfiles.first,
     );
     final controller = ref.read(appControllerProvider.notifier);
 
@@ -2591,7 +2509,7 @@ class DayDetailSheet extends ConsumerWidget {
                     _DetailRow(
                       label: '有效${context.unit.rateName}',
                       value:
-                          '¥${formatRate(effectiveRate(record, state.workProfiles))}'
+                          '¥${formatRate(effectiveRate(record, workProfiles))}'
                           '/${context.unit.rateShort}',
                     ),
                     if (hasFixedPay(record)) ...[

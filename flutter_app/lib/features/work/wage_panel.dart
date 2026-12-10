@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/formatters.dart';
+import '../../core/settings.dart';
 import '../../core/theme_tokens.dart';
 import '../../data/constants.dart';
 import '../../data/dates.dart';
@@ -11,6 +14,7 @@ import '../../data/profiles.dart';
 import '../../data/records.dart';
 import '../../data/stats.dart';
 import '../../state/app_controller.dart';
+import '../../ui/entity_icon.dart';
 import '../../ui/sheet.dart';
 import '../../ui/widgets.dart';
 import '../charts/charts.dart';
@@ -33,16 +37,17 @@ class WagePanelSheet extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final colors = context.colors;
-    final state = ref.watch(appControllerProvider);
+    final records = ref.watch(recordsProvider);
+    final workProfiles = ref.watch(workProfilesProvider);
     final controller = ref.read(appControllerProvider.notifier);
     final summary = getSettlementSummary(
-      state.records,
+      records,
       month,
-      state.workProfiles,
+      workProfiles,
     );
     final breakdown = getMonthWorkBreakdown(
-      state.records,
-      state.workProfiles,
+      records,
+      workProfiles,
       month,
     );
     final ratio = summary.total <= 0 ? 0.0 : summary.settled / summary.total;
@@ -141,6 +146,7 @@ class WagePanelSheet extends ConsumerWidget {
                   onPressed: summary.pending <= 0
                       ? null
                       : () {
+                          HapticFeedback.lightImpact();
                           controller.settleMonth(month, true);
                           Navigator.of(context).pop();
                         },
@@ -165,6 +171,7 @@ class WagePanelSheet extends ConsumerWidget {
                             confirmLabel: '撤销结算',
                           );
                           if (confirmed != true || !context.mounted) return;
+                          unawaited(HapticFeedback.lightImpact());
                           controller.settleMonth(month, false);
                           if (context.mounted) Navigator.of(context).pop();
                         },
@@ -215,6 +222,9 @@ class _WorkManagerSheetState extends ConsumerState<WorkManagerSheet> {
   late final TextEditingController _editName;
   late final TextEditingController _editRate;
 
+  /// 新增工作时挑选的 3D 图标键（未挑选则按名称派生）。
+  String? _pendingIcon;
+
   @override
   void initState() {
     super.initState();
@@ -247,6 +257,7 @@ class _WorkManagerSheetState extends ConsumerState<WorkManagerSheet> {
     }
     final name = _name.text.trim();
     if (name.isEmpty) return;
+    final profileId = createWorkProfileId();
     final parsed = parseRateInput(_rate.text);
     if (parsed is! RateInputOk) {
       _toast((parsed as RateInputError).message);
@@ -255,18 +266,40 @@ class _WorkManagerSheetState extends ConsumerState<WorkManagerSheet> {
     final ok = ref
         .read(appControllerProvider.notifier)
         .saveWorkProfile(
-          WorkProfile(
-            id: createWorkProfileId(),
-            name: name,
-            hourlyRate: parsed.rate,
-          ),
+          WorkProfile(id: profileId, name: name, hourlyRate: parsed.rate),
         );
     if (!ok) {
       _toast('已有同名工作');
       return;
     }
+    final icon = _pendingIcon;
+    if (icon != null) {
+      unawaited(
+        ref
+            .read(settingsProvider)
+            .setEntityIconKey(workEntityId(profileId), icon),
+      );
+    }
+    _pendingIcon = null;
     _name.clear();
     _rate.clear();
+  }
+
+  Future<void> _pickNewIcon() async {
+    final picked = await showEntityIconPicker(context, current: _pendingIcon);
+    if (picked == null || !mounted) return;
+    setState(() => _pendingIcon = picked);
+  }
+
+  Future<void> _pickProfileIcon(WorkProfile profile) async {
+    final settings = ref.read(settingsProvider);
+    final current =
+        settings.entityIconKey(workEntityId(profile.id)) ??
+        resolveWorkIconKey(profile.name);
+    final picked = await showEntityIconPicker(context, current: current);
+    if (picked == null || !mounted) return;
+    await settings.setEntityIconKey(workEntityId(profile.id), picked);
+    if (mounted) setState(() {});
   }
 
   /// 进入编辑态：默认工作也允许改名与改时薪（只是不允许删除）。
@@ -331,7 +364,7 @@ class _WorkManagerSheetState extends ConsumerState<WorkManagerSheet> {
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    final state = ref.watch(appControllerProvider);
+    final workProfiles = ref.watch(workProfilesProvider);
     return SheetScaffold(
       title: '工作与${context.unit.rateName}',
       child: Column(
@@ -344,7 +377,7 @@ class _WorkManagerSheetState extends ConsumerState<WorkManagerSheet> {
             style: TextStyle(fontSize: 12.5, color: colors.text2, height: 1.6),
           ),
           const SizedBox(height: Gaps.lg),
-          for (final profile in state.workProfiles)
+          for (final profile in workProfiles)
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 4),
               child: _editingId == profile.id
@@ -363,6 +396,26 @@ class _WorkManagerSheetState extends ConsumerState<WorkManagerSheet> {
           const SizedBox(height: Gaps.sm),
           Row(
             children: [
+              Semantics(
+                button: true,
+                label: '选择图标',
+                excludeSemantics: true,
+                child: Pressable(
+                  onTap: _pickNewIcon,
+                  shape: Radii.pillShape,
+                  pressedScale: 0.94,
+                  child: EntityIcon(
+                    iconKey:
+                        _pendingIcon ??
+                        resolveWorkIconKey(
+                          _name.text.isEmpty ? '工作' : _name.text,
+                        ),
+                    size: 44,
+                    selected: _pendingIcon != null,
+                  ),
+                ),
+              ),
+              const SizedBox(width: Gaps.sm),
               Expanded(
                 flex: 3,
                 child: TextField(
@@ -401,6 +454,10 @@ class _WorkManagerSheetState extends ConsumerState<WorkManagerSheet> {
   Widget _profileRow(WorkProfile profile) {
     final colors = context.colors;
     final isDefault = profile.id == defaultWorkId;
+    final settings = ref.read(settingsProvider);
+    final iconKey =
+        settings.entityIconKey(workEntityId(profile.id)) ??
+        resolveWorkIconKey(profile.name);
     return Pressable(
       onTap: () => _startEdit(profile),
       shape: Radii.shape(Radii.md),
@@ -408,6 +465,8 @@ class _WorkManagerSheetState extends ConsumerState<WorkManagerSheet> {
         padding: const EdgeInsets.symmetric(vertical: 6),
         child: Row(
           children: [
+            EntityIcon(iconKey: iconKey, size: 38),
+            const SizedBox(width: Gaps.md),
             Expanded(
               child: Semantics(
                 button: true,
@@ -527,6 +586,31 @@ class _WorkManagerSheetState extends ConsumerState<WorkManagerSheet> {
           const SizedBox(height: Gaps.sm),
           Row(
             children: [
+              Semantics(
+                button: true,
+                label: '更换图标',
+                excludeSemantics: true,
+                child: Pressable(
+                  onTap: () => _pickProfileIcon(profile),
+                  shape: Radii.pillShape,
+                  pressedScale: 0.94,
+                  child: EntityIcon(
+                    iconKey:
+                        ref
+                            .read(settingsProvider)
+                            .entityIconKey(workEntityId(profile.id)) ??
+                        resolveWorkIconKey(profile.name),
+                    size: 40,
+                    selected: true,
+                  ),
+                ),
+              ),
+              const SizedBox(width: Gaps.sm),
+              Text(
+                '点按更换图标',
+                style: TextStyle(fontSize: 12, color: colors.text3),
+              ),
+              const Spacer(),
               if (profile.id != defaultWorkId) ...[
                 GhostButton(
                   label: '删除',
@@ -535,7 +619,6 @@ class _WorkManagerSheetState extends ConsumerState<WorkManagerSheet> {
                 ),
                 const SizedBox(width: Gaps.sm),
               ],
-              const Spacer(),
               GhostButton(label: '取消', onPressed: _cancelEdit),
               const SizedBox(width: Gaps.sm),
               PrimaryButton(label: '保存', onPressed: () => _saveEdit(profile)),

@@ -1,8 +1,7 @@
-import 'dart:math' as math;
-
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/app_version.dart';
 import '../../core/formatters.dart';
 import '../../core/measure_unit.dart';
 import '../../core/theme_tokens.dart';
@@ -13,6 +12,7 @@ import '../../state/app_controller.dart';
 import '../../ui/export_sheet.dart';
 import '../../ui/month_picker.dart';
 import '../../ui/page_route.dart';
+import '../../ui/entity_icon.dart';
 import '../../ui/pinned_header.dart';
 import '../../ui/widgets.dart';
 import '../charts/charts.dart';
@@ -53,7 +53,7 @@ class MyView extends ConsumerWidget {
           parent: AlwaysScrollableScrollPhysics(),
         ),
         padding: EdgeInsets.only(
-          top: PinnedHeader.totalHeight(context) + 12,
+          top: PinnedHeader.contentTopPadding(context),
           bottom: pageBottomInset(context),
         ),
         children: [
@@ -68,21 +68,6 @@ class MyView extends ConsumerWidget {
                     clipper: ShapeBorderClipper(shape: heroShape),
                     child: Stack(
                       children: [
-                        Positioned(
-                          top: -42,
-                          right: -28,
-                          width: 196,
-                          height: 196,
-                          child: IgnorePointer(
-                            child: CustomPaint(
-                              painter: _PassportArcWatermark(
-                                lineColor: colors.outline.withValues(
-                                  alpha: colors.isDark ? 0.14 : 0.22,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
                         Padding(
                           padding: EdgeInsets.zero,
                           child: Column(
@@ -396,11 +381,7 @@ class MyView extends ConsumerWidget {
                     child: ListRow(
                       title: '工作类型管理',
                       subtitle: '共 ${workProfiles.length} 项工作',
-                      leading: AppIconBadge(
-                        icon: Icons.work_outline_rounded,
-                        color: colors.primary,
-                        tinted: true,
-                      ),
+                      leading: LineIconBadge(icon: Icons.work_outline_rounded),
                       showChevron: true,
                       onTap: () => showWorkManager(context),
                     ),
@@ -414,9 +395,8 @@ class MyView extends ConsumerWidget {
                       ListRow(
                         title: '数据与备份',
                         subtitle: 'JSON 备份导出、恢复与自动快照',
-                        leading: const AppIconBadge(
+                        leading: const LineIconBadge(
                           icon: Icons.inventory_2_outlined,
-                          color: Color(0xFF5856D6),
                         ),
                         showChevron: true,
                         onTap: () => _openSubpage(
@@ -433,9 +413,8 @@ class MyView extends ConsumerWidget {
                       ListRow(
                         title: '导出月度报表',
                         subtitle: '生成 CSV 表格分享或归档',
-                        leading: const AppIconBadge(
+                        leading: const LineIconBadge(
                           icon: Icons.download_rounded,
-                          color: Color(0xFF0EA5E9),
                         ),
                         showChevron: true,
                         onTap: () => showExportSheet(
@@ -458,9 +437,8 @@ class MyView extends ConsumerWidget {
                       ListRow(
                         title: '主题与外观',
                         subtitle: '主题色彩、深色模式与字体缩放',
-                        leading: const AppIconBadge(
+                        leading: const LineIconBadge(
                           icon: Icons.palette_outlined,
-                          color: Color(0xFFEC4899),
                         ),
                         showChevron: true,
                         onTap: () => _openSubpage(
@@ -477,10 +455,7 @@ class MyView extends ConsumerWidget {
                       ListRow(
                         title: '使用设置',
                         subtitle: '计量单位、实时通知、动效与重置',
-                        leading: const AppIconBadge(
-                          icon: Icons.tune_rounded,
-                          color: Color(0xFF64748B),
-                        ),
+                        leading: const LineIconBadge(icon: Icons.tune_rounded),
                         showChevron: true,
                         onTap: () => _openSubpage(
                           context,
@@ -493,7 +468,7 @@ class MyView extends ConsumerWidget {
                 const SizedBox(height: Gaps.xl),
                 Center(
                   child: Text(
-                    '时页 TIMEPAGE · 1.8.4 · 数据完全本地保存',
+                    '时页 TIMEPAGE · $kAppVersion · 数据完全本地保存',
                     style: TextStyle(fontSize: 11.5, color: colors.text3),
                   ),
                 ),
@@ -660,13 +635,7 @@ class _AtelierWorkspaceTile extends StatelessWidget {
         children: [
           Row(
             children: [
-              AppIconBadge(
-                icon: icon,
-                color: accent,
-                size: 32,
-                iconSize: 17,
-                tinted: true,
-              ),
+              LineIconBadge(icon: icon, size: 32, iconSize: 17),
               const Spacer(),
               Container(
                 padding: const EdgeInsets.symmetric(
@@ -719,32 +688,4 @@ class _AtelierWorkspaceTile extends StatelessWidget {
       ),
     );
   }
-}
-
-/// 护照卡背景精密同心弧纹 + 主题微光：模拟高级腕表底盖蚀刻线条，极轻不抢主读数。
-class _PassportArcWatermark extends CustomPainter {
-  const _PassportArcWatermark({required this.lineColor});
-
-  final Color lineColor;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final center = Offset(size.width * 0.65, size.height * 0.35);
-    final arcPaint = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 0.9
-      ..color = lineColor;
-    for (final radius in const [44.0, 68.0, 92.0]) {
-      canvas.drawArc(
-        Rect.fromCircle(center: center, radius: radius),
-        math.pi * 0.45,
-        math.pi * 0.92,
-        false,
-        arcPaint,
-      );
-    }
-  }
-
-  @override
-  bool shouldRepaint(_PassportArcWatermark old) => old.lineColor != lineColor;
 }

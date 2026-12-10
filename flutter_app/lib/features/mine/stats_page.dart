@@ -71,9 +71,11 @@ class _StatsPageState extends ConsumerState<StatsPage> {
       (sum, row) => sum + row.total,
     );
     final isSubpage = widget.onBack != null;
+    final monthWork = ref.watch(currentMonthWorkViewDataProvider);
+    final monthLedger = ref.watch(currentMonthLedgerViewDataProvider);
     final headerHeight = isSubpage
-        ? PinnedSubHeader.totalHeight(context)
-        : PinnedHeader.totalHeight(context);
+        ? PinnedSubHeader.contentTopPadding(context)
+        : PinnedHeader.contentTopPadding(context);
 
     final body = LiquidBackdropScaffold(
       body: ListView(
@@ -81,7 +83,7 @@ class _StatsPageState extends ConsumerState<StatsPage> {
           parent: AlwaysScrollableScrollPhysics(),
         ),
         padding: EdgeInsets.only(
-          top: headerHeight + 12,
+          top: headerHeight,
           bottom: isSubpage ? 28 : pageBottomInset(context),
         ),
         children: [
@@ -255,6 +257,17 @@ class _StatsPageState extends ConsumerState<StatsPage> {
                     ),
                   ),
                 ),
+                if (!kHoursOnly) ...[
+                  const SizedBox(height: Gaps.cardGap),
+                  _MonthNarrativeCard(
+                    monthLabel: formatMonthLabel(selectedMonth),
+                    earned: monthWork.monthPay,
+                    settled: monthWork.settlement.settled,
+                    pending: monthWork.settlement.pending,
+                    expense: monthLedger.summary.expense,
+                    balance: monthLedger.summary.balance,
+                  ),
+                ],
                 const SizedBox(height: Gaps.cardGap),
                 GlassCard(
                   child: Column(
@@ -1059,10 +1072,12 @@ class _ChartEmptyHint extends StatelessWidget {
               width: 38,
               height: 38,
               decoration: ShapeDecoration(
-                color: color.withValues(alpha: colors.isDark ? 0.14 : 0.09),
+                color: colors.isDark
+                    ? const Color(0xFF1E293B)
+                    : const Color(0xFFF1F3F7),
                 shape: Radii.shape(12),
               ),
-              child: Icon(icon, size: 19, color: color),
+              child: Icon(icon, size: 19, color: colors.text2),
             ),
             const SizedBox(height: 9),
             Text(
@@ -1082,6 +1097,156 @@ class _ChartEmptyHint extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// 本月变现对照：应得 / 已结算工资 vs 支出 / 结余，突出「工时变现」的正反馈。
+class _MonthNarrativeCard extends StatelessWidget {
+  const _MonthNarrativeCard({
+    required this.monthLabel,
+    required this.earned,
+    required this.settled,
+    required this.pending,
+    required this.expense,
+    required this.balance,
+  });
+
+  final String monthLabel;
+  final double earned;
+  final double settled;
+  final double pending;
+  final double expense;
+  final double balance;
+
+  String get _narrative {
+    if (earned <= 0) {
+      return '记录工时并设置时薪后，这里会显示工资与支出的对照。';
+    }
+    if (expense <= 0) {
+      return '本月还没有支出，工资全部留存。';
+    }
+    final coverage = (earned / expense * 100).round();
+    if (coverage >= 100) {
+      return '本月工资可覆盖支出 $coverage%。';
+    }
+    return '本月工资还差 ${100 - coverage}% 才能覆盖支出。';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    return GlassCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Text(
+                '本月变现对照',
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                  color: colors.text,
+                ),
+              ),
+              const Spacer(),
+              Text(
+                monthLabel,
+                style: TextStyle(fontSize: 12, color: colors.text3),
+              ),
+            ],
+          ),
+          const SizedBox(height: Gaps.md),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: _NarrativeMetric(
+                  label: '应得工资',
+                  value: formatAmount(earned, withSymbol: true),
+                  detail: pending > 0
+                      ? '已结算 ${formatAmount(settled, withSymbol: true)}'
+                      : '已全部结算',
+                  emphasize: true,
+                ),
+              ),
+              const SizedBox(width: Gaps.md),
+              Expanded(
+                child: _NarrativeMetric(
+                  label: '本月结余',
+                  value: formatAmount(balance, withSymbol: true),
+                  detail: '支出 ${formatAmount(expense, withSymbol: true)}',
+                  emphasize: false,
+                  negative: balance < 0,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: Gaps.md),
+          Divider(height: 1, thickness: 0.5, color: colors.divider),
+          const SizedBox(height: Gaps.sm),
+          Text(
+            _narrative,
+            style: TextStyle(fontSize: 12, color: colors.text2, height: 1.5),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _NarrativeMetric extends StatelessWidget {
+  const _NarrativeMetric({
+    required this.label,
+    required this.value,
+    required this.detail,
+    required this.emphasize,
+    this.negative = false,
+  });
+
+  final String label;
+  final String value;
+  final String detail;
+  final bool emphasize;
+  final bool negative;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(label, style: TextStyle(fontSize: 11.5, color: colors.text3)),
+        const SizedBox(height: 3),
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.centerLeft,
+          child: Text(
+            value,
+            maxLines: 1,
+            style: TextStyle(
+              fontSize: 21,
+              height: 1.1,
+              fontWeight: FontWeight.w700,
+              letterSpacing: -0.4,
+              color: negative ? colors.expense : colors.text,
+              fontFeatures: tabularFigures,
+            ),
+          ),
+        ),
+        const SizedBox(height: 2),
+        Text(
+          detail,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            fontSize: 11.5,
+            color: emphasize ? colors.text2 : colors.text3,
+            fontFeatures: tabularFigures,
+          ),
+        ),
+      ],
     );
   }
 }

@@ -166,7 +166,9 @@ void main() {
       find.text(kHoursOnly ? '6 小时 · 兼职家教' : '6 小时 · ¥540 · 兼职家教'),
       findsOneWidget,
     );
-    container.read(appControllerProvider.notifier).flushPendingPersist();
+    await tester.runAsync(
+      () => container.read(appControllerProvider.notifier).flushPendingPersist(),
+    );
   });
 
   testWidgets('我的页推入二级子页具备 Scaffold 背景与 Material 祖先，无黑底黄线', (tester) async {

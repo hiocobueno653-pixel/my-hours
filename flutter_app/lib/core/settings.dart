@@ -3,6 +3,8 @@
 /// 只存 UI 偏好，不进备份文档（备份 v4 契约里没有设置字段，加了就破坏兼容）。
 library;
 
+import 'dart:convert';
+
 import 'measure_unit.dart';
 
 import 'package:flutter/material.dart';
@@ -46,6 +48,7 @@ class AppSettings extends ChangeNotifier {
   static const _kUnit = 'my-hours.unit';
   static const _kTimer = 'my-hours.timer';
   static const _kDashboardCards = 'my-hours.dashboardCards';
+  static const _kEntityIcons = 'my-hours.entityIcons';
 
   static const Color defaultAccentColor = Color(0xFF007AFF);
 
@@ -61,6 +64,33 @@ class AppSettings extends ChangeNotifier {
   static Future<AppSettings> load() async {
     final prefs = await SharedPreferences.getInstance();
     return AppSettings._(prefs);
+  }
+
+  /// 自定义分类 / 工作的图标键（UI 偏好，不进备份文档）。
+  Map<String, String> _entityIcons() {
+    final raw = _prefs.getString(_kEntityIcons);
+    if (raw == null || raw.isEmpty) return <String, String>{};
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is Map) {
+        return <String, String>{
+          for (final entry in decoded.entries) '${entry.key}': '${entry.value}',
+        };
+      }
+    } on Object {
+      // 偏好损坏时退回空表，不影响主数据。
+    }
+    return <String, String>{};
+  }
+
+  /// 读取某个分类 / 工作的自定义图标键。
+  String? entityIconKey(String entityId) => _entityIcons()[entityId];
+
+  /// 写入某个分类 / 工作的自定义图标键。
+  Future<void> setEntityIconKey(String entityId, String iconKey) async {
+    final next = _entityIcons()..[entityId] = iconKey;
+    await _prefs.setString(_kEntityIcons, jsonEncode(next));
+    notifyListeners();
   }
 
   /// 正在进行的计时（JSON）。进程被杀后靠它恢复。

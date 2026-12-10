@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart' show ScrollDirection;
 import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -10,6 +9,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/formatters.dart';
 import '../../core/measure_unit.dart';
 import '../../core/motion.dart';
+import '../../core/settings.dart';
 import '../../core/theme_tokens.dart';
 import '../../data/constants.dart';
 import '../../data/dates.dart';
@@ -22,6 +22,7 @@ import '../../ui/dialog.dart';
 import '../../ui/export_sheet.dart';
 import '../../ui/glass_menu.dart';
 import '../../ui/month_picker.dart';
+import '../../ui/entity_icon.dart';
 import '../../ui/pinned_header.dart';
 import '../../ui/sheet.dart';
 import '../../ui/widgets.dart';
@@ -39,7 +40,6 @@ class LedgerView extends ConsumerStatefulWidget {
 
 class _LedgerViewState extends ConsumerState<LedgerView> {
   final TextEditingController _search = TextEditingController();
-  final ValueNotifier<bool> _fabExpanded = ValueNotifier<bool>(true);
   LedgerEntry? _undoEntry;
   Timer? _undoTimer;
   Timer? _searchTimer;
@@ -50,7 +50,6 @@ class _LedgerViewState extends ConsumerState<LedgerView> {
   @override
   void dispose() {
     _search.dispose();
-    _fabExpanded.dispose();
     _undoTimer?.cancel();
     _searchTimer?.cancel();
     super.dispose();
@@ -196,8 +195,12 @@ class _LedgerViewState extends ConsumerState<LedgerView> {
     Map<String, WorkDayRecord> recordsByDate,
   ) {
     final managed = _isManagedEntry(entry);
+    final settings = ref.read(settingsProvider);
     return _EntryRow(
       entry: entry,
+      iconKey: settings.entityIconKey(
+        categoryEntityId(entry.type, entry.category),
+      ),
       managed: managed,
       deleteLabel: managed ? '撤销该日结算' : '删除',
       linkedHours: entry.workDate == null
@@ -315,214 +318,194 @@ class _LedgerViewState extends ConsumerState<LedgerView> {
     }
     final hasActiveFilter = _categoryFilter.isNotEmpty || keyword.isNotEmpty;
 
-    final wide = MediaQuery.sizeOf(context).width >= 720;
     final bottomPad = MediaQuery.paddingOf(context).bottom;
     final disable = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
-    final fabBottom = wide
-        ? bottomPad + 20.0
-        : math.max(86.0, bottomPad + 82.0);
+    // 撤销条停在悬浮 Dock 之上；Dock 圆钮已承担新增入口，页面内不再有第二个加号。
+    final dockClearance = math.max(14.0, bottomPad + 8.0) + 60 + 16;
 
     return LiquidBackdropScaffold(
-      body: NotificationListener<UserScrollNotification>(
-        onNotification: (notification) {
-          if (notification.metrics.axis != Axis.vertical) return false;
-          if (notification.direction == ScrollDirection.reverse &&
-              _fabExpanded.value) {
-            _fabExpanded.value = false;
-          } else if (notification.direction == ScrollDirection.forward &&
-              !_fabExpanded.value) {
-            _fabExpanded.value = true;
-          }
-          return false;
-        },
-        child: CustomScrollView(
-          physics: const BouncingScrollPhysics(
-            parent: AlwaysScrollableScrollPhysics(),
-          ),
-          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-          slivers: [
-            SliverPadding(
-              padding: EdgeInsets.fromLTRB(
-                0,
-                MorphingSearchHeader.totalHeight(context) + 12,
-                0,
-                Gaps.md,
-              ),
-              sliver: SliverToBoxAdapter(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    if (month != currentMonthKey()) ...[
-                      Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: Gaps.lg,
-                        ),
-                        child: _LedgerPastMonthBanner(
-                          month: month,
-                          onTap: () => ref
-                              .read(selectedMonthProvider.notifier)
-                              .setMonth(currentMonthKey()),
-                        ),
-                      ),
-                      const SizedBox(height: Gaps.sm),
-                    ],
+      body: CustomScrollView(
+        physics: const BouncingScrollPhysics(
+          parent: AlwaysScrollableScrollPhysics(),
+        ),
+        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+        slivers: [
+          SliverPadding(
+            padding: EdgeInsets.fromLTRB(
+              0,
+              MorphingSearchHeader.contentTopPadding(context),
+              0,
+              Gaps.md,
+            ),
+            sliver: SliverToBoxAdapter(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (month != currentMonthKey()) ...[
                     Padding(
                       padding: const EdgeInsets.symmetric(horizontal: Gaps.lg),
-                      child: RepaintBoundary(
-                        child: _BalanceSummaryCard(
-                          month: month,
-                          summary: summary,
-                          budget: budget,
-                          entryCount: baseEntries.length,
-                          todayCount: todayEntries.length,
-                          todayIncome: todayIncome,
-                          todayExpense: todayExpense,
-                          onOpenBudget: () => showBudgetPanel(context),
-                        ),
+                      child: _LedgerPastMonthBanner(
+                        month: month,
+                        onTap: () => ref
+                            .read(selectedMonthProvider.notifier)
+                            .setMonth(currentMonthKey()),
                       ),
                     ),
-                    const SizedBox(height: Gaps.cardGap),
-                    SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      physics: const BouncingScrollPhysics(),
-                      padding: const EdgeInsets.symmetric(horizontal: Gaps.lg),
-                      child: Row(
-                        children: [
-                          for (
-                            var index = 0;
-                            index < filterChips.length;
-                            index++
-                          ) ...[
-                            if (index == 3)
-                              Container(
-                                width: 1,
-                                height: 16,
-                                margin: const EdgeInsets.only(right: 8),
-                                color: context.colors.divider,
-                              ),
-                            Padding(
-                              padding: EdgeInsets.only(
-                                right: index == filterChips.length - 1 ? 0 : 6,
-                              ),
-                              child: _FilterChipPill(
-                                label: filterChips[index].label,
-                                icon: filterChips[index].type == null
-                                    ? null
-                                    : _categoryVisual(
-                                        filterChips[index].label,
-                                        filterChips[index].type ==
-                                            LedgerType.income,
-                                        context.colors,
-                                      ).icon,
-                                selected:
-                                    _categoryFilter == filterChips[index].key,
-                                onTap: () => setState(
-                                  () =>
-                                      _categoryFilter = filterChips[index].key,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ],
-                      ),
-                    ),
-                    if (hasActiveFilter && monthEntries.isNotEmpty) ...[
-                      const SizedBox(height: Gaps.sm),
-                      Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: Gaps.lg,
-                        ),
-                        child: _FilteredSubtotalBar(
-                          count: monthEntries.length,
-                          income: filteredIncome,
-                          expense: filteredExpense,
-                          onClear: () {
-                            _searchTimer?.cancel();
-                            _search.clear();
-                            setState(() {
-                              _categoryFilter = '';
-                              _searchQuery = '';
-                              _searching = false;
-                            });
-                          },
-                        ),
-                      ),
-                    ],
+                    const SizedBox(height: Gaps.sm),
                   ],
-                ),
-              ),
-            ),
-            if (monthEntries.isEmpty)
-              SliverPadding(
-                padding: EdgeInsets.fromLTRB(
-                  Gaps.lg,
-                  0,
-                  Gaps.lg,
-                  pageBottomInset(context) + 76,
-                ),
-                sliver: SliverToBoxAdapter(
-                  child: GlassCard(
-                    child: EmptyState(
-                      title: baseEntries.isEmpty
-                          ? '${formatMonthLabel(month)} 还没有账目'
-                          : '没有匹配的账目',
-                      description: baseEntries.isEmpty
-                          ? '记录日常开销、外快或从${context.unit.quantity}页结算工资。'
-                          : '换个关键词或筛选条件试试。',
-                      action: baseEntries.isEmpty
-                          ? PrimaryButton(
-                              label: '记一笔',
-                              icon: Icons.add_rounded,
-                              onPressed: () => showLedgerEditor(context),
-                            )
-                          : GhostButton(
-                              label: '清除筛选',
-                              onPressed: () {
-                                _searchTimer?.cancel();
-                                _search.clear();
-                                setState(() {
-                                  _categoryFilter = '';
-                                  _searchQuery = '';
-                                  _searching = false;
-                                });
-                              },
-                            ),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: Gaps.lg),
+                    child: RepaintBoundary(
+                      child: _BalanceSummaryCard(
+                        month: month,
+                        summary: summary,
+                        budget: budget,
+                        entryCount: baseEntries.length,
+                        todayCount: todayEntries.length,
+                        todayIncome: todayIncome,
+                        todayExpense: todayExpense,
+                        onOpenBudget: () => showBudgetPanel(context),
+                      ),
                     ),
                   ),
-                ),
-              )
-            else
-              SliverPadding(
-                padding: EdgeInsets.fromLTRB(
-                  Gaps.lg,
-                  0,
-                  Gaps.lg,
-                  pageBottomInset(context) + 76,
-                ),
-                sliver: SliverList.builder(
-                  itemCount: groupedDates.length,
-                  itemBuilder: (context, index) {
-                    final date = groupedDates[index];
-                    return _DateGroupSection(
-                      date: date,
-                      today: today,
-                      yesterday: yesterday,
-                      entries: entriesByDate[date]!,
-                      isFirst: index == 0,
-                      isLast: index == groupedDates.length - 1,
-                      buildRow: (entry) => _entryRow(entry, recordsByDate),
-                    );
-                  },
+                  const SizedBox(height: Gaps.cardGap),
+                  SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    physics: const BouncingScrollPhysics(),
+                    padding: const EdgeInsets.symmetric(horizontal: Gaps.lg),
+                    child: Row(
+                      children: [
+                        for (
+                          var index = 0;
+                          index < filterChips.length;
+                          index++
+                        ) ...[
+                          if (index == 3)
+                            Container(
+                              width: 1,
+                              height: 16,
+                              margin: const EdgeInsets.only(right: 8),
+                              color: context.colors.divider,
+                            ),
+                          Padding(
+                            padding: EdgeInsets.only(
+                              right: index == filterChips.length - 1 ? 0 : 6,
+                            ),
+                            child: _FilterChipPill(
+                              label: filterChips[index].label,
+                              icon: filterChips[index].type == null
+                                  ? null
+                                  : _categoryVisual(
+                                      filterChips[index].label,
+                                      filterChips[index].type ==
+                                          LedgerType.income,
+                                      context.colors,
+                                    ).icon,
+                              selected:
+                                  _categoryFilter == filterChips[index].key,
+                              onTap: () => setState(
+                                () => _categoryFilter = filterChips[index].key,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                  if (hasActiveFilter && monthEntries.isNotEmpty) ...[
+                    const SizedBox(height: Gaps.sm),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: Gaps.lg),
+                      child: _FilteredSubtotalBar(
+                        count: monthEntries.length,
+                        income: filteredIncome,
+                        expense: filteredExpense,
+                        onClear: () {
+                          _searchTimer?.cancel();
+                          _search.clear();
+                          setState(() {
+                            _categoryFilter = '';
+                            _searchQuery = '';
+                            _searching = false;
+                          });
+                        },
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+          if (monthEntries.isEmpty)
+            SliverPadding(
+              padding: EdgeInsets.fromLTRB(
+                Gaps.lg,
+                0,
+                Gaps.lg,
+                pageBottomInset(context),
+              ),
+              sliver: SliverToBoxAdapter(
+                child: GlassCard(
+                  child: EmptyState(
+                    title: baseEntries.isEmpty
+                        ? '${formatMonthLabel(month)} 还没有账目'
+                        : '没有匹配的账目',
+                    description: baseEntries.isEmpty
+                        ? '记录日常开销、外快或从${context.unit.quantity}页结算工资。'
+                        : '换个关键词或筛选条件试试。',
+                    action: baseEntries.isEmpty
+                        ? PrimaryButton(
+                            label: '记一笔',
+                            icon: Icons.add_rounded,
+                            onPressed: () => showLedgerEditor(context),
+                          )
+                        : GhostButton(
+                            label: '清除筛选',
+                            onPressed: () {
+                              _searchTimer?.cancel();
+                              _search.clear();
+                              setState(() {
+                                _categoryFilter = '';
+                                _searchQuery = '';
+                                _searching = false;
+                              });
+                            },
+                          ),
+                  ),
                 ),
               ),
-          ],
-        ),
+            )
+          else
+            SliverPadding(
+              padding: EdgeInsets.fromLTRB(
+                Gaps.lg,
+                0,
+                Gaps.lg,
+                pageBottomInset(context),
+              ),
+              sliver: SliverList.builder(
+                itemCount: groupedDates.length,
+                itemBuilder: (context, index) {
+                  final date = groupedDates[index];
+                  return _DateGroupSection(
+                    date: date,
+                    today: today,
+                    yesterday: yesterday,
+                    entries: entriesByDate[date]!,
+                    isFirst: index == 0,
+                    isLast: index == groupedDates.length - 1,
+                    buildRow: (entry) => _entryRow(entry, recordsByDate),
+                  );
+                },
+              ),
+            ),
+        ],
       ),
       overlays: [
         Positioned(
           left: 0,
           right: 0,
-          bottom: fabBottom + 56,
+          bottom: dockClearance,
           child: IgnorePointer(
             ignoring: _undoEntry == null,
             child: AnimatedSwitcher(
@@ -563,18 +546,6 @@ class _LedgerViewState extends ConsumerState<LedgerView> {
             ),
           ),
         ),
-        if (baseEntries.isNotEmpty)
-          Positioned(
-            right: 16,
-            bottom: fabBottom,
-            child: ValueListenableBuilder<bool>(
-              valueListenable: _fabExpanded,
-              builder: (context, expanded, _) => _AddLedgerFab(
-                expanded: expanded,
-                onTap: () => showLedgerEditor(context),
-              ),
-            ),
-          ),
         Positioned(
           top: 0,
           left: 0,
@@ -1277,75 +1248,79 @@ class _DateGroupSection extends StatelessWidget {
 
     return Padding(
       padding: EdgeInsets.only(top: isFirst ? 2 : 12),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(4, 0, 4, 6),
-            child: Row(
-              children: [
-                if (relativeTag != null) ...[
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 6.5,
-                      vertical: 2,
-                    ),
-                    decoration: ShapeDecoration(
-                      color: date == today ? colors.primary : colors.block,
-                      shape: Radii.shape(6),
-                    ),
-                    child: Text(
-                      relativeTag,
-                      style: TextStyle(
-                        fontSize: 10.5,
-                        fontWeight: FontWeight.w600,
-                        color: date == today ? colors.onPrimary : colors.text2,
+      child: RepaintBoundary(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(4, 0, 4, 6),
+              child: Row(
+                children: [
+                  if (relativeTag != null) ...[
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6.5,
+                        vertical: 2,
+                      ),
+                      decoration: ShapeDecoration(
+                        color: date == today ? colors.primary : colors.block,
+                        shape: Radii.shape(6),
+                      ),
+                      child: Text(
+                        relativeTag,
+                        style: TextStyle(
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w600,
+                          color: date == today
+                              ? colors.onPrimary
+                              : colors.text2,
+                        ),
                       ),
                     ),
-                  ),
-                  const SizedBox(width: 6),
-                ],
-                Text(
-                  '${formatDateLabel(date)} · $weekday',
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                    color: colors.text2,
-                    letterSpacing: 0,
-                  ),
-                ),
-                const Spacer(),
-                Text(
-                  summaryParts.join(' · '),
-                  style: TextStyle(
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w500,
-                    color: colors.text3,
-                    fontFeatures: tabularFigures,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          GlassCard(
-            radius: Radii.card,
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 3),
-            child: Column(
-              children: [
-                for (var i = 0; i < entries.length; i++) ...[
-                  if (i > 0)
-                    Divider(
-                      height: 1,
-                      thickness: 0.6,
-                      indent: 48,
-                      color: colors.divider,
+                    const SizedBox(width: 6),
+                  ],
+                  Text(
+                    '${formatDateLabel(date)} · $weekday',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: colors.text2,
+                      letterSpacing: 0,
                     ),
-                  buildRow(entries[i]),
+                  ),
+                  const Spacer(),
+                  Text(
+                    summaryParts.join(' · '),
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w500,
+                      color: colors.text3,
+                      fontFeatures: tabularFigures,
+                    ),
+                  ),
                 ],
-              ],
+              ),
             ),
-          ),
-        ],
+            GlassCard(
+              radius: Radii.card,
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
+              child: Column(
+                children: [
+                  for (var i = 0; i < entries.length; i++) ...[
+                    if (i > 0)
+                      Divider(
+                        height: 1,
+                        thickness: 0.5,
+                        indent: 50,
+                        color: colors.divider,
+                      ),
+                    buildRow(entries[i]),
+                  ],
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -1431,6 +1406,7 @@ class _DateGroupSection extends StatelessWidget {
 class _EntryRow extends StatelessWidget {
   const _EntryRow({
     required this.entry,
+    this.iconKey,
     required this.linkedHours,
     required this.onTap,
     required this.onLongPressStart,
@@ -1440,6 +1416,7 @@ class _EntryRow extends StatelessWidget {
   });
 
   final LedgerEntry entry;
+  final String? iconKey;
   final double? linkedHours;
   final VoidCallback onTap;
   final GestureLongPressStartCallback onLongPressStart;
@@ -1511,12 +1488,15 @@ class _EntryRow extends StatelessWidget {
               padding: const EdgeInsets.symmetric(vertical: 10),
               child: Row(
                 children: [
-                  AppIconBadge(
-                    icon: visual.icon,
-                    color: visual.color,
+                  EntityIcon(
+                    iconKey:
+                        iconKey ??
+                        resolveCategoryIconKey(
+                          entry.category,
+                          isIncome: isIncome,
+                        ),
                     size: 38,
-                    iconSize: 18,
-                    tinted: true,
+                    fallbackIcon: visual.icon,
                   ),
                   const SizedBox(width: 12),
                   Expanded(
@@ -1615,77 +1595,6 @@ class _EntryRow extends StatelessWidget {
   }
 }
 
-class _AddLedgerFab extends StatelessWidget {
-  const _AddLedgerFab({required this.onTap, this.expanded = true});
-
-  final VoidCallback onTap;
-  final bool expanded;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.colors;
-    final disable = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
-    return Semantics(
-      button: true,
-      label: '记一笔',
-      onTap: onTap,
-      excludeSemantics: true,
-      child: Pressable(
-        onTap: onTap,
-        shape: Radii.pillShape,
-        pressedScale: 0.96,
-        child: LiquidGlassSurface(
-          height: 48,
-          radius: Radii.pill,
-          interactive: true,
-          tintColor: colors.primary.withValues(
-            alpha: colors.isDark ? 0.80 : 0.84,
-          ),
-          padding: EdgeInsets.only(
-            left: expanded ? 15 : 14,
-            right: expanded ? 18 : 14,
-          ),
-          child: AnimatedSize(
-            duration: motionDuration(Timings.base, disableAnimations: disable),
-            curve: LiquidSprings.bouncyCurve,
-            alignment: Alignment.centerRight,
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(Icons.add_rounded, size: 20, color: colors.onPrimary),
-                AnimatedSwitcher(
-                  duration: motionDuration(
-                    Timings.fast,
-                    disableAnimations: disable,
-                  ),
-                  switchInCurve: LiquidSprings.snappyCurve,
-                  switchOutCurve: Curves2.out,
-                  transitionBuilder: (child, animation) =>
-                      FadeTransition(opacity: animation, child: child),
-                  child: expanded
-                      ? Padding(
-                          key: const ValueKey('fab-label'),
-                          padding: const EdgeInsets.only(left: 5),
-                          child: Text(
-                            '记一笔',
-                            style: TextStyle(
-                              fontSize: 14,
-                              fontWeight: FontWeight.w600,
-                              color: colors.onPrimary,
-                            ),
-                          ),
-                        )
-                      : const SizedBox.shrink(key: ValueKey('fab-compact')),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
 // ---------------------------------------------------------------- 编辑器
 
 Future<void> showLedgerEditor(
@@ -1731,13 +1640,19 @@ class LedgerEditorSheet extends ConsumerStatefulWidget {
 }
 
 class _LedgerEditorSheetState extends ConsumerState<LedgerEditorSheet> {
-  late final TextEditingController _amount;
   late final TextEditingController _remark;
+  late final FocusNode _remarkFocus;
   late LedgerType _type;
   late String _date;
   late String _category;
   String? _error;
   bool _submitted = false;
+  bool _remarkFocused = false;
+
+  /// 内置计算器：当前操作数 / 已提交的左操作数 / 挂起的运算符。
+  String _operand = '';
+  double? _accum;
+  String? _op;
 
   late final String _initialAmount;
   late final String _initialRemark;
@@ -1746,11 +1661,20 @@ class _LedgerEditorSheetState extends ConsumerState<LedgerEditorSheet> {
   late final String _initialCategory;
 
   bool get _isDirty =>
-      _amount.text != _initialAmount ||
+      _amountText != _initialAmount ||
       _remark.text != _initialRemark ||
       _type != _initialType ||
       _date != _initialDate ||
       _category != _initialCategory;
+
+  /// 当前可保存的金额文本；运算符挂起时先求值再交给既有校验口径。
+  String get _amountText {
+    final op = _op;
+    final accum = _accum;
+    if (op == null || accum == null) return _operand;
+    final rhs = double.tryParse(_operand.isEmpty ? '0' : _operand) ?? 0;
+    return formatAmountInput(op == '+' ? accum + rhs : accum - rhs);
+  }
 
   @override
   void initState() {
@@ -1767,19 +1691,100 @@ class _LedgerEditorSheetState extends ConsumerState<LedgerEditorSheet> {
     _type = _initialType;
     _date = _initialDate;
     _category = _initialCategory;
-    _amount = TextEditingController(text: _initialAmount);
+    _operand = _initialAmount;
     _remark = TextEditingController(text: _initialRemark);
+    _remarkFocus = FocusNode()..addListener(_onRemarkFocusChanged);
   }
 
   @override
   void dispose() {
-    _amount.dispose();
+    _remarkFocus
+      ..removeListener(_onRemarkFocusChanged)
+      ..dispose();
     _remark.dispose();
     super.dispose();
   }
 
+  void _onRemarkFocusChanged() {
+    if (!mounted) return;
+    final focused = _remarkFocus.hasFocus;
+    if (focused == _remarkFocused) return;
+    // 备注聚焦时收起内置数字键盘，交给系统输入法。
+    setState(() => _remarkFocused = focused);
+  }
+
+  bool _rejects(String next) {
+    if (next.length > 9) return true;
+    final dot = next.indexOf('.');
+    return dot >= 0 && next.length - dot - 1 > 2;
+  }
+
+  void _pressDigit(String digit) {
+    HapticFeedback.selectionClick();
+    setState(() {
+      _error = null;
+      final next = (_operand.isEmpty || _operand == '0')
+          ? digit
+          : '$_operand$digit';
+      if (_rejects(next)) return;
+      _operand = next;
+    });
+  }
+
+  void _pressDot() {
+    HapticFeedback.selectionClick();
+    setState(() {
+      _error = null;
+      if (_operand.contains('.')) return;
+      _operand = _operand.isEmpty ? '0.' : '$_operand.';
+    });
+  }
+
+  void _pressOperator(String op) {
+    HapticFeedback.selectionClick();
+    setState(() {
+      _error = null;
+      final rhs = double.tryParse(_operand.isEmpty ? '0' : _operand) ?? 0;
+      final pending = _op;
+      final accum = _accum;
+      _accum = (pending == null || accum == null)
+          ? rhs
+          : (pending == '+' ? accum + rhs : accum - rhs);
+      _op = op;
+      _operand = '';
+    });
+  }
+
+  void _pressBackspace() {
+    HapticFeedback.selectionClick();
+    setState(() {
+      _error = null;
+      if (_operand.isNotEmpty) {
+        _operand = _operand.substring(0, _operand.length - 1);
+        return;
+      }
+      if (_op != null) {
+        // 先撤销运算符，把左操作数放回输入位。
+        final accum = _accum;
+        _op = null;
+        _accum = null;
+        _operand = accum == null ? '' : formatAmountInput(accum);
+      }
+    });
+  }
+
+  void _applyQuickAmount(double value) {
+    HapticFeedback.selectionClick();
+    setState(() {
+      _error = null;
+      _op = null;
+      _accum = null;
+      _operand = formatAmountInput(value);
+    });
+  }
+
   void _save() {
-    final parsed = parseAmountInput(_amount.text);
+    final parsed = parseAmountInput(_amountText);
     if (parsed is! AmountInputOk) {
       setState(() => _error = (parsed as AmountInputError).message);
       return;
@@ -1824,26 +1829,46 @@ class _LedgerEditorSheetState extends ConsumerState<LedgerEditorSheet> {
     }
   }
 
+  String _iconKeyOf(AppSettings settings, String category) {
+    final isIncome = _type == LedgerType.income;
+    return settings.entityIconKey(categoryEntityId(_type, category)) ??
+        resolveCategoryIconKey(category, isIncome: isIncome);
+  }
+
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    final state = ref.watch(appControllerProvider);
+    final settings = ref.read(settingsProvider);
+    final customCategories = ref.watch(
+      appControllerProvider.select((state) => state.customCategories),
+    );
     final categories = getAvailableLedgerCategories(
       _type,
-      state.customCategories,
+      customCategories,
       extraCategory: widget.entry?.category,
     );
+    final expression = _op == null
+        ? ''
+        : '${formatAmountInput(_accum ?? 0)} $_op';
+
     return SheetScaffold(
       title: widget.entry == null ? '记一笔' : '编辑账目',
       guard: () => _isDirty && !_submitted,
-      footer: PrimaryButton(label: '保存', expand: true, onPressed: _save),
+      footer: _remarkFocused
+          ? null
+          : _AmountKeypad(
+              onDigit: _pressDigit,
+              onDot: _pressDot,
+              onOperator: _pressOperator,
+              onBackspace: _pressBackspace,
+              onConfirm: _save,
+            ),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Segmented<LedgerType>(
             values: const [LedgerType.expense, LedgerType.income],
             selected: _type,
-            accentActive: true,
             labelOf: (type) => type == LedgerType.expense ? '支出' : '收入',
             onChanged: (type) => setState(() {
               _type = type;
@@ -1851,129 +1876,424 @@ class _LedgerEditorSheetState extends ConsumerState<LedgerEditorSheet> {
             }),
           ),
           const SizedBox(height: Gaps.lg),
-          NumberField(
-            controller: _amount,
-            hintText: '0.00',
-            suffixText: '元',
-            autofocus: widget.entry == null,
-            fontSize: 30,
-          ),
-          const SizedBox(height: Gaps.md),
-          QuickChips(
-            values: const [10, 20, 50, 100, 200, 500],
-            onSelect: (value) {
-              _amount.text = formatAmountInput(value);
-            },
-          ),
+          _AmountDisplay(operand: _operand, expression: expression),
           if (_error != null) ...[
-            const SizedBox(height: Gaps.sm),
+            const SizedBox(height: Gaps.xs),
             Text(
               _error!,
+              textAlign: TextAlign.center,
               style: TextStyle(fontSize: 12.5, color: colors.expense),
             ),
           ],
-          const SizedBox(height: Gaps.xl),
-          FormRow(
-            label: '分类',
-            child: Wrap(
-              spacing: Gaps.sm,
-              runSpacing: Gaps.sm,
-              children: [
-                for (final category in categories) ...[
-                  Builder(
-                    builder: (context) {
-                      final selected = _category == category;
-                      final visual = _categoryVisual(
-                        category,
-                        _type == LedgerType.income,
-                        colors,
-                      );
-                      return Pressable(
-                        onTap: () {
-                          HapticFeedback.selectionClick();
-                          setState(() => _category = category);
-                        },
-                        shape: Radii.pillShape,
-                        pressedScale: 0.94,
-                        child: AnimatedContainer(
-                          duration: motionDuration(
-                            Timings.micro,
-                            disableAnimations:
-                                MediaQuery.maybeDisableAnimationsOf(context) ??
-                                false,
-                          ),
-                          curve: LiquidSprings.snappyCurve,
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 7.5,
-                          ),
-                          decoration: ShapeDecoration(
-                            color: selected ? colors.primary : colors.block,
-                            shape: Radii.pillShape,
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(
-                                visual.icon,
-                                size: 14.5,
-                                color: selected
-                                    ? colors.onPrimary
-                                    : visual.color,
-                              ),
-                              const SizedBox(width: 5),
-                              Text(
-                                category,
-                                style: TextStyle(
-                                  fontSize: 12.5,
-                                  fontWeight: selected
-                                      ? FontWeight.w600
-                                      : FontWeight.w500,
-                                  color: selected
-                                      ? colors.onPrimary
-                                      : colors.text,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      );
-                    },
+          const SizedBox(height: Gaps.md),
+          QuickChips(
+            values: const [10, 20, 50, 100, 200, 500],
+            onSelect: _applyQuickAmount,
+          ),
+          const SizedBox(height: Gaps.lg),
+          _CategoryGrid(
+            categories: categories,
+            selected: _category,
+            iconKeyOf: (category) => _iconKeyOf(settings, category),
+            onSelect: (category) {
+              HapticFeedback.selectionClick();
+              setState(() => _category = category);
+            },
+            onManage: () => showCategoryManager(context),
+          ),
+          const SizedBox(height: Gaps.lg),
+          Row(
+            children: [
+              Pressable(
+                onTap: _pickDate,
+                shape: Radii.pillShape,
+                pressedScale: 0.95,
+                child: Container(
+                  height: 38,
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  decoration: ShapeDecoration(
+                    color: colors.block,
+                    shape: Radii.pillShape,
                   ),
-                ],
-              ],
-            ),
-          ),
-          FormRow(
-            label: '日期',
-            child: GhostButton(
-              label: formatDateLabel(_date),
-              icon: Icons.calendar_today_rounded,
-              onPressed: _pickDate,
-            ),
-          ),
-          FormRow(
-            label: '备注',
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: Gaps.md),
-              decoration: ShapeDecoration(
-                color: colors.block,
-                shape: Radii.shape(Radii.md),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.calendar_today_outlined,
+                        size: 15,
+                        color: colors.text2,
+                      ),
+                      const SizedBox(width: 6),
+                      Text(
+                        formatDateLabel(_date),
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w500,
+                          color: colors.text,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
               ),
-              child: TextField(
-                controller: _remark,
-                maxLength: maxLedgerRemarkLength,
-                maxLines: 2,
-                minLines: 1,
-                decoration: const InputDecoration(
-                  border: InputBorder.none,
-                  counterText: '',
-                  hintText: '写点什么',
+              const SizedBox(width: Gaps.sm),
+              Expanded(
+                child: Container(
+                  height: 38,
+                  padding: const EdgeInsets.symmetric(horizontal: Gaps.md),
+                  decoration: ShapeDecoration(
+                    color: colors.block,
+                    shape: Radii.pillShape,
+                  ),
+                  child: Center(
+                    child: TextField(
+                      key: const ValueKey('ledger-remark-field'),
+                      controller: _remark,
+                      focusNode: _remarkFocus,
+                      maxLength: maxLedgerRemarkLength,
+                      maxLines: 1,
+                      style: TextStyle(fontSize: 13.5, color: colors.text),
+                      decoration: InputDecoration(
+                        isDense: true,
+                        border: InputBorder.none,
+                        counterText: '',
+                        hintText: '备注（选填）',
+                        hintStyle: TextStyle(
+                          fontSize: 13.5,
+                          color: colors.text3,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 居中超大号无框金额：等宽大数字是绝对焦点。
+class _AmountDisplay extends StatelessWidget {
+  const _AmountDisplay({required this.operand, required this.expression});
+
+  final String operand;
+  final String expression;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    return Column(
+      children: [
+        SizedBox(
+          height: 16,
+          child: Text(
+            expression,
+            maxLines: 1,
+            style: TextStyle(
+              fontSize: 12.5,
+              fontWeight: FontWeight.w500,
+              color: colors.text3,
+              fontFeatures: tabularFigures,
+            ),
+          ),
+        ),
+        const SizedBox(height: 2),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          crossAxisAlignment: CrossAxisAlignment.baseline,
+          textBaseline: TextBaseline.alphabetic,
+          children: [
+            Text(
+              '¥',
+              style: TextStyle(
+                fontSize: 20,
+                fontWeight: FontWeight.w600,
+                color: colors.text2,
+              ),
+            ),
+            const SizedBox(width: 4),
+            Flexible(
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  operand.isEmpty ? '0' : operand,
+                  maxLines: 1,
+                  style: TextStyle(
+                    fontSize: 46,
+                    height: 1.02,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: -1.2,
+                    color: operand.isEmpty ? colors.text2 : colors.text,
+                    fontFeatures: tabularFigures,
+                  ),
                 ),
               ),
             ),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+/// 3D 微拟物分类网格：中性圆底 + 选中动态主题色细环，末尾是单色线性「管理」。
+class _CategoryGrid extends StatelessWidget {
+  const _CategoryGrid({
+    required this.categories,
+    required this.selected,
+    required this.iconKeyOf,
+    required this.onSelect,
+    required this.onManage,
+  });
+
+  final List<String> categories;
+  final String selected;
+  final String Function(String category) iconKeyOf;
+  final ValueChanged<String> onSelect;
+  final VoidCallback onManage;
+
+  @override
+  Widget build(BuildContext context) {
+    final count = categories.length + 1;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final columns = constraints.maxWidth >= 340 ? 5 : 4;
+        return GridView.builder(
+          itemCount: count,
+          shrinkWrap: true,
+          padding: EdgeInsets.zero,
+          physics: const NeverScrollableScrollPhysics(),
+          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: columns,
+            mainAxisSpacing: 10,
+            crossAxisSpacing: 6,
+            childAspectRatio: 0.86,
+          ),
+          itemBuilder: (context, index) {
+            if (index == categories.length) {
+              return _CategoryTile(
+                key: const ValueKey('ledger-category-manage'),
+                label: '管理',
+                selected: false,
+                onTap: onManage,
+                child: const LineIconBadge(
+                  icon: Icons.settings_outlined,
+                  size: 44,
+                  iconSize: 20,
+                ),
+              );
+            }
+            final category = categories[index];
+            return _CategoryTile(
+              key: ValueKey('ledger-category-$category'),
+              label: category,
+              selected: category == selected,
+              onTap: () => onSelect(category),
+              child: EntityIcon(
+                iconKey: iconKeyOf(category),
+                size: 44,
+                selected: category == selected,
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+}
+
+class _CategoryTile extends StatelessWidget {
+  const _CategoryTile({
+    super.key,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+    required this.child,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    return Pressable(
+      onTap: onTap,
+      haptic: false,
+      shape: Radii.shape(Radii.chip),
+      pressedScale: 0.94,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          child,
+          const SizedBox(height: 5),
+          Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 11.5,
+              fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+              color: selected ? colors.text : colors.text2,
+            ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// 极简原生风格数字键盘：默认不拉起系统输入法，零键盘跳动。
+class _AmountKeypad extends StatelessWidget {
+  const _AmountKeypad({
+    required this.onDigit,
+    required this.onDot,
+    required this.onOperator,
+    required this.onBackspace,
+    required this.onConfirm,
+  });
+
+  final ValueChanged<String> onDigit;
+  final VoidCallback onDot;
+  final ValueChanged<String> onOperator;
+  final VoidCallback onBackspace;
+  final VoidCallback onConfirm;
+
+  static const List<List<String>> _rows = <List<String>>[
+    <String>['7', '8', '9', 'back'],
+    <String>['4', '5', '6', '+'],
+    <String>['1', '2', '3', '-'],
+    <String>['.', '0', '00', 'ok'],
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        for (final row in _rows)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Row(
+              children: [
+                for (final key in row)
+                  Expanded(
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 4),
+                      child: _buildKey(key),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _buildKey(String key) {
+    switch (key) {
+      case 'back':
+        return _KeypadKey(
+          key: const ValueKey('ledger-key-back'),
+          semanticLabel: '退格',
+          icon: Icons.backspace_outlined,
+          onTap: onBackspace,
+        );
+      case 'ok':
+        return _KeypadKey(
+          key: const ValueKey('ledger-key-ok'),
+          semanticLabel: '保存',
+          label: '保存',
+          primary: true,
+          onTap: onConfirm,
+        );
+      case '.':
+        return _KeypadKey(
+          key: const ValueKey('ledger-key-dot'),
+          semanticLabel: '小数点',
+          label: '.',
+          onTap: onDot,
+        );
+      case '+':
+      case '-':
+        return _KeypadKey(
+          key: ValueKey('ledger-key-$key'),
+          semanticLabel: key == '+' ? '加' : '减',
+          label: key,
+          emphasized: true,
+          onTap: () => onOperator(key),
+        );
+      default:
+        return _KeypadKey(
+          key: ValueKey('ledger-key-$key'),
+          semanticLabel: key,
+          label: key,
+          onTap: () => onDigit(key),
+        );
+    }
+  }
+}
+
+class _KeypadKey extends StatelessWidget {
+  const _KeypadKey({
+    super.key,
+    required this.semanticLabel,
+    required this.onTap,
+    this.label,
+    this.icon,
+    this.primary = false,
+    this.emphasized = false,
+  });
+
+  final String semanticLabel;
+  final VoidCallback onTap;
+  final String? label;
+  final IconData? icon;
+  final bool primary;
+  final bool emphasized;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final background = primary
+        ? colors.primary
+        : emphasized
+        ? colors.inset
+        : colors.block;
+    final foreground = primary ? colors.onPrimary : colors.text;
+    return Semantics(
+      button: true,
+      label: semanticLabel,
+      excludeSemantics: true,
+      child: Pressable(
+        onTap: onTap,
+        haptic: false,
+        shape: Radii.shape(Radii.chip),
+        pressedScale: 0.94,
+        child: Container(
+          height: 46,
+          alignment: Alignment.center,
+          decoration: ShapeDecoration(
+            color: background,
+            shape: Radii.shape(Radii.chip),
+          ),
+          child: icon != null
+              ? Icon(icon, size: 20, color: colors.text2)
+              : Text(
+                  label ?? '',
+                  style: TextStyle(
+                    fontSize: 19,
+                    fontWeight: emphasized ? FontWeight.w500 : FontWeight.w600,
+                    color: foreground,
+                    fontFeatures: tabularFigures,
+                  ),
+                ),
+        ),
       ),
     );
   }

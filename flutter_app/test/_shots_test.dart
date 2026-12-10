@@ -273,7 +273,12 @@ void main() {
     addTearDown(tester.view.reset);
     await _boot(tester, const AppShell(hoursOnly: false, largeText: false));
     await tester.tap(
-      find.descendant(of: find.byKey(const ValueKey('app-dock')), matching: find.text('账本')).first,
+      find
+          .descendant(
+            of: find.byKey(const ValueKey('app-dock')),
+            matching: find.text('账本'),
+          )
+          .first,
     );
     await tester.pump(const Duration(milliseconds: 300));
     await _capture(tester, 'ledger-light');
@@ -289,7 +294,12 @@ void main() {
       dark: true,
     );
     await tester.tap(
-      find.descendant(of: find.byKey(const ValueKey('app-dock')), matching: find.text('账本')).first,
+      find
+          .descendant(
+            of: find.byKey(const ValueKey('app-dock')),
+            matching: find.text('账本'),
+          )
+          .first,
     );
     await tester.pump(const Duration(milliseconds: 300));
     await _capture(tester, 'ledger-dark');
@@ -301,7 +311,12 @@ void main() {
     addTearDown(tester.view.reset);
     await _boot(tester, const AppShell(hoursOnly: false, largeText: false));
     await tester.tap(
-      find.descendant(of: find.byKey(const ValueKey('app-dock')), matching: find.text('统计')).first,
+      find
+          .descendant(
+            of: find.byKey(const ValueKey('app-dock')),
+            matching: find.text('统计'),
+          )
+          .first,
     );
     await tester.pump(const Duration(milliseconds: 300));
     await _capture(tester, 'stats-light');
@@ -317,7 +332,12 @@ void main() {
       dark: true,
     );
     await tester.tap(
-      find.descendant(of: find.byKey(const ValueKey('app-dock')), matching: find.text('统计')).first,
+      find
+          .descendant(
+            of: find.byKey(const ValueKey('app-dock')),
+            matching: find.text('统计'),
+          )
+          .first,
     );
     await tester.pump(const Duration(milliseconds: 300));
     await _capture(tester, 'stats-dark');
@@ -329,7 +349,12 @@ void main() {
     addTearDown(tester.view.reset);
     await _boot(tester, const AppShell(hoursOnly: false, largeText: false));
     await tester.tap(
-      find.descendant(of: find.byKey(const ValueKey('app-dock')), matching: find.text('我的')).first,
+      find
+          .descendant(
+            of: find.byKey(const ValueKey('app-dock')),
+            matching: find.text('我的'),
+          )
+          .first,
     );
     await tester.pump(const Duration(milliseconds: 300));
     await _capture(tester, 'mine-light');
@@ -345,7 +370,12 @@ void main() {
       dark: true,
     );
     await tester.tap(
-      find.descendant(of: find.byKey(const ValueKey('app-dock')), matching: find.text('我的')).first,
+      find
+          .descendant(
+            of: find.byKey(const ValueKey('app-dock')),
+            matching: find.text('我的'),
+          )
+          .first,
     );
     await tester.pump(const Duration(milliseconds: 300));
     await _capture(tester, 'mine-dark');
@@ -440,12 +470,12 @@ void main() {
     final ctx = tester.element(find.byType(ThemePage));
     unawaited(
       showCustomColorSheet(
-      ctx,
-      initialColor: AppColors.light.primary,
-      colorStyle: AppColorStyle.vivid,
-      pureBlack: false,
-      floatingDock: true,
-      onConfirmed: (_) {},
+        ctx,
+        initialColor: AppColors.light.primary,
+        colorStyle: AppColorStyle.vivid,
+        pureBlack: false,
+        floatingDock: true,
+        onConfirmed: (_) {},
       ),
     );
     await tester.pumpAndSettle();
@@ -462,23 +492,23 @@ void main() {
     final ctx = tester.element(find.byType(ThemePage));
     unawaited(
       showDropletGlassMenu(
-      ctx,
-      anchorRect: const Rect.fromLTWH(286, 360, 74, 34),
-      panelWidth: 162,
-      preferRightAlign: true,
-      items: [
-        GlassMenuAction(label: '鲜明', selected: true, onSelected: () {}),
-        GlassMenuAction(label: '氛围', onSelected: () {}),
-        GlassMenuAction(label: '柔和', onSelected: () {}),
-        GlassMenuAction(label: '单色', onSelected: () {}),
-      ],
+        ctx,
+        anchorRect: const Rect.fromLTWH(286, 360, 74, 34),
+        panelWidth: 162,
+        preferRightAlign: true,
+        items: [
+          GlassMenuAction(label: '鲜明', selected: true, onSelected: () {}),
+          GlassMenuAction(label: '氛围', onSelected: () {}),
+          GlassMenuAction(label: '柔和', onSelected: () {}),
+          GlassMenuAction(label: '单色', onSelected: () {}),
+        ],
       ),
     );
     Future<void> snapAt(String name, int ms) async {
       await tester.pump(Duration(milliseconds: ms));
-      final boundary =
-          tester.renderObject(find.byKey(const ValueKey(_shotKey)))
-              as RenderRepaintBoundary;
+      final boundary = tester.renderObject(
+        find.byKey(const ValueKey(_shotKey)),
+      ) as RenderRepaintBoundary;
       final bytes = await tester.runAsync(() async {
         final image = await boundary.toImage(pixelRatio: 2);
         final data = await image.toByteData(format: ui.ImageByteFormat.png);

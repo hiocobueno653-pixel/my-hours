@@ -5,9 +5,7 @@ import 'package:my_hours/features/mine/custom_color_sheet.dart';
 import 'package:my_hours/ui/glass_menu.dart';
 
 void main() {
-  testWidgets('自定义主题色滑块轨道占满宽度且拖拽色相/饱和度/明度可实时生效并确认', (
-    tester,
-  ) async {
+  testWidgets('自定义主题色滑块轨道占满宽度且拖拽色相/饱和度/明度可实时生效并确认', (tester) async {
     await tester.binding.setSurfaceSize(const Size(390, 844));
     addTearDown(() => tester.binding.setSurfaceSize(null));
 

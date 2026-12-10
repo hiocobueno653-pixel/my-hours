@@ -15,6 +15,7 @@ import '../../data/persistence.dart';
 import '../../data/records.dart';
 import '../../platform/export_service.dart';
 import '../../state/app_controller.dart';
+import '../../ui/entity_icon.dart';
 import '../../ui/pinned_header.dart';
 import '../../ui/widgets.dart';
 import '../../ui/dialog.dart';
@@ -242,7 +243,12 @@ class _BackupPageState extends ConsumerState<BackupPage> {
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    final state = ref.watch(appControllerProvider);
+    final recordCount = ref.watch(recordsProvider.select((r) => r.length));
+    final entryCount = ref.watch(entriesProvider.select((e) => e.length));
+    final workCount = ref.watch(workProfilesProvider.select((p) => p.length));
+    final categoryCount = ref.watch(
+      customCategoriesProvider.select((c) => c.length),
+    );
     return Scaffold(
       backgroundColor: colors.page,
       body: AppPageBackground(
@@ -252,7 +258,7 @@ class _BackupPageState extends ConsumerState<BackupPage> {
               parent: AlwaysScrollableScrollPhysics(),
             ),
             padding: EdgeInsets.only(
-              top: PinnedSubHeader.totalHeight(context) + 12,
+              top: PinnedSubHeader.contentTopPadding(context),
               bottom: MediaQuery.paddingOf(context).bottom + 36,
             ),
             children: [
@@ -280,16 +286,16 @@ class _BackupPageState extends ConsumerState<BackupPage> {
                             children: [
                               _Count(
                                 label: '${context.unit.quantity}记录',
-                                value: state.records.length,
+                                value: recordCount,
                               ),
-                              _Count(label: '账目', value: state.entries.length),
+                              _Count(label: '账目', value: entryCount),
                               _Count(
                                 label: '工作',
-                                value: state.workProfiles.length,
+                                value: workCount,
                               ),
                               _Count(
                                 label: '自定义分类',
-                                value: state.customCategories.length,
+                                value: categoryCount,
                               ),
                             ],
                           ),
@@ -303,9 +309,8 @@ class _BackupPageState extends ConsumerState<BackupPage> {
                         children: [
                           Row(
                             children: [
-                              AppIconBadge(
+                              LineIconBadge(
                                 icon: Icons.history_rounded,
-                                color: colors.primary,
                                 size: 30,
                                 iconSize: 17,
                               ),
@@ -422,9 +427,8 @@ class _BackupPageState extends ConsumerState<BackupPage> {
                           ListRow(
                             title: '保存数据备份（JSON）',
                             subtitle: 'v4 格式，可直接用于本版导入',
-                            leading: AppIconBadge(
+                            leading: LineIconBadge(
                               icon: Icons.save_alt_rounded,
-                              color: colors.primary,
                             ),
                             showChevron: true,
                             onTap: _exportJson,
@@ -438,9 +442,8 @@ class _BackupPageState extends ConsumerState<BackupPage> {
                           ListRow(
                             title: '导出本月${context.unit.quantity}表（CSV）',
                             subtitle: '含星期、${context.unit.name}、备注与月总计',
-                            leading: AppIconBadge(
+                            leading: LineIconBadge(
                               icon: Icons.table_rows_rounded,
-                              color: colors.income,
                             ),
                             showChevron: true,
                             onTap: () => _exportCsv('hours'),
@@ -454,9 +457,8 @@ class _BackupPageState extends ConsumerState<BackupPage> {
                           ListRow(
                             title: '导出本月账本（CSV）',
                             subtitle: '含类型、分类、金额与月结余',
-                            leading: const AppIconBadge(
+                            leading: const LineIconBadge(
                               icon: Icons.receipt_long_rounded,
-                              color: Color(0xFF0EA5E9),
                             ),
                             showChevron: true,
                             onTap: () => _exportCsv('ledger'),
@@ -470,9 +472,8 @@ class _BackupPageState extends ConsumerState<BackupPage> {
                           ListRow(
                             title: '导出月中概览（CSV）',
                             subtitle: '${context.unit.quantity} + 收支 + 分类小计',
-                            leading: const AppIconBadge(
+                            leading: const LineIconBadge(
                               icon: Icons.assessment_outlined,
-                              color: Color(0xFF5856D6),
                             ),
                             showChevron: true,
                             onTap: () => _exportCsv('overview'),
@@ -486,9 +487,8 @@ class _BackupPageState extends ConsumerState<BackupPage> {
                           ListRow(
                             title: '加载备份数据',
                             subtitle: '导入会替换当前全部数据',
-                            leading: AppIconBadge(
+                            leading: LineIconBadge(
                               icon: Icons.file_open_rounded,
-                              color: colors.warning,
                             ),
                             showChevron: true,
                             onTap: _import,

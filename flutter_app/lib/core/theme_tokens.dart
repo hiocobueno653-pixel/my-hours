@@ -58,6 +58,13 @@ class AppColors {
   final bool isDark;
 
   Color get bg => page;
+
+  /// 沉浸式氛围顶栏默认石板灰渐变起点（日历 / 明细页）。
+  static const Color slabTop = Color(0xFF3A3F47);
+
+  /// 沉浸式氛围顶栏默认石板灰渐变终点。
+  static const Color slabBottom = Color(0xFF525862);
+
   Color get surface => card;
   Color get surfaceSoft => block;
   Color get surfaceMuted => inset;
@@ -216,25 +223,25 @@ class AppColors {
   }
 
   static const AppColors light = AppColors(
-    page: Color(0xFFF2F2F7),
+    page: Color(0xFFF5F6FA),
     card: Color(0xFFFFFFFF),
-    block: Color(0xFFE7E8F0),
-    inset: Color(0xFFDBDDE8),
-    text: Color(0xFF111216),
-    text2: Color(0xFF565966),
-    text3: Color(0xFF868996),
-    divider: Color(0xFFE5E5EA),
-    outline: Color(0xFFAEAEB2),
+    block: Color(0xFFEEF0F4),
+    inset: Color(0xFFE4E7EC),
+    text: Color(0xFF111827),
+    text2: Color(0xFF6B7280),
+    text3: Color(0xFF9CA3AF),
+    divider: Color(0xFFEEF0F4),
+    outline: Color(0xFFD1D5DB),
     primary: Color(0xFF007AFF),
     onPrimary: Color(0xFFFFFFFF),
-    primaryContainer: Color(0xFFE5F1FF),
+    primaryContainer: Color(0xFFE7F1FF),
     onPrimaryContainer: Color(0xFF004FA6),
     income: Color(0xFF1B9A58),
-    incomeSoft: Color(0xFFE6F7EE),
+    incomeSoft: Color(0xFFE6F6EC),
     expense: Color(0xFFE5352B),
     expenseSoft: Color(0xFFFEECEB),
-    warning: Color(0xFFDC7E00),
-    warningSoft: Color(0xFFFFF3E0),
+    warning: Color(0xFFD97B12),
+    warningSoft: Color(0xFFFFF1DF),
     chart: [
       Color(0xFF007AFF),
       Color(0xFF1B9A58),
@@ -247,15 +254,15 @@ class AppColors {
   );
 
   static const AppColors dark = AppColors(
-    page: Color(0xFF090A0F),
-    card: Color(0xFF171820),
-    block: Color(0xFF232530),
-    inset: Color(0xFF303341),
-    text: Color(0xFFF5F5F7),
-    text2: Color(0xFFA0A4B2),
-    text3: Color(0xFF6E7280),
-    divider: Color(0xFF262834),
-    outline: Color(0xFF636776),
+    page: Color(0xFF0B0F17),
+    card: Color(0xFF151D2E),
+    block: Color(0xFF1C2536),
+    inset: Color(0xFF243044),
+    text: Color(0xFFF8FAFC),
+    text2: Color(0xFFA3AEC2),
+    text3: Color(0xFF6B7A90),
+    divider: Color(0xFF1E2738),
+    outline: Color(0xFF3A465A),
     primary: Color(0xFF3A9BFF),
     onPrimary: Color(0xFF081226),
     primaryContainer: Color(0xFF142A48),
@@ -319,8 +326,6 @@ abstract final class AppGlassTokens {
   static const double chromeBlur = 8.0;
   static const double plainChromeSigma = 18.0;
   static const double overlaySigma = 24.0;
-  static const double veilBlur = 14.0;
-  static const int veilBands = 5;
   static const double backdropMotionPixelRatio = 0.75;
 
   static Color chromeFill(
@@ -371,36 +376,30 @@ ShapeDecoration studioHeroDecoration(
   AppColors colors, {
   double radius = Radii.hero,
 }) {
-  final borderColor = colors.cardBorder;
-  final shape = Radii.shape(radius)
-      .copyWith(side: BorderSide(color: borderColor, width: 0.8));
+  final shape = Radii.shape(radius).copyWith(
+    side: BorderSide(
+      color: colors.isDark
+          ? Colors.white.withValues(alpha: 0.06)
+          : const Color(0xFF0F172A).withValues(alpha: 0.05),
+      width: 0.5,
+    ),
+  );
   return ShapeDecoration(
     shape: shape,
-    gradient: LinearGradient(
-      begin: Alignment.topLeft,
-      end: Alignment.bottomRight,
-      colors: colors.isDark
-          ? [colors.heroHighlight, colors.heroBase]
-          : [colors.card, colors.heroBase],
-    ),
+    color: colors.card,
     shadows: colors.isDark
-        ? [
+        ? const [
             BoxShadow(
-              color: Colors.black.withValues(alpha: 0.34),
-              blurRadius: 20,
-              offset: const Offset(0, 8),
+              color: Color(0x33000000),
+              blurRadius: 12,
+              offset: Offset(0, 4),
             ),
           ]
-        : [
+        : const [
             BoxShadow(
-              color: const Color(0xFF0A1633).withValues(alpha: 0.048),
-              blurRadius: 20,
-              offset: const Offset(0, 8),
-            ),
-            BoxShadow(
-              color: const Color(0xFF0A1633).withValues(alpha: 0.022),
-              blurRadius: 3,
-              offset: const Offset(0, 1),
+              color: Color(0x0A0F172A),
+              blurRadius: 10,
+              offset: Offset(0, 2),
             ),
           ],
   );
@@ -416,15 +415,18 @@ double _contrastRatio(Color a, Color b) {
 
 /// 连续曲率同心超椭圆圆角刻度。
 abstract final class Radii {
+  // 圆角三档：主卡片 22–24、内嵌块/日期芯片 12–14、主按钮与胶囊 999。
   static const double xs = 8;
-  static const double sm = 10;
+  static const double sm = 12;
   static const double md = 14;
-  static const double lg = 16;
+  static const double lg = 18;
   static const double xl = 20;
   static const double xxl = 24;
-  static const double hero = 26;
+  static const double hero = 24;
   static const double alert = 28;
   static const double card = 22;
+  static const double chip = 13;
+  static const double sheet = 28;
   static const double pill = 999;
 
   static const BorderRadius cardRadius = BorderRadius.all(
@@ -521,19 +523,46 @@ class AppTokens extends ThemeExtension<AppTokens> {
   final List<BoxShadow> shadows;
   final List<BoxShadow> floatingShadows;
 
+  /// 票据纸片阴影：极轻外扩 + 贴近的接触阴影，模拟纸张浮在桌面上。
+  List<BoxShadow> get paperShadows => colors.isDark
+      ? const <BoxShadow>[
+          BoxShadow(
+            color: Color(0x40000000),
+            blurRadius: 16,
+            offset: Offset(0, 6),
+          ),
+          BoxShadow(
+            color: Color(0x1F000000),
+            blurRadius: 2,
+            offset: Offset(0, 1),
+          ),
+        ]
+      : const <BoxShadow>[
+          BoxShadow(
+            color: Color(0x0A000000),
+            blurRadius: 14,
+            offset: Offset(0, 4),
+          ),
+          BoxShadow(
+            color: Color(0x06000000),
+            blurRadius: 2,
+            offset: Offset(0, 1),
+          ),
+        ];
+
   static const AppTokens lightTokens = AppTokens(
     colors: AppColors.light,
     shadows: [
-      BoxShadow(color: Color(0x0C0A1633), blurRadius: 22, offset: Offset(0, 8)),
-      BoxShadow(color: Color(0x060A1633), blurRadius: 4, offset: Offset(0, 1)),
+      BoxShadow(color: Color(0x0A0F172A), blurRadius: 10, offset: Offset(0, 2)),
+      BoxShadow(color: Color(0x050F172A), blurRadius: 1, offset: Offset(0, 1)),
     ],
     floatingShadows: [
       BoxShadow(
-        color: Color(0x1F0A1633),
-        blurRadius: 30,
-        offset: Offset(0, 14),
+        color: Color(0x1F0F172A),
+        blurRadius: 28,
+        offset: Offset(0, 12),
       ),
-      BoxShadow(color: Color(0x0B0A1633), blurRadius: 6, offset: Offset(0, 2)),
+      BoxShadow(color: Color(0x0A0F172A), blurRadius: 4, offset: Offset(0, 1)),
     ],
   );
 
@@ -597,7 +626,13 @@ double pageBottomInset(BuildContext context) {
     return keyboardInset > safeInset ? keyboardInset : safeInset;
   }
   final wide = MediaQuery.sizeOf(context).width >= 720;
-  return wide ? system + 28 : system + 124;
+  if (wide) return system + 28;
+  // 悬浮底部胶囊：胶囊底边偏移 + 胶囊高度 + 24px 缓冲，
+  // 保证最后一张卡片能完整滚出底部渐变遮罩区。
+  final dockOffset = system + 8 > 14 ? system + 8 : 14.0;
+  final dockClearance = dockOffset + 60 + 24;
+  final baseline = system + 124;
+  return dockClearance > baseline ? dockClearance : baseline;
 }
 
 /// 构建 ThemeData。

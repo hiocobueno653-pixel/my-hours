@@ -7,8 +7,10 @@
 ///   绝不当成「空数据」静默覆盖）。
 library;
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 
 import 'ledger.dart';
 import 'models.dart';
@@ -75,6 +77,121 @@ class StoreDocument {
 /// 读取结果：区分「文件不存在」与「文件存在但全坏」。
 enum LoadStatus { ok, missing, corrupted }
 
+// ---- 路径约定：同步与后台 isolate 共用同一套拼装规则 ----
+
+String _mainPathOf(String directory) => '$directory/my-hours.json';
+String _bakPathOf(String directory) => '$directory/my-hours.json.bak';
+String _bak1PathOf(String directory) => '$directory/my-hours.json.bak.1';
+String _tmpPathOf(String directory) => '$directory/my-hours.json.tmp';
+
+Map<String, Object?>? _readJsonMapOf(File file) {
+  try {
+    final raw = file.readAsStringSync();
+    if (raw.trim().isEmpty) return null;
+    final decoded = jsonDecode(raw);
+    return decoded is Map<String, Object?> ? decoded : null;
+  } on Object {
+    return null;
+  }
+}
+
+/// 后台 isolate 的写入请求：只带纯数据，不带任何闭包或句柄。
+class _SaveRequest {
+  const _SaveRequest({
+    required this.directoryPath,
+    required this.document,
+    required this.loadSource,
+    required this.lastFingerprint,
+  });
+
+  final String directoryPath;
+  final StoreDocument document;
+  final String? loadSource;
+  final String? lastFingerprint;
+}
+
+/// 在独立 isolate 中执行写入。闭包只捕获 [request]，不捕获调用方的 Completer
+/// 等不可发送对象。
+Future<_SaveOutcome> _saveInIsolate(_SaveRequest request) =>
+    Isolate.run(() => _performSave(request));
+
+class _SaveOutcome {
+  const _SaveOutcome({required this.ok, this.loadSource, this.fingerprint});
+
+  final bool ok;
+  final String? loadSource;
+  final String? fingerprint;
+}
+
+/// 在后台 isolate 里完成「编码 + 落盘 + 轮转」整套原子写入。
+///
+/// 失败语义与同步 [LocalStore.save] 完全一致：隔离态拒绝写入、main 不可信时不轮转、
+/// rename 失败绝不截断式覆盖。
+_SaveOutcome _performSave(_SaveRequest request) {
+  final mainPath = _mainPathOf(request.directoryPath);
+  final bakPath = _bakPathOf(request.directoryPath);
+  final bak1Path = _bak1PathOf(request.directoryPath);
+  final tmpPath = _tmpPathOf(request.directoryPath);
+  try {
+    Directory(request.directoryPath).createSync(recursive: true);
+    final outgoing = request.document.toJson();
+    final fingerprint = LocalStore._contentFingerprint(outgoing);
+    final unchanged =
+        request.loadSource == 'main' &&
+        fingerprint != null &&
+        (fingerprint == request.lastFingerprint ||
+            (request.lastFingerprint == null &&
+                fingerprint ==
+                    LocalStore._contentFingerprint(
+                      _readJsonMapOf(File(mainPath)),
+                    )));
+    if (unchanged) {
+      return _SaveOutcome(
+        ok: true,
+        loadSource: request.loadSource,
+        fingerprint: request.lastFingerprint,
+      );
+    }
+
+    final text = const JsonEncoder.withIndent(null).convert(outgoing);
+    final tmp = File(tmpPath);
+    tmp.writeAsStringSync(text, flush: true);
+
+    final main = File(mainPath);
+    final bak = File(bakPath);
+    final mainTrusted =
+        request.loadSource == 'main' || request.loadSource == null;
+    if (main.existsSync() && mainTrusted) {
+      if (bak.existsSync()) {
+        try {
+          bak.copySync(bak1Path);
+        } on FileSystemException {
+          // 旧备份轮转失败不阻断主写入
+        }
+      }
+      try {
+        main.copySync(bakPath);
+      } on FileSystemException {
+        // 备份失败不阻断主写入
+      }
+    }
+
+    try {
+      if (main.existsSync()) main.deleteSync();
+      tmp.renameSync(mainPath);
+    } on FileSystemException {
+      return const _SaveOutcome(ok: false);
+    }
+    return _SaveOutcome(
+      ok: true,
+      loadSource: 'main',
+      fingerprint: fingerprint,
+    );
+  } on Object {
+    return const _SaveOutcome(ok: false);
+  }
+}
+
 class LoadResult {
   const LoadResult(
     this.status,
@@ -127,10 +244,10 @@ class LocalStore {
 
   final Directory directory;
 
-  String get _mainPath => '${directory.path}/my-hours.json';
-  String get _bakPath => '${directory.path}/my-hours.json.bak';
-  String get _bak1Path => '${directory.path}/my-hours.json.bak.1';
-  String get _tmpPath => '${directory.path}/my-hours.json.tmp';
+  String get _mainPath => _mainPathOf(directory.path);
+  String get _bakPath => _bakPathOf(directory.path);
+  String get _bak1Path => _bak1PathOf(directory.path);
+  String get _tmpPath => _tmpPathOf(directory.path);
 
   File get mainFile => File(_mainPath);
   File get backupFile => File(_bakPath);
@@ -401,14 +518,46 @@ class LocalStore {
   }
 
   Map<String, Object?>? _readJsonMap(File file) {
-    try {
-      final raw = file.readAsStringSync();
-      if (raw.trim().isEmpty) return null;
-      final decoded = jsonDecode(raw);
-      return decoded is Map<String, Object?> ? decoded : null;
-    } on Object {
-      return null;
-    }
+    return _readJsonMapOf(file);
+  }
+
+  /// 串行写队列：连续写入按入队顺序依次落到磁盘，绝不交叉。
+  Future<void> _writeQueue = Future<void>.value();
+
+  /// 异步原子写入：JSON 编码 + 落盘 + 轮转整体放到后台 isolate，
+  /// UI 线程只负责入队与接收结果，避免连续点按掉帧。
+  Future<bool> saveAsync(
+    StoreDocument document, {
+    bool overrideQuarantine = false,
+  }) {
+    if (isQuarantined && !overrideQuarantine) return Future<bool>.value(false);
+    final completer = Completer<bool>();
+    _writeQueue = _writeQueue.then<void>(
+      (_) async {
+        // 请求在真正执行时才快照可信状态，避免排队期间的陈旧判断。
+        final request = _SaveRequest(
+          directoryPath: directory.path,
+          document: document,
+          loadSource: _loadSource,
+          lastFingerprint: _lastSavedFingerprint,
+        );
+        final outcome = await _saveInIsolate(request);
+        if (outcome.ok) {
+          _loadSource = outcome.loadSource;
+          _lastSavedFingerprint = outcome.fingerprint;
+        } else {
+          _loadSource = null;
+          _lastSavedFingerprint = null;
+        }
+        if (!completer.isCompleted) completer.complete(outcome.ok);
+      },
+      onError: (Object _, StackTrace _) {
+        _loadSource = null;
+        _lastSavedFingerprint = null;
+        if (!completer.isCompleted) completer.complete(false);
+      },
+    );
+    return completer.future;
   }
 
   bool save(StoreDocument document, {bool overrideQuarantine = false}) {

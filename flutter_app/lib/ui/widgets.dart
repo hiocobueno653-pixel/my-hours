@@ -17,6 +17,7 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 
 import '../core/formatters.dart';
+import 'status_bar.dart';
 import '../core/motion.dart';
 import '../core/motion_origin.dart';
 import '../core/theme_tokens.dart';
@@ -157,136 +158,191 @@ class _LiquidBackdropScaffoldState extends State<LiquidBackdropScaffold> {
   }
 }
 
-enum ScrollEdgeVeilEdge { top, bottom }
+/// 把一组渐变断点规范成严格递增，避免出现重复断点触发断言。
+List<double> _monotonicStops(List<double> raw) {
+  final out = <double>[];
+  var previous = -1.0;
+  for (final value in raw) {
+    final clamped = value.clamp(0.0, 1.0);
+    final next = clamped > previous ? clamped : previous + 0.0001;
+    out.add(next > 1.0 ? 1.0 : next);
+    previous = next > 1.0 ? 1.0 : next;
+  }
+  return out;
+}
 
-/// 顶栏与底部浮动 Dock 共用的滚动边缘柔雾遮罩：
-/// 采用几何递增的五段可变模糊 [ProgressiveBlur]（相邻模糊半径平滑过渡，杜绝单层模糊
-/// 叠加锐利正文导致的双影重影），配合尾段柔羽化蒙版与七段平滑页面色渐变，
-/// 顶栏静止在页首时完全透明不压糊正文，滚动态与底部 Dock 呈现统一柔雾材质。
-class ScrollEdgeVeil extends StatelessWidget {
-  const ScrollEdgeVeil({
+/// 顶栏在标题行之下继续向下淡出的尾段高度。
+const double kHeaderVeilTail = 18;
+
+/// 顶栏材质：与状态栏无缝融合的轻度高斯模糊 + 页面底色半透明覆盖 +
+/// 尾段页面底色平滑淡出。
+///
+/// * 模糊半径恒定（sigma 14），不随滚动逐帧变化；
+/// * 模糊只覆盖「状态栏 + 标题行」，其下只保留纯页面底色渐变尾段；
+/// * 模糊底边用渐隐蒙版收口，不产生水平硬切线；
+/// * 开启「减少动效」、高对比度或低透明档位时完全跳过模糊。
+class HeaderChrome extends StatelessWidget {
+  const HeaderChrome({
     super.key,
-    required this.edge,
-    this.visibility = 1.0,
-    this.backdrop,
-    this.safeEdgeExtent = 0,
+    required this.chromeExtent,
+    this.tail = kHeaderVeilTail,
   });
 
-  final ScrollEdgeVeilEdge edge;
-  final double visibility;
-  final Backdrop? backdrop;
-  final double safeEdgeExtent;
+  /// 状态栏 + 标题行的总高度。
+  final double chromeExtent;
+
+  /// 标题行之下继续淡出的尾段高度。
+  final double tail;
+
+  static const double blurSigma = 14;
 
   @override
   Widget build(BuildContext context) {
-    final clampedVisibility = visibility.clamp(0.0, 1.0);
-    if (clampedVisibility <= 0.001) return const SizedBox.shrink();
-
+    if (chromeExtent <= 0) return const SizedBox.shrink();
     final colors = context.colors;
     final media = MediaQuery.maybeOf(context);
     final highContrast = media?.highContrast ?? false;
     final disable = media?.disableAnimations ?? false;
     final quality =
         GlassQualityScope.maybeOf(context) ?? GlassDeviceTier.instance.quality;
-    final resolvedBackdrop = backdrop ?? AppBackdropScope.of(context);
-    final hasLiveBlur =
-        resolvedBackdrop != nativeBackdrop &&
-        quality == GlassQuality.liquid &&
-        !disable &&
-        !highContrast;
-    final isTop = edge == ScrollEdgeVeilEdge.top;
-    final begin = isTop ? Alignment.topCenter : Alignment.bottomCenter;
-    final end = isTop ? Alignment.bottomCenter : Alignment.topCenter;
+    final blurAllowed =
+        quality == GlassQuality.liquid && !highContrast && !disable;
 
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final totalHeight = constraints.maxHeight;
-        final safeEnd =
-            (safeEdgeExtent > 0 && totalHeight.isFinite && totalHeight > 0)
-            ? (safeEdgeExtent / totalHeight).clamp(0.18, 0.50)
-            : 0.38;
-        final span = 1.0 - safeEnd;
+    final tintAlpha = colors.isDark ? 0.62 : 0.72;
+    final total = chromeExtent + (tail < 8 ? 8.0 : tail);
+    final mask = DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: <Color>[
+            colors.page.withValues(alpha: tintAlpha),
+            colors.page.withValues(alpha: tintAlpha),
+            colors.page.withValues(alpha: tintAlpha * 0.62),
+            colors.page.withValues(alpha: tintAlpha * 0.28),
+            colors.page.withValues(alpha: tintAlpha * 0.08),
+            colors.page.withValues(alpha: 0),
+          ],
+          stops: _monotonicStops(<double>[
+            0.0,
+            chromeExtent / total,
+            chromeExtent / total + (1 - chromeExtent / total) * 0.30,
+            chromeExtent / total + (1 - chromeExtent / total) * 0.60,
+            chromeExtent / total + (1 - chromeExtent / total) * 0.85,
+            1.0,
+          ]),
+        ),
+      ),
+    );
 
-        if (highContrast) {
-          return Opacity(
-            opacity: clampedVisibility,
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: begin,
-                  end: end,
-                  colors: [
-                    colors.page,
-                    colors.page.withValues(alpha: 0.96),
-                    colors.page.withValues(alpha: 0.0),
+    if (!blurAllowed) {
+      return SizedBox(height: total, width: double.infinity, child: mask);
+    }
+
+    final featherStart = (1 - (tail / chromeExtent)).clamp(0.0, 0.92);
+    return SizedBox(
+      height: total,
+      width: double.infinity,
+      child: Stack(
+        fit: StackFit.expand,
+        children: <Widget>[
+          Align(
+            alignment: Alignment.topCenter,
+            child: SizedBox(
+              height: chromeExtent,
+              width: double.infinity,
+              child: ShaderMask(
+                blendMode: BlendMode.dstIn,
+                shaderCallback: (bounds) => LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: const <Color>[
+                    Colors.white,
+                    Colors.white,
+                    Colors.transparent,
                   ],
-                  stops: [0.0, (safeEnd + span * 0.65).clamp(0.5, 0.9), 1.0],
+                  stops: _monotonicStops(<double>[0.0, featherStart, 1.0]),
+                ).createShader(bounds),
+                child: RepaintBoundary(
+                  child: ClipRect(
+                    child: BackdropFilter(
+                      filter: ImageFilter.blur(
+                        sigmaX: blurSigma,
+                        sigmaY: blurSigma,
+                      ),
+                      child: const SizedBox.expand(),
+                    ),
+                  ),
                 ),
               ),
             ),
-          );
-        }
-
-        final mistAlphas = hasLiveBlur
-            ? const [0.86, 0.76, 0.56, 0.32, 0.14, 0.03, 0.0]
-            : const [0.96, 0.88, 0.70, 0.44, 0.18, 0.04, 0.0];
-        final mistStops = <double>[
-          0.0,
-          safeEnd,
-          safeEnd + span * 0.22,
-          safeEnd + span * 0.44,
-          safeEnd + span * 0.66,
-          safeEnd + span * 0.86,
-          1.0,
-        ];
-        final mistOverlay = DecoratedBox(
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              begin: begin,
-              end: end,
-              colors: [
-                for (final alpha in mistAlphas)
-                  colors.page.withValues(alpha: alpha * clampedVisibility),
-              ],
-              stops: mistStops,
-            ),
           ),
-        );
+          mask,
+        ],
+      ),
+    );
+  }
+}
 
-        if (!hasLiveBlur) return mistOverlay;
+/// 悬浮底部胶囊外围的防穿帮遮罩：**纯页面背景色缓动多段渐变，零高斯模糊**。
+///
+/// 覆盖范围自屏幕底边起，恰好在胶囊顶部上方 [fadeAbove] 像素处淡出完毕；
+/// 毛玻璃模糊只存在于胶囊自身的圆角轮廓内部，绝不外溢。
+class DockEdgeMask extends StatelessWidget {
+  const DockEdgeMask({
+    super.key,
+    required this.dockOffset,
+    required this.dockHeight,
+    this.fadeAbove = 20,
+  });
 
-        final progressiveBlur = ProgressiveBlur(
-          maxBlurRadius: AppGlassTokens.veilBlur * clampedVisibility,
-          direction: isTop
-              ? ProgressiveBlurDirection.blurredTopClearBottom
-              : ProgressiveBlurDirection.blurredBottomClearTop,
-          startOffset: safeEnd,
-          bands: AppGlassTokens.veilBands,
-          backdrop: resolvedBackdrop,
-          child: const SizedBox.expand(),
-        );
+  /// 胶囊底边到屏幕底边的距离。
+  final double dockOffset;
 
-        return Stack(
-          fit: StackFit.expand,
-          children: [
-            ShaderMask(
-              blendMode: BlendMode.dstIn,
-              shaderCallback: (bounds) => LinearGradient(
-                begin: begin,
-                end: end,
-                colors: [
-                  Colors.white.withValues(alpha: clampedVisibility),
-                  Colors.white.withValues(alpha: clampedVisibility),
-                  Colors.transparent,
-                ],
-                stops: const [0.0, 0.84, 1.0],
-              ).createShader(bounds),
-              child: progressiveBlur,
-            ),
-            mistOverlay,
-          ],
-        );
-      },
+  /// 胶囊自身高度。
+  final double dockHeight;
+
+  /// 胶囊顶部之上再向上淡出的距离。
+  final double fadeAbove;
+
+  @override
+  Widget build(BuildContext context) {
+    final page = context.colors.page;
+    final tail = fadeAbove < 16 ? 16.0 : fadeAbove;
+    final total = dockOffset + dockHeight + tail;
+    if (total <= 0) return const SizedBox.shrink();
+
+    double at(double distanceFromBottom) =>
+        (distanceFromBottom / total).clamp(0.0, 1.0);
+
+    final capTop = dockOffset + dockHeight;
+    final stops = _monotonicStops(<double>[
+      0.0,
+      at(dockOffset * 0.6),
+      at(dockOffset + dockHeight * 0.35),
+      at(dockOffset + dockHeight * 0.72),
+      at(capTop),
+      at(capTop + tail * 0.40),
+      at(capTop + tail * 0.75),
+      1.0,
+    ]);
+    const alphas = <double>[1.0, 1.0, 0.92, 0.74, 0.45, 0.20, 0.06, 0.0];
+
+    return SizedBox(
+      height: total,
+      width: double.infinity,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.bottomCenter,
+            end: Alignment.topCenter,
+            colors: <Color>[
+              for (final alpha in alphas) page.withValues(alpha: alpha),
+            ],
+            stops: stops,
+          ),
+        ),
+      ),
     );
   }
 }
@@ -690,18 +746,18 @@ class GlassCard extends StatelessWidget {
     final colors = context.colors;
     final highContrast = MediaQuery.maybeOf(context)?.highContrast ?? false;
     final base = Radii.shape(radius);
-    final pureBlack = colors.isDark && colors.page.toARGB32() == 0xFF000000;
+    // 内容卡片极简纯平：只靠明度差 + 0.5px 柔和边框 + 极轻接触影建立层级。
     final borderColor = highContrast
         ? colors.outline
         : bordered
         ? colors.cardBorder
-        : pureBlack
-        ? Colors.white.withValues(alpha: 0.12)
-        : colors.cardBorder;
+        : colors.isDark
+        ? Colors.white.withValues(alpha: 0.06)
+        : const Color(0xFF0F172A).withValues(alpha: 0.05);
     final shape = base.copyWith(
       side: BorderSide(
         color: borderColor,
-        width: highContrast ? 1.2 : (bordered ? 0.9 : 0.75),
+        width: highContrast ? 1.2 : (bordered ? 0.9 : 0.5),
       ),
     );
     final resolvedFill = color ?? colors.card;
@@ -1924,58 +1980,6 @@ class Segmented<T> extends StatelessWidget {
 }
 
 /// 彩色超椭圆图标微标：以轻微渐变区分分类与功能。
-class AppIconBadge extends StatelessWidget {
-  const AppIconBadge({
-    super.key,
-    required this.icon,
-    required this.color,
-    this.size = 32,
-    this.iconSize = 17,
-    this.tinted = true,
-  });
-
-  final IconData icon;
-  final Color color;
-  final double size;
-  final double iconSize;
-  final bool tinted;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.colors;
-    final isDanger = color == colors.expense;
-    final useTint = tinted || isDanger;
-    final shape = Radii.shape(size * 0.31);
-    return Container(
-      width: size,
-      height: size,
-      decoration: ShapeDecoration(
-        gradient: useTint
-            ? LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: [
-                  color.withValues(alpha: colors.isDark ? 0.28 : 0.18),
-                  color.withValues(alpha: colors.isDark ? 0.16 : 0.09),
-                ],
-              )
-            : null,
-        color: useTint
-            ? null
-            : colors.block.withValues(alpha: colors.isDark ? 0.80 : 0.85),
-        shape: shape.copyWith(
-          side: BorderSide(
-            color: useTint
-                ? color.withValues(alpha: colors.isDark ? 0.32 : 0.22)
-                : colors.divider.withValues(alpha: 0.75),
-            width: 0.75,
-          ),
-        ),
-      ),
-      child: Icon(icon, size: iconSize, color: useTint ? color : colors.text),
-    );
-  }
-}
 
 /// 页面画布使用系统分组背景色，为悬浮材质提供稳定对比。
 class AppPageBackground extends StatelessWidget {
@@ -1984,9 +1988,11 @@ class AppPageBackground extends StatelessWidget {
   final Widget child;
 
   @override
-  Widget build(BuildContext context) => DecoratedBox(
-    decoration: BoxDecoration(color: context.colors.page),
-    child: child,
+  Widget build(BuildContext context) => StatusBarScope(
+    child: DecoratedBox(
+      decoration: BoxDecoration(color: context.colors.page),
+      child: child,
+    ),
   );
 }
 

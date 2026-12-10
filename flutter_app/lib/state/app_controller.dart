@@ -209,7 +209,7 @@ class AppController extends Notifier<AppState> {
         state = state.copyWith(entries: synced);
         final repaired = state;
         Future.microtask(() {
-          if (ref.mounted) _persist(repaired);
+          if (ref.mounted) unawaited(_persistAsync(repaired));
         });
       }
     }
@@ -231,7 +231,8 @@ class AppController extends Notifier<AppState> {
   }
 
   /// 普通编辑走 300ms 合并写盘：连续点击只写最后一次，避免每一下都做
-  /// JSON 序列化与文件轮转。导入/清空/重试仍使用立即落盘。
+  /// JSON 序列化与文件轮转；序列化与落盘整体在后台 isolate 串行执行。
+  /// 导入/清空/重试仍使用立即落盘。
   void _schedulePersist(AppState next) {
     _pendingPersist = next;
     _persistTimer?.cancel();
@@ -239,17 +240,38 @@ class AppController extends Notifier<AppState> {
       _persistTimer = null;
       final pending = _pendingPersist;
       _pendingPersist = null;
-      if (pending != null) _persist(pending);
+      if (pending != null) unawaited(_persistAsync(pending));
     });
   }
 
   /// 应用进入后台或即将销毁时把尚未合并的编辑立即落盘。
-  bool flushPendingPersist() {
+  Future<bool> flushPendingPersist() async {
     _persistTimer?.cancel();
     _persistTimer = null;
     final pending = _pendingPersist;
     _pendingPersist = null;
-    return pending == null || _persist(pending);
+    if (pending == null) return true;
+    return _persistAsync(pending);
+  }
+
+  /// 异步落盘：走后台 isolate 串行写队列，UI 线程不做 JSON 编码与文件轮转。
+  Future<bool> _persistAsync(AppState next) async {
+    _clearScheduledPersist();
+    final ok = await _store.saveAsync(next.toDocument());
+    if (!ok) {
+      final quarantined = _store.isQuarantined;
+      _reportSaveFailure(
+        quarantined: quarantined,
+        message: quarantined
+            ? '存档损坏，当前为只读。请先导入一份备份。'
+            : '保存失败，本次改动仅在内存中。请检查存储空间后重试。',
+      );
+      debugPrint('[my-hours] 本地存储写入失败；本次改动仅在内存中生效');
+      return false;
+    }
+    if (_initialized) ref.read(saveFailureProvider.notifier).clear();
+    _store.createDailySnapshot();
+    return true;
   }
 
   bool _persist(AppState next, {bool overrideQuarantine = false}) {
