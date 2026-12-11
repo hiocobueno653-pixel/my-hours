@@ -727,11 +727,11 @@ class _PunchInTrackState extends State<PunchInTrack>
   );
   late final AnimationController _chevron = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 2200),
-  );
+    duration: Timings.toast * 3,
+  )..addStatusListener(_onChevronStatus);
   late final AnimationController _celebrate = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 700),
+    duration: Timings.sheet + Timings.fast,
   );
 
   bool _dragging = false;
@@ -739,6 +739,7 @@ class _PunchInTrackState extends State<PunchInTrack>
   bool _locked = false;
   bool _tickerEnabled = true;
   bool _disableAnimations = false;
+  Timer? _chevronPause;
   Timer? _hourWatch;
   Timer? _hapticTimer;
   int _lastWholeHours = 0;
@@ -778,18 +779,36 @@ class _PunchInTrackState extends State<PunchInTrack>
     }
   }
 
+  bool get _shouldAnimateChevron =>
+      !widget.active &&
+      !widget.disabled &&
+      _tickerEnabled &&
+      !_disableAnimations;
+
+  void _onChevronStatus(AnimationStatus status) {
+    if (status != AnimationStatus.completed) return;
+    _chevronPause?.cancel();
+    _chevronPause = null;
+    if (!mounted || !_shouldAnimateChevron) return;
+    _chevronPause = Timer(Timings.sheet * 7, () {
+      _chevronPause = null;
+      if (mounted && _shouldAnimateChevron) {
+        unawaited(_chevron.forward(from: 0));
+      }
+    });
+  }
+
   void _syncChevron() {
-    final shouldRun =
-        !widget.active &&
-        !widget.disabled &&
-        _tickerEnabled &&
-        !_disableAnimations;
-    if (shouldRun) {
-      if (!_chevron.isAnimating) {
-        unawaited(_chevron.repeat());
+    if (_shouldAnimateChevron) {
+      if (!_chevron.isAnimating && _chevronPause == null) {
+        unawaited(_chevron.forward(from: 0));
       }
     } else {
-      _chevron.stop();
+      _chevronPause?.cancel();
+      _chevronPause = null;
+      _chevron
+        ..stop()
+        ..value = 0.0;
     }
   }
 
@@ -913,8 +932,11 @@ class _PunchInTrackState extends State<PunchInTrack>
 
   @override
   void dispose() {
+    _chevronPause?.cancel();
+    _chevronPause = null;
     _hourWatch?.cancel();
     _hapticTimer?.cancel();
+    _chevron.removeStatusListener(_onChevronStatus);
     _slide.dispose();
     _modeCurved.dispose();
     _mode.dispose();
@@ -1426,16 +1448,18 @@ class _ShimmerChevronPainter extends CustomPainter {
     final midY = size.height / 2;
     const count = 3;
     const spacing = 7.0;
-    final phase = staticMode ? 0.5 : animation.value;
+    final phase = animation.value;
+    final sweeping = !staticMode && phase > 0.0 && phase < 1.0;
+    final center = -0.5 + phase * 2.0;
     for (var i = 0; i < count; i++) {
-      final wave = staticMode
-          ? (0.28 + i * 0.14)
-          : (0.18 +
-                0.56 *
-                    math.max(
-                      0.0,
-                      math.sin((phase * 2 * math.pi) - i * 0.9),
-                    ));
+      final base = 0.24 + i * 0.11;
+      var alpha = base;
+      if (sweeping) {
+        final pos = i / (count - 1);
+        final raw = (1.0 - (pos - center).abs() / 0.48).clamp(0.0, 1.0);
+        final smooth = raw * raw * (3.0 - 2.0 * raw);
+        alpha = base + 0.52 * smooth;
+      }
       final x = 4.0 + i * spacing;
       final path = Path()
         ..moveTo(x - 2.6, midY - 3.6)
@@ -1444,7 +1468,7 @@ class _ShimmerChevronPainter extends CustomPainter {
       canvas.drawPath(
         path,
         Paint()
-          ..color = color.withValues(alpha: wave.clamp(0.0, 0.85))
+          ..color = color.withValues(alpha: alpha.clamp(0.0, 0.90))
           ..style = PaintingStyle.stroke
           ..strokeWidth = 1.5
           ..strokeCap = StrokeCap.round
