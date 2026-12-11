@@ -405,10 +405,11 @@ ShapeDecoration studioHeroDecoration(
   );
 }
 
-/// 首页 Hero 卡的氛围表面。
+/// 首页 Hero 卡的双态表面（待机瓷白 / 专注深曜）。
 ///
-/// 鲜明 = 主题色高亮主卡（前景反白）；氛围 / 柔和 = 低饱和主题柔雾底；
-/// 单色 = 浅岩灰渐变；深色模式统一为深邃主题微光。
+/// 待机态：浅色下为高光瓷白表面 + 右上角动态主题氛围微光 + 0.75px 主题微边框
+/// （不再用高饱和纯色砖块压死内容），深色下为精致深蓝灰表面（纯黑模式下自动沉降）；
+/// 专注态：开始计时后平滑变身为深曜石 / 深海夜光专注表面，暂停时转为沉静琥珀微光。
 class HeroSurface {
   const HeroSurface({
     required this.gradient,
@@ -418,6 +419,8 @@ class HeroSurface {
     required this.stroke,
     required this.well,
     required this.accent,
+    required this.glow,
+    required this.glowAlpha,
     required this.shadow,
     required this.onSaturated,
   });
@@ -434,100 +437,157 @@ class HeroSurface {
   /// 角标、单位与最弱信息。
   final Color foreground3;
 
-  /// 极细内高光描边。
+  /// 极细主题微边框。
   final Color stroke;
 
-  /// 卡内嵌块（快捷胶囊槽、状态底）填充。
+  /// 卡内嵌块（辅助条、状态底）填充。
   final Color well;
 
   /// 进度环与高光用的强调色。
   final Color accent;
 
+  /// 右上角氛围微光色。
+  final Color glow;
+
+  /// 右上角氛围微光强度。
+  final double glowAlpha;
+
   /// 弥散影颜色。
   final Color shadow;
 
-  /// 表面是否为高饱和主题色（此时所有前景必须反白）。
+  /// 表面是否为深色/高饱和专注底（前景反白）。
   final bool onSaturated;
-}
 
-HeroSurface heroSurface(AppColors colors, AppColorStyle style) {
-  final primary = colors.primary;
-  if (colors.isDark) {
-    final tinted = style != AppColorStyle.monochrome;
+  static HeroSurface lerp(HeroSurface a, HeroSurface b, double t) {
+    final k = t.clamp(0.0, 1.0);
     return HeroSurface(
       gradient: [
-        tinted
-            ? Color.lerp(colors.card, primary, 0.26)!
-            : Color.lerp(colors.card, Colors.white, 0.07)!,
-        tinted ? Color.lerp(colors.card, primary, 0.05)! : colors.card,
+        Color.lerp(a.gradient.first, b.gradient.first, k)!,
+        Color.lerp(a.gradient.last, b.gradient.last, k)!,
+      ],
+      foreground: Color.lerp(a.foreground, b.foreground, k)!,
+      foreground2: Color.lerp(a.foreground2, b.foreground2, k)!,
+      foreground3: Color.lerp(a.foreground3, b.foreground3, k)!,
+      stroke: Color.lerp(a.stroke, b.stroke, k)!,
+      well: Color.lerp(a.well, b.well, k)!,
+      accent: Color.lerp(a.accent, b.accent, k)!,
+      glow: Color.lerp(a.glow, b.glow, k)!,
+      glowAlpha: a.glowAlpha + (b.glowAlpha - a.glowAlpha) * k,
+      shadow: Color.lerp(a.shadow, b.shadow, k)!,
+      onSaturated: k >= 0.5 ? b.onSaturated : a.onSaturated,
+    );
+  }
+}
+
+/// 待机态 Hero 表面：浅色为高光瓷白 + 柔和动态主题氛围微光；深色为深蓝灰精致表面。
+HeroSurface heroSurface(AppColors colors, AppColorStyle style) {
+  final primary = colors.primary;
+  final isMono = style == AppColorStyle.monochrome;
+  final glowBoost = switch (style) {
+    AppColorStyle.vivid => 1.0,
+    AppColorStyle.atmospheric => 0.88,
+    AppColorStyle.soft => 0.70,
+    AppColorStyle.monochrome => 0.36,
+  };
+
+  if (colors.isDark) {
+    final isPureBlack = colors.page.toARGB32() == 0xFF000000;
+    final topBase = isPureBlack
+        ? const Color(0xFF141821)
+        : const Color(0xFF1A2233);
+    final bottomBase = isPureBlack
+        ? const Color(0xFF0C0E14)
+        : const Color(0xFF121826);
+    final tintRatio = isMono ? 0.0 : (style == AppColorStyle.vivid ? 0.14 : 0.09);
+    return HeroSurface(
+      gradient: [
+        Color.lerp(topBase, primary, tintRatio)!,
+        Color.lerp(bottomBase, primary, tintRatio * 0.45)!,
       ],
       foreground: colors.text,
       foreground2: colors.text2,
       foreground3: colors.text3,
-      stroke: Colors.white.withValues(alpha: 0.10),
-      well: Colors.white.withValues(alpha: 0.08),
+      stroke: isMono
+          ? Colors.white.withValues(alpha: 0.11)
+          : primary.withValues(alpha: 0.24),
+      well: Colors.white.withValues(alpha: 0.07),
       accent: primary,
-      shadow: const Color(0x4D000000),
+      glow: isMono ? Colors.white : primary,
+      glowAlpha: 0.20 * glowBoost,
+      shadow: const Color(0x52000000),
       onSaturated: false,
     );
   }
-  return switch (style) {
-    AppColorStyle.vivid => _saturatedHero(colors),
-    AppColorStyle.atmospheric => _mistHero(colors, 0.86, 0.94),
-    AppColorStyle.soft => _mistHero(colors, 0.92, 0.97),
-    AppColorStyle.monochrome => HeroSurface(
-      gradient: const [Color(0xFFE8EBF2), Color(0xFFF8F9FC)],
-      foreground: colors.text,
-      foreground2: colors.text2,
-      foreground3: colors.text3,
-      stroke: Colors.white.withValues(alpha: 0.82),
-      well: Colors.white.withValues(alpha: 0.72),
-      accent: colors.primary,
-      shadow: const Color(0x140F172A),
-      onSaturated: false,
-    ),
+
+  // 浅色待机态：比普通白卡更精致的高光瓷白表面，随配色风格柔和映射主题气息。
+  final bottomTint = switch (style) {
+    AppColorStyle.vivid => 0.055,
+    AppColorStyle.atmospheric => 0.048,
+    AppColorStyle.soft => 0.032,
+    AppColorStyle.monochrome => 0.0,
   };
-}
-
-HeroSurface _saturatedHero(AppColors colors) {
-  // 温和降饱和：直接往渐变里掺白会同时抬高亮度、压低白字对比度，
-  // 所以走 HSL 只收 20% 饱和度并保持明度，白字对比度反而更高更耐看。
-  final hsl = HSLColor.fromColor(colors.primary);
-  final toned = hsl
-      .withSaturation((hsl.saturation * 0.80).clamp(0.0, 1.0))
-      .toColor();
-  final ink = colors.onPrimary;
+  final porcelainTop = const Color(0xFFFFFFFF);
+  final porcelainBottom = isMono
+      ? const Color(0xFFF6F7FA)
+      : Color.lerp(const Color(0xFFFAFBFE), primary, bottomTint)!;
   return HeroSurface(
-    gradient: [
-      Color.lerp(toned, Colors.white, 0.06)!,
-      Color.lerp(toned, const Color(0xFF0B1220), 0.18)!,
-    ],
-    foreground: ink,
-    foreground2: ink.withValues(alpha: 0.84),
-    foreground3: ink.withValues(alpha: 0.64),
-    stroke: ink.withValues(alpha: 0.26),
-    well: ink.withValues(alpha: 0.16),
-    accent: ink,
-    shadow: Color.lerp(toned, Colors.black, 0.24)!.withValues(alpha: 0.20),
-    onSaturated: true,
-  );
-}
-
-HeroSurface _mistHero(AppColors colors, double topMix, double bottomMix) {
-  final primary = colors.primary;
-  return HeroSurface(
-    gradient: [
-      Color.lerp(primary, Colors.white, topMix)!,
-      Color.lerp(primary, Colors.white, bottomMix)!,
-    ],
+    gradient: [porcelainTop, porcelainBottom],
     foreground: colors.text,
     foreground2: colors.text2,
     foreground3: colors.text3,
-    stroke: Colors.white.withValues(alpha: 0.86),
-    well: Colors.white.withValues(alpha: 0.68),
+    stroke: isMono
+        ? const Color(0xFF0F172A).withValues(alpha: 0.10)
+        : primary.withValues(alpha: 0.18 * glowBoost + 0.06),
+    well: isMono
+        ? const Color(0xFFF1F3F7)
+        : Color.lerp(const Color(0xFFF4F6FA), primary, 0.055)!,
     accent: primary,
-    shadow: primary.withValues(alpha: 0.16),
+    glow: isMono ? const Color(0xFF64748B) : primary,
+    glowAlpha: 0.15 * glowBoost,
+    shadow: isMono
+        ? const Color(0x120F172A)
+        : primary.withValues(alpha: 0.09),
     onSaturated: false,
+  );
+}
+
+/// 专注态 Hero 表面：开始计时后整卡沉浸变身为深曜石 / 深海夜光专注表面。
+HeroSurface focusHeroSurface(
+  AppColors colors,
+  AppColorStyle style, {
+  required bool paused,
+}) {
+  final primary = colors.primary;
+  final isMono = style == AppColorStyle.monochrome;
+  final focusAccent = paused
+      ? const Color(0xFFF0B45A)
+      : (isMono
+            ? const Color(0xFFD8E0EC)
+            : Color.lerp(primary, Colors.white, 0.24)!);
+  final deepTop = paused
+      ? const Color(0xFF1D1A19)
+      : (isMono
+            ? const Color(0xFF171A21)
+            : Color.lerp(const Color(0xFF0D1526), primary, 0.24)!);
+  final deepBottom = paused
+      ? const Color(0xFF121012)
+      : (isMono
+            ? const Color(0xFF0B0D12)
+            : Color.lerp(const Color(0xFF070B14), primary, 0.10)!);
+  return HeroSurface(
+    gradient: [deepTop, deepBottom],
+    foreground: const Color(0xFFF8FAFC),
+    foreground2: const Color(0xFFD0DAE8),
+    foreground3: const Color(0xFF93A3BC),
+    stroke: focusAccent.withValues(alpha: paused ? 0.30 : 0.34),
+    well: Colors.white.withValues(alpha: 0.10),
+    accent: focusAccent,
+    glow: focusAccent,
+    glowAlpha: paused ? 0.18 : 0.28,
+    shadow: (paused ? const Color(0xFF0F0D0B) : deepTop).withValues(
+      alpha: colors.isDark ? 0.52 : 0.28,
+    ),
+    onSaturated: true,
   );
 }
 
@@ -1015,19 +1075,24 @@ ThemeData buildAppTheme(
     ),
     snackBarTheme: SnackBarThemeData(
       backgroundColor: colors.isDark
-          ? const Color(0xF0252732)
-          : const Color(0xEB1C1C1E),
-      contentTextStyle: const TextStyle(
+          ? const Color(0xF51D2638)
+          : const Color(0xF6FFFFFF),
+      contentTextStyle: TextStyle(
         fontSize: 13.5,
         fontWeight: FontWeight.w500,
-        color: Colors.white,
+        color: colors.isDark
+            ? const Color(0xFFF3F6FB)
+            : const Color(0xFF151923),
       ),
+      actionTextColor: colors.primary,
       behavior: SnackBarBehavior.floating,
-      elevation: 0,
-      insetPadding: const EdgeInsets.fromLTRB(18, 0, 18, 88),
-      shape: Radii.shape(18).copyWith(
+      elevation: 6,
+      insetPadding: const EdgeInsets.fromLTRB(20, 0, 20, 88),
+      shape: Radii.pillShape.copyWith(
         side: BorderSide(
-          color: Colors.white.withValues(alpha: colors.isDark ? 0.12 : 0.10),
+          color: colors.isDark
+              ? Colors.white.withValues(alpha: 0.12)
+              : const Color(0xFF0F172A).withValues(alpha: 0.08),
           width: 0.75,
         ),
       ),

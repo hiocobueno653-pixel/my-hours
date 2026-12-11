@@ -20,6 +20,7 @@ import 'features/onboarding/welcome_screen.dart';
 import 'state/app_controller.dart';
 import 'ui/dialog.dart';
 import 'ui/theme_cross_fade.dart';
+import 'ui/toast.dart';
 import 'ui/widgets.dart';
 
 Future<void> main() async {
@@ -235,6 +236,7 @@ class MyHoursApp extends StatefulWidget {
 }
 
 class _MyHoursAppState extends State<MyHoursApp> {
+  final AppToastRouteObserver _toastObserver = AppToastRouteObserver();
   int? _themeCacheKey;
   late ThemeData _lightTheme;
   late ThemeData _darkTheme;
@@ -287,6 +289,7 @@ class _MyHoursAppState extends State<MyHoursApp> {
           theme: _lightTheme,
           darkTheme: _darkTheme,
           themeMode: settings.themeMode,
+          navigatorObservers: [_toastObserver],
           scrollBehavior: const _LiquidScrollBehavior(),
           // 主题切换是状态变化，不是空间动画；不要整页渐变 200ms。
           themeAnimationDuration: Duration.zero,
@@ -530,23 +533,21 @@ class _StartupCorruptionGuardState extends State<_StartupCorruptionGuard> {
     if (!mounted || _shown) return;
     _shown = true;
     if (widget.droppedItems > 0) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('已跳过 ${widget.droppedItems} 条无法识别的本地记录，其余数据正常打开'),
-          behavior: SnackBarBehavior.floating,
-          duration: const Duration(seconds: 6),
-        ),
+      AppToast.show(
+        context,
+        '已跳过 ${widget.droppedItems} 条无法识别的本地记录，其余数据正常打开',
+        tone: AppToastTone.warning,
+        duration: const Duration(seconds: 4),
       );
       return;
     }
     if (!widget.corrupted) {
       // 回退成功是「数据还在，但可能在旧版本」：轻提示，不打断。
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('主文件未能读取，已从备份恢复；最近一次改动可能不在'),
-          behavior: SnackBarBehavior.floating,
-          duration: Duration(seconds: 6),
-        ),
+      AppToast.show(
+        context,
+        '主文件未能读取，已从备份恢复；最近一次改动可能不在',
+        tone: AppToastTone.warning,
+        duration: const Duration(seconds: 4),
       );
       return;
     }

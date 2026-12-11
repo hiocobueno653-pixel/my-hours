@@ -77,6 +77,10 @@ LedgerEntry? normalizeLedgerEntry(Object? raw) {
       ? workDateRaw
       : null;
 
+  final mood = type == LedgerType.expense
+      ? parseExpenseMood(raw['mood'])
+      : null;
+
   return LedgerEntry(
     id: id,
     date: date,
@@ -85,6 +89,7 @@ LedgerEntry? normalizeLedgerEntry(Object? raw) {
     amount: roundMoney(amount),
     remark: remark,
     workDate: workDate,
+    mood: mood,
   );
 }
 

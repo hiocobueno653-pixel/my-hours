@@ -18,6 +18,33 @@ LedgerType? parseLedgerType(Object? raw) {
 String ledgerTypeValue(LedgerType type) =>
     type == LedgerType.income ? 'income' : 'expense';
 
+/// 支出消费心情（可选微印记，缺省 null，向后兼容旧版备份）。
+enum ExpenseMood { joyful, neutral, regret }
+
+/// 解析持久化的消费心情；未知或缺失返回 null（绝不因此丢弃账目）。
+ExpenseMood? parseExpenseMood(Object? raw) {
+  return switch (raw) {
+    'joyful' => ExpenseMood.joyful,
+    'neutral' => ExpenseMood.neutral,
+    'regret' => ExpenseMood.regret,
+    _ => null,
+  };
+}
+
+/// 消费心情的持久化字面量。
+String expenseMoodValue(ExpenseMood mood) => switch (mood) {
+  ExpenseMood.joyful => 'joyful',
+  ExpenseMood.neutral => 'neutral',
+  ExpenseMood.regret => 'regret',
+};
+
+/// 消费心情的展示短签。
+String expenseMoodLabel(ExpenseMood mood) => switch (mood) {
+  ExpenseMood.joyful => '超满足',
+  ExpenseMood.neutral => '平常',
+  ExpenseMood.regret => '小后悔',
+};
+
 /// 一天的工时记录。
 class WorkDayRecord {
   const WorkDayRecord({
@@ -97,6 +124,7 @@ class LedgerEntry {
     required this.category,
     this.remark = '',
     this.workDate,
+    this.mood,
   });
 
   final String id;
@@ -109,6 +137,9 @@ class LedgerEntry {
   /// 关联的工时日期（`YYYY-MM-DD`）。
   final String? workDate;
 
+  /// 支出消费心情（选填，默认 null；仅非空时序列化，完全兼容 v1–v4 备份）。
+  final ExpenseMood? mood;
+
   LedgerEntry copyWith({
     String? id,
     String? date,
@@ -117,7 +148,9 @@ class LedgerEntry {
     String? category,
     String? remark,
     String? workDate,
+    ExpenseMood? mood,
     bool clearWorkDate = false,
+    bool clearMood = false,
   }) {
     return LedgerEntry(
       id: id ?? this.id,
@@ -127,6 +160,7 @@ class LedgerEntry {
       category: category ?? this.category,
       remark: remark ?? this.remark,
       workDate: clearWorkDate ? null : (workDate ?? this.workDate),
+      mood: clearMood ? null : (mood ?? this.mood),
     );
   }
 
@@ -141,6 +175,10 @@ class LedgerEntry {
     };
     final workDate = this.workDate;
     if (workDate != null) map['workDate'] = workDate;
+    final mood = this.mood;
+    if (mood != null && type == LedgerType.expense) {
+      map['mood'] = expenseMoodValue(mood);
+    }
     return map;
   }
 }
@@ -193,30 +231,58 @@ class WorkProfile {
   };
 }
 
-/// 每月预算与收入目标；0 表示未设置。
+/// 每月预算、收入目标与可选心愿锚点；0 / null 表示未设置。
 class BudgetTargets {
   const BudgetTargets({
     this.monthlyExpenseBudget = 0,
     this.monthlyIncomeGoal = 0,
+    this.wishName,
+    this.wishAmount,
   });
 
   final double monthlyExpenseBudget;
   final double monthlyIncomeGoal;
 
+  /// 可选本月心愿名称（缺省 null，向后兼容旧版备份）。
+  final String? wishName;
+
+  /// 可选本月心愿目标金额（元，缺省 null，向后兼容旧版备份）。
+  final double? wishAmount;
+
+  bool get hasWish =>
+      wishName != null &&
+      wishName!.trim().isNotEmpty &&
+      wishAmount != null &&
+      wishAmount! > 0;
+
   BudgetTargets copyWith({
     double? monthlyExpenseBudget,
     double? monthlyIncomeGoal,
+    String? wishName,
+    double? wishAmount,
+    bool clearWish = false,
   }) {
     return BudgetTargets(
       monthlyExpenseBudget: monthlyExpenseBudget ?? this.monthlyExpenseBudget,
       monthlyIncomeGoal: monthlyIncomeGoal ?? this.monthlyIncomeGoal,
+      wishName: clearWish ? null : (wishName ?? this.wishName),
+      wishAmount: clearWish ? null : (wishAmount ?? this.wishAmount),
     );
   }
 
-  Map<String, Object?> toJson() => {
-    'monthlyExpenseBudget': monthlyExpenseBudget,
-    'monthlyIncomeGoal': monthlyIncomeGoal,
-  };
+  Map<String, Object?> toJson() {
+    final map = <String, Object?>{
+      'monthlyExpenseBudget': monthlyExpenseBudget,
+      'monthlyIncomeGoal': monthlyIncomeGoal,
+    };
+    final name = wishName?.trim();
+    final amount = wishAmount;
+    if (name != null && name.isNotEmpty && amount != null && amount > 0) {
+      map['wishName'] = name;
+      map['wishAmount'] = amount;
+    }
+    return map;
+  }
 }
 
 /// 月度工时汇总。

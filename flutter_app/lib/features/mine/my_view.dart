@@ -363,14 +363,19 @@ class MyView extends ConsumerWidget {
                                 title: '预算与月目标',
                                 subtitle: budget.monthlyExpenseBudget > 0
                                     ? '上限 ${formatAmount(budget.monthlyExpenseBudget, withSymbol: true)}'
-                                    : '设置支出上限与目标',
-                                badge: budget.monthlyExpenseBudget > 0
+                                    : budget.hasWish
+                                    ? '心愿 · ${budget.wishName}'
+                                    : '设置支出上限与本月心愿',
+                                badge: budget.monthlyExpenseBudget > 0 ||
+                                        budget.hasWish
                                     ? '已启用'
                                     : '未设',
-                                badgeColor: budget.monthlyExpenseBudget > 0
+                                badgeColor: budget.monthlyExpenseBudget > 0 ||
+                                        budget.hasWish
                                     ? colors.primary
                                     : null,
-                                badgeBg: budget.monthlyExpenseBudget > 0
+                                badgeBg: budget.monthlyExpenseBudget > 0 ||
+                                        budget.hasWish
                                     ? colors.primaryContainer
                                     : null,
                                 icon: Icons.track_changes_rounded,

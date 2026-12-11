@@ -20,6 +20,7 @@ import 'features/work/month_view.dart';
 import 'platform/back_navigation.dart';
 import 'state/app_controller.dart';
 import 'state/timer_controller.dart';
+import 'ui/toast.dart';
 import 'ui/widgets.dart';
 
 /// 四个核心入口：工时 / 账本 / 统计 / 我的（HOURS_ONLY 省略账本）。
@@ -111,6 +112,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
 
   void _selectTab(AppTab tab) {
     if (tab == _tab) return;
+    AppToast.dismiss();
     FocusManager.instance.primaryFocus?.unfocus();
     HapticFeedback.selectionClick();
     setState(() {
@@ -168,6 +170,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
       return;
     }
     if (_tab != AppTab.work) {
+      AppToast.dismiss();
       setState(() => _tab = AppTab.work);
       return;
     }

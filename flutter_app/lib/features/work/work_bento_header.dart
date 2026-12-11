@@ -1,8 +1,6 @@
 import 'dart:async';
-import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
-import 'package:flutter/physics.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -21,11 +19,13 @@ import '../../state/app_controller.dart';
 import '../../state/timer_controller.dart';
 import '../../ui/dialog.dart';
 import '../../ui/entity_icon.dart';
+import '../../ui/toast.dart';
 import '../../ui/widgets.dart';
 import '../charts/charts.dart';
+import 'punch_in_track.dart';
 import 'wage_panel.dart';
 
-/// 首页概览：今日一体工作台 + 紧凑双月指标卡。
+/// 首页概览：双态今日工作台 + 紧凑双月指标卡。
 class WorkBentoHeader extends StatelessWidget {
   const WorkBentoHeader({
     super.key,
@@ -264,17 +264,42 @@ class _TodayWorkspaceCard extends ConsumerStatefulWidget {
 }
 
 class _TodayWorkspaceCardState extends ConsumerState<_TodayWorkspaceCard>
-    with SingleTickerProviderStateMixin {
+    with TickerProviderStateMixin {
   /// 达成瞬间的香槟金扫光（进度环）。
   late final AnimationController _celebrate = AnimationController(
     vsync: this,
     duration: const Duration(milliseconds: 700),
   );
 
+  /// 待机瓷白 ↔ 专注深曜双态平滑变身（~360–380ms）。
+  late final AnimationController _focusMorph = AnimationController(
+    vsync: this,
+    duration: Timings.panel,
+  );
+  late final CurvedAnimation _focusCurved = CurvedAnimation(
+    parent: _focusMorph,
+    curve: Curves2.out,
+  );
+
   /// 深夜 / 清晨微语：出现 4–5 秒后淡回常态。
   String? _whisper;
   Timer? _whisperTimer;
   Timer? _hapticTimer;
+  bool _lastActive = false;
+  bool _disableAnimations = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _lastActive = ref.read(timerProvider) != null;
+    _focusMorph.value = _lastActive ? 1.0 : 0.0;
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _disableAnimations = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+  }
 
   @override
   void didUpdateWidget(covariant _TodayWorkspaceCard oldWidget) {
@@ -288,18 +313,32 @@ class _TodayWorkspaceCardState extends ConsumerState<_TodayWorkspaceCard>
   void dispose() {
     _whisperTimer?.cancel();
     _hapticTimer?.cancel();
+    _focusCurved.dispose();
+    _focusMorph.dispose();
     _celebrate.dispose();
     super.dispose();
   }
 
+  void _syncFocusMorph(bool active) {
+    if (_lastActive == active) return;
+    _lastActive = active;
+    if (_disableAnimations) {
+      _focusMorph.value = active ? 1.0 : 0.0;
+    } else if (active) {
+      unawaited(_focusMorph.forward());
+    } else {
+      unawaited(_focusMorph.reverse());
+    }
+  }
+
   void _celebrateNow() {
-    if (MediaQuery.maybeDisableAnimationsOf(context) ?? false) return;
+    if (_disableAnimations) return;
     HapticFeedback.lightImpact();
     _hapticTimer?.cancel();
     _hapticTimer = Timer(Timings.micro, () {
       if (mounted) HapticFeedback.lightImpact();
     });
-    _celebrate.forward(from: 0);
+    unawaited(_celebrate.forward(from: 0));
   }
 
   void _whisperFor({required bool ending}) {
@@ -308,8 +347,8 @@ class _TodayWorkspaceCardState extends ConsumerState<_TodayWorkspaceCard>
     final early = hour >= 5 && hour <= 7;
     if (!late && !early) return;
     final text = late
-        ? (ending ? '今天也辛苦了，早点休息。' : '夜深了，注意休息。')
-        : (ending ? '早安，今天也慢慢来。' : '早安，新的一天开始了。');
+        ? (ending ? '夜深了，辛苦了，记得早点歇息' : '夜深了，记得早点收工')
+        : (ending ? '早安，今天也稳步前行' : '早安，新的一天开始了');
     _whisperTimer?.cancel();
     setState(() => _whisper = text);
     _whisperTimer = Timer(const Duration(milliseconds: 4500), () {
@@ -317,7 +356,7 @@ class _TodayWorkspaceCardState extends ConsumerState<_TodayWorkspaceCard>
     });
   }
 
-  /// 主题页的配色风格决定 Hero 卡的表面；单元测试未覆盖 settingsProvider 时退回复现。
+  /// 主题页的配色风格决定 Hero 卡的氛围微光；单元测试未覆盖 settingsProvider 时退回 vivid。
   AppColorStyle _resolveColorStyle(WidgetRef ref) {
     try {
       return ref.watch(settingsProvider).colorStyle;
@@ -359,11 +398,10 @@ class _TodayWorkspaceCardState extends ConsumerState<_TodayWorkspaceCard>
     final date = timer.date;
     if (ref.read(archiveReadOnlyProvider)) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('存档当前为只读，计时未写入。请先恢复可用备份'),
-            behavior: SnackBarBehavior.floating,
-          ),
+        AppToast.show(
+          context,
+          '存档当前为只读，计时未写入，请先恢复备份',
+          tone: AppToastTone.warning,
         );
       }
       return;
@@ -374,11 +412,10 @@ class _TodayWorkspaceCardState extends ConsumerState<_TodayWorkspaceCard>
     );
     if (record?.settled == true) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('该日已结算，请先撤销结算再结束计时'),
-            behavior: SnackBarBehavior.floating,
-          ),
+        AppToast.show(
+          context,
+          '该日已结算，请先撤销结算再结束计时',
+          tone: AppToastTone.warning,
         );
       }
       return;
@@ -388,11 +425,11 @@ class _TodayWorkspaceCardState extends ConsumerState<_TodayWorkspaceCard>
     if (hours <= 0) {
       timerController.discard();
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('计时不足 1 分钟，未写入记录'),
-            behavior: SnackBarBehavior.floating,
-          ),
+        AppToast.show(
+          context,
+          '刚刚热身了一下，满 1 分钟就会记入今天哦',
+          tone: AppToastTone.warm,
+          icon: Icons.hourglass_bottom_rounded,
         );
       }
       return;
@@ -403,16 +440,26 @@ class _TodayWorkspaceCardState extends ConsumerState<_TodayWorkspaceCard>
         .toDouble();
     if (remaining <= 0) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('这一天已达到每日记录上限，请先调整原记录或放弃本次计时'),
-            behavior: SnackBarBehavior.floating,
-          ),
+        AppToast.show(
+          context,
+          '这一天已达到每日记录上限，请先调整原记录或放弃本次计时',
+          tone: AppToastTone.warning,
         );
       }
       return;
     }
     final writtenHours = hours > remaining ? remaining : hours;
+    final existingProfiles = ref.read(workProfilesProvider);
+    final sessionRate = record != null
+        ? effectiveRate(record, existingProfiles)
+        : ((getWorkById(existingProfiles, timer.workId) ??
+                    getWorkById(existingProfiles, defaultWorkId) ??
+                    (existingProfiles.isEmpty ? null : existingProfiles.first))
+                ?.hourlyRate ??
+            0);
+    final sessionPay = !kHoursOnly && sessionRate > 0
+        ? roundMoney(writtenHours * sessionRate)
+        : 0.0;
     final controller = ref.read(appControllerProvider.notifier);
     controller.saveDay(
       date,
@@ -424,20 +471,98 @@ class _TodayWorkspaceCardState extends ConsumerState<_TodayWorkspaceCard>
     );
     controller.flushPendingPersist();
     timerController.discard();
-    if (writtenHours < hours && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('已达到每日记录上限，超出部分未写入'),
-          behavior: SnackBarBehavior.floating,
-        ),
+    if (mounted) {
+      final unitShort = context.unit.short;
+      final unitName = context.unit.name;
+      final capped = writtenHours < hours;
+      final summary = capped
+          ? '已达今日记录上限，本次为你记入 ${formatHoursValue(writtenHours)}$unitShort'
+          : _workReceiptCopy(
+              hours: writtenHours,
+              pay: sessionPay,
+              unitName: unitName,
+              unitShort: unitShort,
+            );
+      AppToast.showWorkReceipt(
+        context,
+        headline: '收工 ${formatHoursValue(writtenHours)}$unitShort',
+        summary: summary,
+        payText: sessionPay > 0
+            ? '+${formatAmount(sessionPay, withSymbol: true)}'
+            : null,
       );
     }
+  }
+
+  String _workReceiptCopy({
+    required double hours,
+    required double pay,
+    required String unitName,
+    required String unitShort,
+  }) {
+    if (pay >= 300) {
+      return '入账 ${formatAmount(pay, withSymbol: true)}，实打实的一笔底气，好好犒劳自己';
+    }
+    if (pay >= 120) {
+      return '入账 ${formatAmount(pay, withSymbol: true)}，够安排一顿舒服的晚餐了';
+    }
+    if (pay >= 50) {
+      return '入账 ${formatAmount(pay, withSymbol: true)}，够请自己吃顿热乎的';
+    }
+    if (pay >= 20) {
+      return '入账 ${formatAmount(pay, withSymbol: true)}，今天的咖啡与加餐稳稳落袋';
+    }
+    if (pay > 0) {
+      return '入账 ${formatAmount(pay, withSymbol: true)}，点滴积累都在慢慢兑现';
+    }
+    if (hours >= 4) {
+      return '稳稳攒下 ${formatHoursValue(hours)} $unitName，辛苦了，歇会儿吧';
+    }
+    if (hours >= 1) {
+      return '又稳稳攒下 ${formatHoursValue(hours)} $unitName，辛苦了';
+    }
+    return '刚刚收好一段 ${formatHoursValue(hours)}$unitShort 的专注，做得很好';
+  }
+
+  String _contextualCompanion({
+    required DateTime now,
+    required DateTime parsedDate,
+    required double loggedHours,
+    required int streak,
+    required String unitShort,
+  }) {
+    final hour = now.hour;
+    if (hour >= 23 || hour <= 4) {
+      return '夜深了，辛苦了，记得早点收工';
+    }
+    if (loggedHours > 8.0) {
+      return '今日份努力已满格 · 加班 +${formatHoursValue(loggedHours - 8)}$unitShort';
+    }
+    if (loggedHours >= 8.0) {
+      return '今日份努力已满格，做得真棒';
+    }
+    if (loggedHours <= 0) {
+      final isWeekend =
+          parsedDate.weekday == DateTime.saturday ||
+          parsedDate.weekday == DateTime.sunday;
+      if (isWeekend) {
+        return '周末好好歇着，留白也是生活';
+      }
+      if (streak >= 3) {
+        return '已稳稳相伴第 $streak 天 · 准备好翻开今天了吗';
+      }
+      return '准备好翻开今天这一页了吗';
+    }
+    if (streak >= 3) {
+      return '已稳稳相伴第 $streak 天';
+    }
+    return '步履稳稳向前，今天也在好好记录';
   }
 
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    final hero = heroSurface(colors, _resolveColorStyle(ref));
+    final colorStyle = _resolveColorStyle(ref);
     final quickSteps = context.unit.quickSteps;
     final current = widget.record;
     final pay = current == null ? 0.0 : recordPay(current, widget.profiles);
@@ -459,15 +584,27 @@ class _TodayWorkspaceCardState extends ConsumerState<_TodayWorkspaceCard>
       ),
     );
     final readOnly = ref.watch(archiveReadOnlyProvider);
-    final disable = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    final streak = ref.watch(currentStreakProvider);
+    final disable = _disableAnimations;
     final running = timer?.running ?? false;
     final active = timer != null;
+    final paused = active && !running;
     final crossDay = timer != null && timer.date != widget.date;
     final canFinish = timer != null && !readOnly && !timerSettled;
     final timerDisabled = timer == null && (readOnly || settled);
 
-    final dateLabel =
-        '今天 · 周${weekdayName(DateTime.parse(widget.date).weekday % 7)}';
+    _syncFocusMorph(active);
+
+    final idleSurface = heroSurface(colors, colorStyle);
+    final focusSurface = focusHeroSurface(colors, colorStyle, paused: paused);
+    final consoleShape = Radii.shape(Radii.hero);
+
+    final parsedDate = DateTime.tryParse(widget.date) ?? DateTime.now();
+    final dateLabel = '今天 · 周${weekdayName(parsedDate.weekday % 7)}';
+    final loggedHours = current?.hours ?? 0.0;
+    final overTarget = loggedHours > 8.0;
+    final progressPct = ((loggedHours / 8.0) * 100).round().clamp(0, 999);
+    final dailyProgress = (loggedHours / 8.0).clamp(0.0, 1.0);
 
     final statusText = active
         ? (running ? '计时中' : '已暂停')
@@ -478,823 +615,596 @@ class _TodayWorkspaceCardState extends ConsumerState<_TodayWorkspaceCard>
         : current.hours > 0
         ? '已记录'
         : '休息';
-    final statusColor = hero.onSaturated
-        ? hero.foreground
-        : active
-        ? (running ? colors.primary : colors.warning)
-        : settled
-        ? colors.income
-        : current == null
-        ? colors.text3
-        : colors.income;
-    final statusBg = hero.onSaturated
-        ? hero.well
-        : active
-        ? (running ? colors.primaryContainer : colors.warningSoft)
-        : settled
-        ? colors.incomeSoft
-        : current != null && current.hours > 0
-        ? colors.incomeSoft
-        : colors.block;
-    final consoleShape = Radii.shape(Radii.hero);
-    final loggedHours = current?.hours ?? 0.0;
-    final overTarget = loggedHours > 8.0;
-    final progressPct = ((loggedHours / 8.0) * 100).round().clamp(0, 999);
-    final dailyProgress = (loggedHours / 8.0).clamp(0.0, 1.0);
-    final ringColor = overTarget && !hero.onSaturated
-        ? colors.warning
-        : hero.accent;
-    final bigNumberStyle = TextStyle(
-      color: hero.foreground,
-      fontSize: 42,
-      height: 0.98,
-      fontWeight: FontWeight.w700,
-      letterSpacing: -0.8,
-      fontFeatures: tabularFigures,
-    );
 
-    return Container(
-      key: const ValueKey('today-bento-card'),
-      decoration: ShapeDecoration(
-        shape: consoleShape.copyWith(
-          side: BorderSide(color: hero.stroke, width: 0.6),
-        ),
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: hero.gradient,
-        ),
-        shadows: [
-          BoxShadow(
-            color: hero.shadow,
-            blurRadius: 22,
-            offset: const Offset(0, 10),
+    return AnimatedBuilder(
+      animation: _focusCurved,
+      builder: (context, _) {
+        final morphT = _focusCurved.value.clamp(0.0, 1.0);
+        final hero = HeroSurface.lerp(idleSurface, focusSurface, morphT);
+        final inFocusLook = morphT >= 0.5;
+
+        final statusColor = inFocusLook
+            ? (paused ? const Color(0xFFF5C97B) : const Color(0xFF7BE3AC))
+            : active
+            ? (running ? colors.primary : colors.warning)
+            : settled
+            ? colors.income
+            : current == null
+            ? colors.text3
+            : colors.income;
+        final statusBg = inFocusLook
+            ? statusColor.withValues(alpha: 0.16)
+            : active
+            ? (running ? colors.primaryContainer : colors.warningSoft)
+            : settled
+            ? colors.incomeSoft
+            : current != null && current.hours > 0
+            ? colors.incomeSoft
+            : colors.block;
+        final ringColor = overTarget ? colors.warning : hero.accent;
+
+        final idleSubtitle = _whisper ??
+            _contextualCompanion(
+              now: DateTime.now(),
+              parsedDate: parsedDate,
+              loggedHours: loggedHours,
+              streak: streak,
+              unitShort: context.unit.short,
+            );
+
+        final bigNumberStyle = TextStyle(
+          color: hero.foreground,
+          fontSize: 44,
+          height: 0.98,
+          fontWeight: FontWeight.w700,
+          letterSpacing: -0.9,
+          fontFeatures: tabularFigures,
+        );
+
+        return Container(
+          key: const ValueKey('today-bento-card'),
+          decoration: ShapeDecoration(
+            shape: consoleShape.copyWith(
+              side: BorderSide(color: hero.stroke, width: 0.75),
+            ),
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: hero.gradient,
+            ),
+            shadows: [
+              BoxShadow(
+                color: hero.shadow,
+                blurRadius: inFocusLook ? 26 : 20,
+                offset: Offset(0, inFocusLook ? 12 : 8),
+              ),
+              if (!colors.isDark && !inFocusLook)
+                const BoxShadow(
+                  color: Color(0x0A0F172A),
+                  blurRadius: 4,
+                  offset: Offset(0, 1),
+                ),
+            ],
           ),
-        ],
-      ),
-      child: ClipPath(
-        clipper: ShapeBorderClipper(shape: consoleShape),
-        child: Stack(
-          children: [
-            Positioned(
-              top: -78,
-              right: -46,
-              child: IgnorePointer(
-                child: Container(
-                  width: 196,
-                  height: 196,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    gradient: RadialGradient(
-                      colors: [
-                        hero.accent.withValues(
-                          alpha: hero.onSaturated ? 0.20 : 0.12,
+          child: ClipPath(
+            clipper: ShapeBorderClipper(shape: consoleShape),
+            child: Stack(
+              children: [
+                // 右上角动态主题色柔和氛围微光。
+                Positioned(
+                  top: -72,
+                  right: -42,
+                  child: IgnorePointer(
+                    child: Container(
+                      width: 210,
+                      height: 210,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        gradient: RadialGradient(
+                          colors: [
+                            hero.glow.withValues(alpha: hero.glowAlpha),
+                            hero.glow.withValues(alpha: 0),
+                          ],
                         ),
-                        hero.accent.withValues(alpha: 0),
-                      ],
+                      ),
                     ),
                   ),
                 ),
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Row(
+                // 专注态边缘微光呼吸层（独立 RepaintBoundary 隔离）。
+                Positioned.fill(
+                  child: FocusEdgeGlow(
+                    active: active,
+                    running: running,
+                    color: focusSurface.accent,
+                    shape: consoleShape,
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      Expanded(
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Flexible(
-                              child: Text(
-                                dateLabel,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  color: hero.foreground2,
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            AnimatedContainer(
-                              duration: motionDuration(
-                                Timings.fast,
-                                disableAnimations: disable,
-                              ),
-                              curve: Curves2.soft,
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 8,
-                                vertical: 3,
-                              ),
-                              decoration: ShapeDecoration(
-                                color: statusBg,
-                                shape: Radii.pillShape,
-                              ),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  _LiveStatusDot(
-                                    color: statusColor,
-                                    pulsing: active && running,
-                                  ),
-                                  const SizedBox(width: 4),
-                                  AnimatedSwitcher(
-                                    duration: motionDuration(
-                                      Timings.base,
-                                      disableAnimations: disable,
-                                    ),
-                                    switchInCurve: Curves2.out,
-                                    switchOutCurve: Curves2.out,
-                                    layoutBuilder:
-                                        (currentChild, previousChildren) =>
-                                            Stack(
-                                              alignment:
-                                                  Alignment.centerLeft,
-                                              children: [
-                                                ...previousChildren,
-                                                ?currentChild,
-                                              ],
-                                            ),
-                                    // 与主读数区同一套错开区间：文案切换零叠字。
-                                    transitionBuilder: (child, animation) {
-                                      if (disable) return child;
-                                      final fade = CurvedAnimation(
-                                        parent: animation,
-                                        curve: const Interval(
-                                          0.50,
-                                          1.0,
-                                          curve: Curves2.out,
-                                        ),
-                                      );
-                                      final slide = Tween<Offset>(
-                                        begin: const Offset(0, 0.16),
-                                        end: Offset.zero,
-                                      ).animate(
-                                        CurvedAnimation(
-                                          parent: animation,
-                                          curve: LiquidSprings.snappyCurve,
-                                        ),
-                                      );
-                                      return FadeTransition(
-                                        opacity: fade,
-                                        child: SlideTransition(
-                                          position: slide,
-                                          child: child,
-                                        ),
-                                      );
-                                    },
+                      // 顶部元信息行：待机展示日期/工作时薪/右上角编辑图标；专注态将今日已记工时退居右上角紧凑徽章。
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                if (!active) ...[
+                                  Flexible(
                                     child: Text(
-                                      statusText,
-                                      key: ValueKey(statusText),
+                                      dateLabel,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
                                       style: TextStyle(
+                                        color: hero.foreground2,
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                ],
+                                AnimatedContainer(
+                                  duration: motionDuration(
+                                    Timings.fast,
+                                    disableAnimations: disable,
+                                  ),
+                                  curve: Curves2.soft,
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                    vertical: 3,
+                                  ),
+                                  decoration: ShapeDecoration(
+                                    color: statusBg,
+                                    shape: Radii.pillShape,
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      LiveStatusDot(
                                         color: statusColor,
-                                        fontSize: 11,
+                                        pulsing: active && running,
+                                      ),
+                                      const SizedBox(width: 4),
+                                      Text(
+                                        statusText,
+                                        style: TextStyle(
+                                          color: statusColor,
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                if (crossDay) ...[
+                                  const SizedBox(width: 6),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 7,
+                                      vertical: 3,
+                                    ),
+                                    decoration: ShapeDecoration(
+                                      color: Colors.white.withValues(
+                                        alpha: 0.12,
+                                      ),
+                                      shape: Radii.pillShape,
+                                    ),
+                                    child: Text(
+                                      '跨日',
+                                      style: TextStyle(
+                                        color: hero.foreground,
+                                        fontSize: TypeScale.micro,
                                         fontWeight: FontWeight.w600,
                                       ),
                                     ),
                                   ),
                                 ],
-                              ),
+                              ],
                             ),
-                            if (crossDay) ...[
-                              const SizedBox(width: 6),
-                              Container(
+                          ),
+                          const SizedBox(width: 6),
+                          if (active) ...[
+                            // 专注态右上角紧凑徽章：显示今日已记总工时。
+                            Pressable(
+                              onTap: widget.onOpenToday,
+                              shape: Radii.pillShape,
+                              pressedScale: 0.94,
+                              child: Container(
                                 padding: const EdgeInsets.symmetric(
-                                  horizontal: 8,
-                                  vertical: 3,
+                                  horizontal: 9,
+                                  vertical: 4,
                                 ),
                                 decoration: ShapeDecoration(
-                                  color: hero.onSaturated
-                                      ? hero.well
-                                      : colors.warningSoft,
-                                  shape: Radii.pillShape,
+                                  color: Colors.white.withValues(alpha: 0.10),
+                                  shape: Radii.pillShape.copyWith(
+                                    side: BorderSide(
+                                      color: Colors.white.withValues(
+                                        alpha: 0.14,
+                                      ),
+                                      width: 0.6,
+                                    ),
+                                  ),
                                 ),
                                 child: Text(
-                                  '跨日',
+                                  loggedHours > 0
+                                      ? '今日已记 ${formatHoursValue(loggedHours)}${context.unit.short}'
+                                      : '今日待记',
                                   style: TextStyle(
-                                    color: hero.onSaturated
-                                        ? hero.foreground
-                                        : colors.warning,
-                                    fontSize: TypeScale.micro,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ],
-                        ),
-                      ),
-                      if (!kHoursOnly && activeProfile != null)
-                        ConstrainedBox(
-                          constraints: const BoxConstraints(maxWidth: 168),
-                          child: Pressable(
-                            onTap: widget.onOpenWorkManager,
-                            shape: Radii.pillShape,
-                            pressedScale: 0.93,
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 10,
-                                vertical: 4.5,
-                              ),
-                              decoration: ShapeDecoration(
-                                color: hero.onSaturated
-                                    ? hero.well
-                                    : activeRate <= 0
-                                    ? colors.primaryContainer
-                                    : colors.card.withValues(
-                                        alpha: colors.isDark ? 0.76 : 0.86,
-                                      ),
-                                shape: Radii.pillShape.copyWith(
-                                  side: BorderSide(
-                                    color: hero.onSaturated
-                                        ? hero.stroke
-                                        : activeRate <= 0
-                                        ? colors.primary.withValues(
-                                            alpha: colors.isDark ? 0.28 : 0.16,
-                                          )
-                                        : colors.cardBorder.withValues(
-                                            alpha: 0.72,
-                                          ),
-                                    width: 0.75,
-                                  ),
-                                ),
-                              ),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Flexible(
-                                    child: Text(
-                                      activeRate <= 0
-                                          ? '设置${context.unit.rateName}'
-                                          : '${activeProfile.name} · ¥${formatRate(activeRate)}/${context.unit.rateShort}',
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        fontSize: 11.5,
-                                        fontWeight: activeRate <= 0
-                                            ? FontWeight.w600
-                                            : FontWeight.w500,
-                                        color: hero.onSaturated
-                                            ? hero.foreground
-                                            : activeRate <= 0
-                                            ? colors.primary
-                                            : colors.text2,
-                                        fontFeatures: tabularFigures,
-                                      ),
-                                    ),
-                                  ),
-                                  const SizedBox(width: 2),
-                                  Icon(
-                                    Icons.chevron_right_rounded,
-                                    size: 13.5,
-                                    color: hero.onSaturated
-                                        ? hero.foreground2
-                                        : activeRate <= 0
-                                        ? colors.primary.withValues(alpha: 0.78)
-                                        : colors.text3,
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        )
-                      else
-                        Text(
-                          overTarget
-                              ? '加班 +${formatHoursValue(loggedHours - 8)}${context.unit.short}'
-                              : '日标 8${context.unit.short}',
-                          style: TextStyle(
-                            color: overTarget && !hero.onSaturated
-                                ? colors.warning
-                                : hero.foreground3,
-                            fontSize: 11.5,
-                            fontWeight: FontWeight.w500,
-                            fontFeatures: tabularFigures,
-                          ),
-                        ),
-                    ],
-                  ),
-                  const SizedBox(height: 14),
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.center,
-                    children: [
-                      Expanded(
-                        child: Pressable(
-                          onTap: widget.onOpenToday,
-                          shape: Radii.shape(10),
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 2),
-                            child: AnimatedSize(
-                              alignment: Alignment.topLeft,
-                              duration: motionDuration(
-                                Timings.fast,
-                                disableAnimations: disable,
-                              ),
-                              curve: Curves2.out,
-                              child: AnimatedSwitcher(
-                                duration: motionDuration(
-                                  Timings.base,
-                                  disableAnimations: disable,
-                                ),
-                                switchInCurve: Curves2.out,
-                                switchOutCurve: Curves2.out,
-                                layoutBuilder:
-                                    (currentChild, previousChildren) => Stack(
-                                      alignment: Alignment.centerLeft,
-                                      children: [
-                                        ...previousChildren,
-                                        ?currentChild,
-                                      ],
-                                    ),
-                                // 旧内容在前 50% 退净，新内容在后 50% 浮入：
-                                // 整个切换过程任意一帧只有一层字，不再叠出双影。
-                                transitionBuilder: (child, animation) {
-                                  if (disable) return child;
-                                  final fade = CurvedAnimation(
-                                    parent: animation,
-                                    curve: const Interval(
-                                      0.50,
-                                      1.0,
-                                      curve: Curves2.out,
-                                    ),
-                                  );
-                                  final slide = Tween<Offset>(
-                                    begin: const Offset(0, 0.16),
-                                    end: Offset.zero,
-                                  ).animate(
-                                    CurvedAnimation(
-                                      parent: animation,
-                                      curve: LiquidSprings.snappyCurve,
-                                    ),
-                                  );
-                                  return FadeTransition(
-                                    opacity: fade,
-                                    child: SlideTransition(
-                                      position: slide,
-                                      child: child,
-                                    ),
-                                  );
-                                },
-                                child: active
-                                    ? KeyedSubtree(
-                                        key: const ValueKey(
-                                          'today-readout-timer',
-                                        ),
-                                        child: _LiveTimerReadout(
-                                          timer: timer,
-                                          currentHours: current?.hours ?? 0,
-                                          activeRate: activeRate,
-                                          crossDay: crossDay,
-                                          hero: hero,
-                                          whisper: _whisper,
-                                        ),
-                                      )
-                                    : Row(
-                                        key: const ValueKey(
-                                          'today-readout-hours',
-                                        ),
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.baseline,
-                                        textBaseline: TextBaseline.alphabetic,
-                                        children: [
-                                          Flexible(
-                                            child: FittedBox(
-                                              fit: BoxFit.scaleDown,
-                                              alignment: Alignment.centerLeft,
-                                              child: current == null
-                                                  ? Text(
-                                                      '0',
-                                                      style: bigNumberStyle,
-                                                    )
-                                                  : AnimatedNumericText(
-                                                      value: current.hours,
-                                                      formatter: (value) =>
-                                                          formatHoursValue(
-                                                            value.toDouble(),
-                                                          ),
-                                                      style: bigNumberStyle,
-                                                    ),
-                                            ),
-                                          ),
-                                          const SizedBox(width: 6),
-                                          Text(
-                                            context.unit.name,
-                                            style: TextStyle(
-                                              color: hero.foreground2,
-                                              fontSize: 14,
-                                              fontWeight: FontWeight.w500,
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      _HeroProgressRing(
-                        progress: dailyProgress,
-                        color: ringColor,
-                        trackColor: hero.foreground3.withValues(alpha: 0.26),
-                        label: overTarget ? '加班' : '$progressPct%',
-                        labelColor: hero.foreground,
-                        celebrate: _celebrate,
-                      ),
-                    ],
-                  ),
-                  AnimatedSize(
-                    duration: motionDuration(
-                      Timings.slow,
-                      disableAnimations: disable,
-                    ),
-                    curve: LiquidSprings.smoothCurve,
-                    alignment: Alignment.topCenter,
-                    child: active
-                        ? const SizedBox.shrink()
-                        : Padding(
-                            padding: const EdgeInsets.only(top: 10),
-                            child: Row(
-                              children: [
-                                Text(
-                                  _whisper ??
-                                      (overTarget
-                                          ? '已超日标 +${formatHoursValue(loggedHours - 8)}${context.unit.short}'
-                                          : '今日进度 $progressPct%'),
-                                  style: TextStyle(
-                                    color: overTarget && !hero.onSaturated
-                                        ? colors.warning
-                                        : hero.foreground3,
                                     fontSize: 11.5,
-                                    fontWeight: FontWeight.w500,
+                                    fontWeight: FontWeight.w600,
+                                    color: hero.foreground2,
                                     fontFeatures: tabularFigures,
                                   ),
                                 ),
-                                const Spacer(),
-                                if (!kHoursOnly && pay > 0)
-                                  AnimatedNumericText(
-                                    value: pay,
-                                    formatter: (value) =>
-                                        '预计工资 ${formatAmount(value.toDouble(), withSymbol: true)}',
-                                    style: TextStyle(
-                                      color: hero.onSaturated
-                                          ? hero.foreground
-                                          : colors.income,
-                                      fontSize: 11.5,
-                                      fontWeight: FontWeight.w600,
-                                    ),
+                              ),
+                            ),
+                          ] else if (!kHoursOnly && activeProfile != null) ...[
+                            ConstrainedBox(
+                              constraints: const BoxConstraints(maxWidth: 152),
+                              child: Pressable(
+                                onTap: widget.onOpenWorkManager,
+                                shape: Radii.pillShape,
+                                pressedScale: 0.94,
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 9,
+                                    vertical: 4,
                                   ),
-                              ],
-                            ),
-                          ),
-                  ),
-                  const SizedBox(height: 12),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: SingleChildScrollView(
-                          scrollDirection: Axis.horizontal,
-                          child: Container(
-                            padding: const EdgeInsets.all(3),
-                            decoration: ShapeDecoration(
-                              color: hero.well,
-                              shape: Radii.pillShape,
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                for (var i = 0; i < quickSteps.length; i++) ...[
-                                  if (i > 0)
-                                    Container(
-                                      width: 0.5,
-                                      height: 16,
-                                      color: hero.foreground3.withValues(
-                                        alpha: 0.34,
+                                  decoration: ShapeDecoration(
+                                    color: activeRate <= 0
+                                        ? colors.primaryContainer
+                                        : hero.well,
+                                    shape: Radii.pillShape.copyWith(
+                                      side: BorderSide(
+                                        color: activeRate <= 0
+                                            ? colors.primary.withValues(
+                                                alpha: 0.22,
+                                              )
+                                            : hero.stroke.withValues(
+                                                alpha: 0.65,
+                                              ),
+                                        width: 0.6,
                                       ),
                                     ),
-                                  _QuickStepChip(
-                                    label:
-                                        '${i == quickSteps.length - 1 ? '设' : '+'}'
-                                        '${formatHoursValue(quickSteps[i])}'
-                                        '${context.unit.short}',
-                                    enabled: canQuickEdit,
-                                    setter: i == quickSteps.length - 1,
-                                    foreground: hero.foreground,
-                                    foreground2: hero.foreground2,
-                                    onTap: () {
-                                      HapticFeedback.lightImpact();
-                                      widget.onQuickAmount(
-                                        quickSteps[i],
-                                        replace: i == quickSteps.length - 1,
-                                      );
-                                    },
                                   ),
-                                ],
-                              ],
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Flexible(
+                                        child: Text(
+                                          activeRate <= 0
+                                              ? '设置${context.unit.rateName}'
+                                              : '${activeProfile.name} · ¥${formatRate(activeRate)}/${context.unit.rateShort}',
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            fontSize: 11.5,
+                                            fontWeight: activeRate <= 0
+                                                ? FontWeight.w600
+                                                : FontWeight.w500,
+                                            color: activeRate <= 0
+                                                ? colors.primary
+                                                : hero.foreground2,
+                                            fontFeatures: tabularFigures,
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 2),
+                                      Icon(
+                                        Icons.chevron_right_rounded,
+                                        size: 13,
+                                        color: activeRate <= 0
+                                            ? colors.primary.withValues(
+                                                alpha: 0.78,
+                                              )
+                                            : hero.foreground3,
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ] else ...[
+                            Text(
+                              overTarget
+                                  ? '加班 +${formatHoursValue(loggedHours - 8)}${context.unit.short}'
+                                  : '日标 8${context.unit.short}',
+                              style: TextStyle(
+                                color: overTarget
+                                    ? colors.warning
+                                    : hero.foreground3,
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w500,
+                                fontFeatures: tabularFigures,
+                              ),
+                            ),
+                          ],
+                          const SizedBox(width: 6),
+                          // 右上角轻巧线性编辑图标按钮。
+                          Tooltip(
+                            message: '编辑今日记录',
+                            child: Semantics(
+                              button: true,
+                              label: '编辑',
+                              onTap: widget.onOpenToday,
+                              excludeSemantics: true,
+                              child: Pressable(
+                                onTap: widget.onOpenToday,
+                                shape: const CircleBorder(),
+                                pressedScale: 0.90,
+                                child: Container(
+                                  width: 28,
+                                  height: 28,
+                                  alignment: Alignment.center,
+                                  decoration: BoxDecoration(
+                                    color: inFocusLook
+                                        ? Colors.white.withValues(alpha: 0.08)
+                                        : hero.well,
+                                    shape: BoxShape.circle,
+                                    border: Border.all(
+                                      color: inFocusLook
+                                          ? Colors.white.withValues(alpha: 0.14)
+                                          : hero.stroke.withValues(alpha: 0.7),
+                                      width: 0.6,
+                                    ),
+                                  ),
+                                  child: Icon(
+                                    Icons.edit_outlined,
+                                    size: 14,
+                                    color: hero.foreground2,
+                                  ),
+                                ),
+                              ),
                             ),
                           ),
-                        ),
+                        ],
                       ),
-                      const SizedBox(width: 8),
-                      _ToolbarMiniAction(
-                        icon: Icons.edit_rounded,
-                        label: '编辑',
-                        background: hero.well,
-                        foreground: hero.foreground,
-                        border: hero.onSaturated
-                            ? hero.stroke
-                            : colors.primary.withValues(
-                                alpha: colors.isDark ? 0.28 : 0.16,
+                      const SizedBox(height: 14),
+                      // 核心主角区：待机 = 今日工时 + 语境陪伴 + 12刻度环；专注 = 居中超大实时计时器 + 实时收益。
+                      AnimatedSwitcher(
+                        duration: motionDuration(
+                          Timings.base,
+                          disableAnimations: disable,
+                        ),
+                        switchInCurve: Curves2.out,
+                        switchOutCurve: Curves2.out,
+                        transitionBuilder: (child, animation) {
+                          if (disable) return child;
+                          final fade = animation.drive(
+                            CurveTween(
+                              curve: const Interval(
+                                0.45,
+                                1.0,
+                                curve: Curves2.out,
                               ),
-                        onTap: widget.onOpenToday,
+                            ),
+                          );
+                          return FadeTransition(opacity: fade, child: child);
+                        },
+                        child: active
+                            ? Padding(
+                                key: const ValueKey('today-readout-timer'),
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 4,
+                                ),
+                                child: FocusTimerHeroReadout(
+                                  timer: timer,
+                                  activeRate: activeRate,
+                                  crossDay: crossDay,
+                                  hero: hero,
+                                  whisper: _whisper,
+                                ),
+                              )
+                            : Row(
+                                key: const ValueKey('today-readout-hours'),
+                                crossAxisAlignment: CrossAxisAlignment.center,
+                                children: [
+                                  Expanded(
+                                    child: Pressable(
+                                      onTap: widget.onOpenToday,
+                                      shape: Radii.shape(12),
+                                      child: Padding(
+                                        padding: const EdgeInsets.symmetric(
+                                          vertical: 2,
+                                        ),
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Row(
+                                              crossAxisAlignment:
+                                                  CrossAxisAlignment.baseline,
+                                              textBaseline:
+                                                  TextBaseline.alphabetic,
+                                              children: [
+                                                Flexible(
+                                                  child: FittedBox(
+                                                    fit: BoxFit.scaleDown,
+                                                    alignment:
+                                                        Alignment.centerLeft,
+                                                    child: current == null
+                                                        ? Text(
+                                                            '0',
+                                                            style:
+                                                                bigNumberStyle,
+                                                          )
+                                                        : AnimatedNumericText(
+                                                            value:
+                                                                current.hours,
+                                                            formatter: (v) =>
+                                                                formatHoursValue(
+                                                                  v.toDouble(),
+                                                                ),
+                                                            style:
+                                                                bigNumberStyle,
+                                                          ),
+                                                  ),
+                                                ),
+                                                const SizedBox(width: 6),
+                                                Text(
+                                                  context.unit.name,
+                                                  style: TextStyle(
+                                                    color: hero.foreground2,
+                                                    fontSize: 14,
+                                                    fontWeight: FontWeight.w500,
+                                                  ),
+                                                ),
+                                                if (!kHoursOnly && pay > 0) ...[
+                                                  const SizedBox(width: 8),
+                                                  Container(
+                                                    padding:
+                                                        const EdgeInsets.symmetric(
+                                                          horizontal: 7,
+                                                          vertical: 2,
+                                                        ),
+                                                    decoration: ShapeDecoration(
+                                                      color: colors.incomeSoft,
+                                                      shape: Radii.pillShape,
+                                                    ),
+                                                    child: AnimatedNumericText(
+                                                      value: pay,
+                                                      formatter: (v) =>
+                                                          formatAmount(
+                                                            v.toDouble(),
+                                                            withSymbol: true,
+                                                          ),
+                                                      style: TextStyle(
+                                                        color: colors.income,
+                                                        fontSize: 11.5,
+                                                        fontWeight:
+                                                            FontWeight.w600,
+                                                        fontFeatures:
+                                                            tabularFigures,
+                                                      ),
+                                                    ),
+                                                  ),
+                                                ],
+                                              ],
+                                            ),
+                                            const SizedBox(height: 6),
+                                            Text(
+                                              idleSubtitle,
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: TextStyle(
+                                                color: overTarget
+                                                    ? colors.warning
+                                                    : hero.foreground3,
+                                                fontSize: 12,
+                                                fontWeight: FontWeight.w500,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 12),
+                                  PrecisionProgressRing(
+                                    progress: dailyProgress,
+                                    color: ringColor,
+                                    trackColor: hero.foreground3.withValues(
+                                      alpha: colors.isDark ? 0.22 : 0.16,
+                                    ),
+                                    label: overTarget ? '加班' : '$progressPct%',
+                                    labelColor: hero.foreground,
+                                    celebrate: _celebrate,
+                                  ),
+                                ],
+                              ),
+                      ),
+                      // 低干扰快捷工时辅助微条：进入专注态时平滑收拢。
+                      AnimatedSize(
+                        duration: motionDuration(
+                          Timings.slow,
+                          disableAnimations: disable,
+                        ),
+                        curve: LiquidSprings.smoothCurve,
+                        alignment: Alignment.topCenter,
+                        child: active
+                            ? const SizedBox.shrink()
+                            : Padding(
+                                padding: const EdgeInsets.only(top: 12),
+                                child: SingleChildScrollView(
+                                  scrollDirection: Axis.horizontal,
+                                  child: Row(
+                                    children: [
+                                      Text(
+                                        '快记',
+                                        style: TextStyle(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w500,
+                                          color: hero.foreground3.withValues(
+                                            alpha: 0.82,
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 8),
+                                      for (
+                                        var i = 0;
+                                        i < quickSteps.length;
+                                        i++
+                                      ) ...[
+                                        if (i > 0) const SizedBox(width: 6),
+                                        _QuickStepChip(
+                                          label:
+                                              '${i == quickSteps.length - 1 ? '设' : '+'}'
+                                              '${formatHoursValue(quickSteps[i])}'
+                                              '${context.unit.short}',
+                                          enabled: canQuickEdit,
+                                          setter: i == quickSteps.length - 1,
+                                          background: hero.well,
+                                          foreground: hero.foreground2,
+                                          foregroundMuted: hero.foreground3,
+                                          border: hero.stroke.withValues(
+                                            alpha: 0.5,
+                                          ),
+                                          onTap: () {
+                                            HapticFeedback.lightImpact();
+                                            widget.onQuickAmount(
+                                              quickSteps[i],
+                                              replace:
+                                                  i == quickSteps.length - 1,
+                                            );
+                                          },
+                                        ),
+                                      ],
+                                    ],
+                                  ),
+                                ),
+                              ),
+                      ),
+                      const SizedBox(height: 12),
+                      // 招牌物理打卡滑轨（待机轻点/右滑开工，专注形变为双控条）。
+                      PunchInTrack(
+                        active: active,
+                        running: running,
+                        disabled: timerDisabled,
+                        idleSemanticsLabel: timerDisabled
+                            ? (readOnly ? '只读' : '已锁定')
+                            : '开始计时',
+                        disabledLabel: readOnly ? '只读模式' : '今日已结算锁定',
+                        timer: timer,
+                        hero: hero,
+                        onStart: timerDisabled ? null : _startOrResume,
+                        onTogglePause: running ? _pause : _startOrResume,
+                        onFinish: canFinish ? _stop : _discardTimer,
+                        finishLabel: canFinish ? '完成' : '放弃',
+                        finishPositive: canFinish,
                       ),
                     ],
                   ),
-                  const SizedBox(height: 12),
-                  _ChronographPill(
-                    active: active,
-                    running: running,
-                    disabled: timerDisabled,
-                    label: timerDisabled
-                        ? (readOnly ? '只读' : '已锁定')
-                        : running
-                        ? '暂停计时'
-                        : active
-                        ? '继续计时'
-                        : '开始计时',
-                    timer: timer,
-                    hero: hero,
-                    onPrimary: timerDisabled
-                        ? null
-                        : (running ? _pause : _startOrResume),
-                    onFinish: canFinish ? _stop : _discardTimer,
-                    finishLabel: canFinish ? '完成' : '放弃',
-                    finishPositive: canFinish,
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-/// 独立计时读数子组件：仅在计时运行期间每秒自刷新，彻底隔离主卡与背景玻璃层的重绘。
-class _LiveTimerReadout extends StatefulWidget {
-  const _LiveTimerReadout({
-    required this.timer,
-    required this.currentHours,
-    required this.activeRate,
-    required this.crossDay,
-    required this.hero,
-    this.whisper,
-  });
-
-  final ActiveTimer timer;
-  final double currentHours;
-  final double activeRate;
-  final bool crossDay;
-  final HeroSurface hero;
-  final String? whisper;
-
-  @override
-  State<_LiveTimerReadout> createState() => _LiveTimerReadoutState();
-}
-
-class _LiveTimerReadoutState extends State<_LiveTimerReadout> {
-  Timer? _ticker;
-  bool _tickerEnabled = true;
-  late final ValueNotifier<String> _clockText = ValueNotifier(
-    _hours(widget.timer.hours),
-  );
-
-  @override
-  void initState() {
-    super.initState();
-    _syncTicker();
-  }
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    final enabled = TickerMode.valuesOf(context).enabled;
-    if (_tickerEnabled == enabled) return;
-    _tickerEnabled = enabled;
-    _syncTicker();
-  }
-
-  @override
-  void didUpdateWidget(covariant _LiveTimerReadout oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    _clockText.value = _hours(widget.timer.hours);
-    _syncTicker();
-  }
-
-  void _syncTicker() {
-    final needed = widget.timer.running && _tickerEnabled;
-    if (needed && _ticker == null) {
-      _ticker = Timer.periodic(const Duration(seconds: 1), (_) {
-        final next = _hours(widget.timer.hours);
-        if (_clockText.value != next) _clockText.value = next;
-      });
-    } else if (!needed) {
-      _ticker?.cancel();
-      _ticker = null;
-    }
-  }
-
-  @override
-  void dispose() {
-    _ticker?.cancel();
-    _clockText.dispose();
-    super.dispose();
-  }
-
-  /// 今日累计 = 已记录工时 + 本次计时进行中的部分。
-  String _hours(double live) => formatHoursValue(widget.currentHours + live);
-
-  @override
-  Widget build(BuildContext context) {
-    final hero = widget.hero;
-    final timer = widget.timer;
-    final running = timer.running;
-    final liveEstimate = widget.activeRate > 0
-        ? roundMoney(timer.hours * widget.activeRate)
-        : 0.0;
-    final metaParts = <String>[
-      if (!kHoursOnly && liveEstimate > 0)
-        '本次约 ${formatAmount(liveEstimate, withSymbol: true)}',
-      if (widget.crossDay) '归属 ${formatDateLabel(timer.date)}',
-    ];
-    final subText = metaParts.isEmpty
-        ? (running ? '正在记录工作时间' : '计时已暂停')
-        : metaParts.join(' · ');
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.baseline,
-          textBaseline: TextBaseline.alphabetic,
-          children: [
-            Flexible(
-              child: FittedBox(
-                fit: BoxFit.scaleDown,
-                alignment: Alignment.centerLeft,
-                child: ValueListenableBuilder<String>(
-                  valueListenable: _clockText,
-                  builder: (context, value, _) => RepaintBoundary(
-                    child: Text(
-                      value,
-                      style: TextStyle(
-                        color: hero.foreground,
-                        fontSize: 42,
-                        height: 0.98,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: -0.8,
-                        fontFeatures: tabularFigures,
-                      ),
-                    ),
-                  ),
                 ),
-              ),
+              ],
             ),
-            const SizedBox(width: 6),
-            Text(
-              context.unit.name,
-              style: TextStyle(
-                color: hero.foreground2,
-                fontSize: 14,
-                fontWeight: FontWeight.w500,
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 4),
-        Text(
-          widget.whisper ?? subText,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: TextStyle(
-            color: hero.foreground2,
-            fontSize: 12,
-            fontFeatures: tabularFigures,
           ),
-        ),
-      ],
+        );
+      },
     );
   }
-}
-
-/// 状态指示点：计时运行时带柔和的脉冲光晕，隐藏页签与关闭动效时自动静止。
-class _LiveStatusDot extends StatefulWidget {
-  const _LiveStatusDot({required this.color, required this.pulsing});
-
-  final Color color;
-  final bool pulsing;
-
-  @override
-  State<_LiveStatusDot> createState() => _LiveStatusDotState();
-}
-
-class _LiveStatusDotState extends State<_LiveStatusDot>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _pulse = AnimationController(
-    vsync: this,
-    duration: Timings.toast * 4,
-  );
-  bool _tickerEnabled = true;
-  bool _disableAnimations = false;
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    _tickerEnabled = TickerMode.valuesOf(context).enabled;
-    _disableAnimations = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
-    _syncPulse();
-  }
-
-  @override
-  void didUpdateWidget(covariant _LiveStatusDot oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.pulsing != widget.pulsing) {
-      _syncPulse();
-    }
-  }
-
-  void _syncPulse() {
-    final shouldRun = widget.pulsing && _tickerEnabled && !_disableAnimations;
-    if (shouldRun) {
-      if (!_pulse.isAnimating) {
-        _pulse.repeat();
-      }
-    } else {
-      _pulse
-        ..stop()
-        ..value = 0;
-    }
-  }
-
-  @override
-  void dispose() {
-    _pulse.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    if (!widget.pulsing || _disableAnimations) {
-      return Container(
-        width: 6,
-        height: 6,
-        decoration: BoxDecoration(color: widget.color, shape: BoxShape.circle),
-      );
-    }
-    return RepaintBoundary(
-      child: SizedBox(
-        width: 14,
-        height: 14,
-        child: CustomPaint(
-          painter: _LiveDotPainter(animation: _pulse, color: widget.color),
-        ),
-      ),
-    );
-  }
-}
-
-class _LiveDotPainter extends CustomPainter {
-  _LiveDotPainter({required this.animation, required this.color})
-    : super(repaint: animation);
-
-  final Animation<double> animation;
-  final Color color;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final center = Offset(size.width / 2, size.height / 2);
-    final t = Curves2.out.transform(animation.value);
-    final alpha = ((1.0 - t) * 0.55).clamp(0.0, 1.0);
-    if (alpha > 0.01) {
-      final radius = 4.0 * (0.7 + 0.9 * t);
-      canvas.drawCircle(
-        center,
-        radius,
-        Paint()..color = color.withValues(alpha: alpha),
-      );
-    }
-    canvas.drawCircle(center, 3.0, Paint()..color = color);
-  }
-
-  @override
-  bool shouldRepaint(_LiveDotPainter old) =>
-      old.color != color || old.animation != animation;
 }
 
 class _QuickStepChip extends StatelessWidget {
@@ -1302,24 +1212,25 @@ class _QuickStepChip extends StatelessWidget {
     required this.label,
     required this.enabled,
     required this.onTap,
+    required this.background,
     required this.foreground,
-    required this.foreground2,
+    required this.foregroundMuted,
+    required this.border,
     this.setter = false,
   });
 
   final String label;
   final bool enabled;
   final VoidCallback onTap;
+  final Color background;
   final Color foreground;
-  final Color foreground2;
-
-  /// 直接设定型（设 8h），与累加型（+0.5h / +1h）在字重与色阶上区分开。
+  final Color foregroundMuted;
+  final Color border;
   final bool setter;
 
   @override
   Widget build(BuildContext context) {
     final disable = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
-    final shape = Radii.pillShape;
     return AnimatedOpacity(
       duration: motionDuration(Timings.instant, disableAnimations: disable),
       curve: Curves2.soft,
@@ -1327,928 +1238,31 @@ class _QuickStepChip extends StatelessWidget {
       child: Pressable(
         onTap: enabled ? onTap : null,
         haptic: false,
-        shape: shape,
-        pressedScale: 0.96,
-        child: SizedBox(
-          height: 32,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 10),
-            child: Center(
-              child: Text(
-                label,
-                style: TextStyle(
-                  color: setter ? foreground2 : foreground,
-                  fontSize: 12.5,
-                  fontWeight: setter ? FontWeight.w500 : FontWeight.w600,
-                  fontFeatures: tabularFigures,
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _ToolbarMiniAction extends StatelessWidget {
-  const _ToolbarMiniAction({
-    required this.icon,
-    required this.label,
-    required this.onTap,
-    required this.background,
-    required this.foreground,
-    required this.border,
-  });
-
-  final IconData icon;
-  final String label;
-  final VoidCallback onTap;
-  final Color background;
-  final Color foreground;
-  final Color border;
-
-  @override
-  Widget build(BuildContext context) {
-    return Pressable(
-      onTap: onTap,
-      shape: Radii.pillShape,
-      pressedScale: 0.96,
-      child: Container(
-        constraints: const BoxConstraints(minHeight: 34),
-        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
-        decoration: ShapeDecoration(
-          color: background,
-          shape: Radii.pillShape.copyWith(
-            side: BorderSide(color: border, width: 0.75),
-          ),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon, size: 14, color: foreground),
-            const SizedBox(width: 4),
-            Text(
-              label,
-              style: TextStyle(
-                fontSize: 12.5,
-                fontWeight: FontWeight.w600,
-                color: foreground,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-/// 今日进度环：把「日标完成度」做成 Hero 卡右侧的视觉锚点。
-class _HeroProgressRing extends StatelessWidget {
-  const _HeroProgressRing({
-    required this.progress,
-    required this.color,
-    required this.trackColor,
-    required this.label,
-    required this.labelColor,
-    this.celebrate,
-  });
-
-  final double progress;
-  final Color color;
-  final Color trackColor;
-  final String label;
-  final Color labelColor;
-
-  static const double size = 66;
-
-  /// 达成瞬间的香槟金扫光动画；为空时不绘制。
-  final Animation<double>? celebrate;
-
-  @override
-  Widget build(BuildContext context) {
-    return RepaintBoundary(
-      child: SizedBox(
-        width: size,
-        height: size,
-        child: Stack(
+        shape: Radii.pillShape,
+        pressedScale: 0.95,
+        child: Container(
+          height: 28,
+          padding: const EdgeInsets.symmetric(horizontal: 10),
           alignment: Alignment.center,
-          children: [
-            CustomPaint(
-              size: Size.square(size),
-              painter: _HeroRingPainter(
-                progress: progress,
-                color: color,
-                trackColor: trackColor,
-                celebrate: celebrate,
-              ),
+          decoration: ShapeDecoration(
+            color: background.withValues(alpha: setter ? 0.72 : 0.92),
+            shape: Radii.pillShape.copyWith(
+              side: BorderSide(color: border, width: 0.6),
             ),
-            Padding(
-              padding: const EdgeInsets.all(15),
-              child: FittedBox(
-                fit: BoxFit.scaleDown,
-                child: Text(
-                  label,
-                  maxLines: 1,
-                  style: TextStyle(
-                    color: labelColor,
-                    fontSize: 14,
-                    fontWeight: FontWeight.w700,
-                    fontFeatures: tabularFigures,
-                  ),
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _HeroRingPainter extends CustomPainter {
-  _HeroRingPainter({
-    required this.progress,
-    required this.color,
-    required this.trackColor,
-    this.celebrate,
-  }) : super(repaint: celebrate);
-
-  static const double _stroke = 5;
-
-  final double progress;
-  final Color color;
-  final Color trackColor;
-  final Animation<double>? celebrate;
-
-  static const Color _champagne = Color(0xFFE8C98A);
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final center = size.center(Offset.zero);
-    final radius = (size.shortestSide - _stroke) / 2;
-    canvas.drawCircle(
-      center,
-      radius,
-      Paint()
-        ..color = trackColor
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = _stroke,
-    );
-    final sweep = progress.clamp(0.0, 1.0);
-    if (sweep <= 0) return;
-    canvas.drawArc(
-      Rect.fromCircle(center: center, radius: radius),
-      -math.pi / 2,
-      2 * math.pi * sweep,
-      false,
-      Paint()
-        ..color = color
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = _stroke
-        ..strokeCap = StrokeCap.round,
-    );
-    final sweepAnimation = celebrate;
-    if (sweepAnimation != null &&
-        sweepAnimation.value > 0 &&
-        sweepAnimation.value < 1) {
-      final t = sweepAnimation.value;
-      final head = -math.pi / 2 + 2 * math.pi * t;
-      canvas.drawArc(
-        Rect.fromCircle(center: center, radius: radius),
-        head - math.pi * 0.45,
-        math.pi * 0.45,
-        false,
-        Paint()
-          ..shader = SweepGradient(
-            startAngle: head - math.pi * 0.45,
-            endAngle: head,
-            colors: [
-              _champagne.withValues(alpha: 0),
-              _champagne.withValues(alpha: 0.9 * (1 - t)),
-            ],
-          ).createShader(Rect.fromCircle(center: center, radius: radius))
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = _stroke + 1.5
-          ..strokeCap = StrokeCap.round,
-      );
-    }
-  }
-
-  @override
-  bool shouldRepaint(_HeroRingPainter old) =>
-      old.progress != progress ||
-      old.color != color ||
-      old.trackColor != trackColor ||
-      old.celebrate != celebrate;
-}
-
-/// Chronograph Pill：首页标志性的流体计时胶囊。
-///
-/// 待机态是高对比度立体胶囊；启动后约 320ms 弹簧水平形变为运行态控条
-/// （呼吸状态点 + 等宽实时计时 + 暂停 / 完成）。秒级刷新与流光扫边都关在独立
-/// `RepaintBoundary` 内，绝不触发月历、汇总卡片与底部 Dock 重建。
-class _ChronographPill extends StatefulWidget {
-  const _ChronographPill({
-    required this.active,
-    required this.running,
-    required this.disabled,
-    required this.label,
-    required this.timer,
-    required this.hero,
-    required this.onPrimary,
-    required this.onFinish,
-    required this.finishLabel,
-    required this.finishPositive,
-  });
-
-  final bool active;
-  final bool running;
-  final bool disabled;
-  final String label;
-  final ActiveTimer? timer;
-  final HeroSurface hero;
-  final VoidCallback? onPrimary;
-  final VoidCallback? onFinish;
-  final String finishLabel;
-  final bool finishPositive;
-
-  @override
-  State<_ChronographPill> createState() => _ChronographPillState();
-}
-
-class _ChronographPillState extends State<_ChronographPill>
-    with TickerProviderStateMixin {
-  static const double _height = 48;
-
-  late final AnimationController _morph = AnimationController.unbounded(
-    vsync: this,
-    value: widget.active ? 1.0 : 0.0,
-  );
-  late final AnimationController _press = AnimationController.unbounded(
-    vsync: this,
-    value: 0.0,
-  );
-  late final AnimationController _sheen = AnimationController(
-    vsync: this,
-    duration: Timings.toast * 7,
-  );
-  late final AnimationController _celebrate = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 700),
-  );
-  late final Listenable _drive = Listenable.merge([_morph, _press]);
-
-  bool _tickerEnabled = true;
-  bool _disableAnimations = false;
-  Timer? _hourWatch;
-  Timer? _hapticTimer;
-  int _lastWholeHours = 0;
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    _tickerEnabled = TickerMode.valuesOf(context).enabled;
-    _disableAnimations = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
-    _syncSheen();
-    _syncHourWatch();
-  }
-
-  @override
-  void didUpdateWidget(covariant _ChronographPill oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.active != widget.active) {
-      _animateMorph(widget.active ? 1.0 : 0.0);
-    }
-    if (oldWidget.running != widget.running) {
-      _syncSheen();
-      _syncHourWatch();
-    }
-  }
-
-  /// 计时跨过整小时：胶囊掠过一道香槟金扫光 + 双轻触感。
-  void _syncHourWatch() {
-    final needed = widget.running && widget.timer != null;
-    if (needed && _hourWatch == null) {
-      _lastWholeHours = widget.timer!.hours.floor();
-      _hourWatch = Timer.periodic(const Duration(seconds: 1), (_) {
-        final hours = widget.timer?.hours.floor() ?? 0;
-        if (hours > _lastWholeHours) {
-          _lastWholeHours = hours;
-          _celebrateNow();
-        }
-      });
-    } else if (!needed) {
-      _hourWatch?.cancel();
-      _hourWatch = null;
-    }
-  }
-
-  void _celebrateNow() {
-    if (_disableAnimations) return;
-    HapticFeedback.lightImpact();
-    _hapticTimer?.cancel();
-    _hapticTimer = Timer(Timings.micro, () {
-      if (mounted) HapticFeedback.lightImpact();
-    });
-    _celebrate.forward(from: 0);
-  }
-
-  void _animateMorph(double target) {
-    if (_disableAnimations) {
-      _morph.value = target;
-      return;
-    }
-    _morph.animateWith(
-      SpringSimulation(
-        LiquidSprings.chronograph,
-        _morph.value,
-        target,
-        _morph.velocity,
-      ),
-    );
-  }
-
-  void _syncSheen() {
-    final shouldRun = widget.running && _tickerEnabled && !_disableAnimations;
-    if (shouldRun) {
-      if (!_sheen.isAnimating) _sheen.repeat();
-    } else {
-      _sheen.stop();
-    }
-  }
-
-  void _setPressed(bool pressed) {
-    final target = pressed ? 1.0 : 0.0;
-    if (_disableAnimations) {
-      _press.value = target;
-      return;
-    }
-    _press.animateWith(
-      SpringSimulation(
-        pressed ? LiquidSprings.snappy : LiquidSprings.pressRelease,
-        _press.value,
-        target,
-        _press.velocity,
-      ),
-    );
-  }
-
-  void _finishHaptic() {
-    HapticFeedback.lightImpact();
-    _hapticTimer?.cancel();
-    _hapticTimer = Timer(Timings.micro, () {
-      if (mounted) HapticFeedback.lightImpact();
-    });
-  }
-
-  @override
-  void dispose() {
-    _hourWatch?.cancel();
-    _hapticTimer?.cancel();
-    _morph.dispose();
-    _press.dispose();
-    _sheen.dispose();
-    _celebrate.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.colors;
-    final hero = widget.hero;
-    final disabled = widget.disabled;
-    final paused = widget.active && !widget.running;
-
-    final List<Color> fill;
-    final Color foreground;
-    if (disabled) {
-      fill = [colors.block, colors.block];
-      foreground = colors.text3;
-    } else if (colors.isDark) {
-      if (paused) {
-        fill = [
-          Color.lerp(colors.card, Colors.white, 0.16)!,
-          Color.lerp(colors.card, Colors.white, 0.05)!,
-        ];
-        foreground = colors.text;
-      } else {
-        fill = [
-          Color.lerp(colors.primary, Colors.white, 0.22)!,
-          Color.lerp(colors.primary, Colors.black, 0.16)!,
-        ];
-        foreground = colors.onPrimary;
-      }
-    } else if (paused) {
-      fill = const [Color(0xFF2A2F3A), Color(0xFF3B414E)];
-      foreground = Colors.white;
-    } else {
-      fill = const [Color(0xFF111827), Color(0xFF1F2937)];
-      foreground = Colors.white;
-    }
-    final dotColor = paused ? colors.warning : colors.income;
-    final borderColor = disabled
-        ? colors.cardBorder
-        : foreground.withValues(alpha: 0.10);
-    final glowColor = hero.onSaturated ? Colors.black : colors.primary;
-
-    return RepaintBoundary(
-      child: AnimatedBuilder(
-        animation: _drive,
-        builder: (context, _) {
-          final t = _morph.value.clamp(0.0, 1.0);
-          final scale = (1.0 - _press.value * 0.06).clamp(0.90, 1.04);
-          final showActive = widget.active || t > 0.02;
-          final activeOpacity = ((t - 0.55) / 0.45).clamp(0.0, 1.0);
-          final idleOpacity = (1.0 - t * 2.2).clamp(0.0, 1.0);
-          return Transform.scale(
-            scale: scale,
-            child: LayoutBuilder(
-              builder: (context, constraints) {
-                final width = constraints.maxWidth;
-                final keyWidth = math.min(108.0, width * 0.31);
-                final leadFull = math.max(0.0, width - keyWidth * 2);
-                final leadWidth = leadFull * t;
-                final primaryWidth = math.max(
-                  0.0,
-                  width - leadWidth - keyWidth * t,
-                );
-                return Container(
-                  key: const ValueKey('chronograph-pill'),
-                  height: _height,
-                  decoration: ShapeDecoration(
-                    shape: Radii.pillShape,
-                    gradient: LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      colors: fill,
-                    ),
-                    shadows: disabled
-                        ? null
-                        : [
-                            BoxShadow(
-                              color: glowColor.withValues(alpha: 0.16),
-                              blurRadius: 12,
-                              offset: const Offset(0, 5),
-                            ),
-                          ],
-                  ),
-                  child: ClipPath(
-                    clipper: ShapeBorderClipper(shape: Radii.pillShape),
-                    child: Stack(
-                      children: [
-                        // 描边画在裁切内：外侧一半被裁掉，正好留下 0.8px 的内描边。
-                        Positioned.fill(
-                          child: IgnorePointer(
-                            child: DecoratedBox(
-                              decoration: ShapeDecoration(
-                                shape: Radii.pillShape.copyWith(
-                                  side: BorderSide(
-                                    color: borderColor,
-                                    width: 1.6,
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                        if (widget.running && !_disableAnimations)
-                          Positioned.fill(
-                            child: IgnorePointer(
-                              child: RepaintBoundary(
-                                child: CustomPaint(
-                                  painter: _ChronographSheenPainter(
-                                    animation: _sheen,
-                                    color: foreground,
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                        if (!_disableAnimations)
-                          Positioned.fill(
-                            child: IgnorePointer(
-                              child: RepaintBoundary(
-                                child: CustomPaint(
-                                  painter: _ChampagneSweepPainter(
-                                    animation: _celebrate,
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                        Positioned(
-                          top: 0,
-                          left: 0,
-                          right: 0,
-                          height: 1,
-                          child: IgnorePointer(
-                            child: DecoratedBox(
-                              decoration: BoxDecoration(
-                                gradient: LinearGradient(
-                                  colors: [
-                                    foreground.withValues(alpha: 0),
-                                    foreground.withValues(alpha: 0.34),
-                                    foreground.withValues(alpha: 0),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                        Positioned.fill(
-                          child: Row(
-                            children: [
-                              if (leadWidth > 0.01)
-                                SizedBox(
-                                  width: leadWidth,
-                                  child: ClipRect(
-                                    child: OverflowBox(
-                                      alignment: Alignment.centerLeft,
-                                      minWidth: leadFull,
-                                      maxWidth: leadFull,
-                                      minHeight: 0,
-                                      maxHeight: _height,
-                                      child: Opacity(
-                                        opacity: ((t - 0.35) / 0.65).clamp(
-                                          0.0,
-                                          1.0,
-                                        ),
-                                        child: _ChronographLead(
-                                          timer: widget.timer,
-                                          color: foreground,
-                                          dotColor: dotColor,
-                                          running: widget.running,
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              SizedBox(
-                                width: primaryWidth,
-                                child: Semantics(
-                                  button: true,
-                                  enabled: !disabled,
-                                  label: widget.label,
-                                  onTap: widget.onPrimary,
-                                  excludeSemantics: true,
-                                  child: GestureDetector(
-                                    behavior: HitTestBehavior.opaque,
-                                    onTapDown: disabled
-                                        ? null
-                                        : (_) {
-                                            HapticFeedback.mediumImpact();
-                                            _setPressed(true);
-                                          },
-                                    onTapUp: disabled
-                                        ? null
-                                        : (_) => _setPressed(false),
-                                    onTapCancel: disabled
-                                        ? null
-                                        : () => _setPressed(false),
-                                    onTap: disabled ? null : widget.onPrimary,
-                                    child: Stack(
-                                      alignment: Alignment.center,
-                                      children: [
-                                        Opacity(
-                                          opacity: idleOpacity,
-                                          child: _idleContent(foreground),
-                                        ),
-                                        if (showActive)
-                                          Opacity(
-                                            opacity: activeOpacity,
-                                            child: Row(
-                                              mainAxisSize: MainAxisSize.min,
-                                              children: [
-                                                Icon(
-                                                  widget.running
-                                                      ? Icons.pause_rounded
-                                                      : Icons
-                                                            .play_arrow_rounded,
-                                                  size: 18,
-                                                  color: foreground,
-                                                ),
-                                                const SizedBox(width: 5),
-                                                Text(
-                                                  widget.running ? '暂停' : '继续',
-                                                  maxLines: 1,
-                                                  style: TextStyle(
-                                                    color: foreground,
-                                                    fontSize: 14,
-                                                    fontWeight: FontWeight.w700,
-                                                  ),
-                                                ),
-                                              ],
-                                            ),
-                                          ),
-                                      ],
-                                    ),
-                                  ),
-                                ),
-                              ),
-                              SizedBox(
-                                width: keyWidth * t,
-                                child: showActive
-                                    ? Semantics(
-                                        button: true,
-                                        label: widget.finishLabel,
-                                        onTap: widget.onFinish,
-                                        child: GestureDetector(
-                                          behavior: HitTestBehavior.opaque,
-                                          onTap: widget.onFinish == null
-                                              ? null
-                                              : () {
-                                                  _finishHaptic();
-                                                  widget.onFinish?.call();
-                                                },
-                                          child: Opacity(
-                                            opacity: activeOpacity,
-                                            child: Center(
-                                              child: FittedBox(
-                                                fit: BoxFit.scaleDown,
-                                                child: Padding(
-                                                  padding:
-                                                      const EdgeInsets.symmetric(
-                                                        horizontal: 8,
-                                                      ),
-                                                  child: Row(
-                                                    mainAxisSize:
-                                                        MainAxisSize.min,
-                                                    children: [
-                                                      Icon(
-                                                        widget.finishPositive
-                                                            ? Icons
-                                                                  .check_rounded
-                                                            : Icons
-                                                                  .close_rounded,
-                                                        size: 17,
-                                                        color: foreground,
-                                                      ),
-                                                      const SizedBox(width: 4),
-                                                      Text(
-                                                        widget.finishLabel,
-                                                        maxLines: 1,
-                                                        style: TextStyle(
-                                                          color: foreground,
-                                                          fontSize: 14,
-                                                          fontWeight:
-                                                              FontWeight.w700,
-                                                        ),
-                                                      ),
-                                                    ],
-                                                  ),
-                                                ),
-                                              ),
-                                            ),
-                                          ),
-                                        ),
-                                      )
-                                    : const SizedBox.shrink(),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                );
-              },
-            ),
-          );
-        },
-      ),
-    );
-  }
-
-  Widget _idleContent(Color foreground) {
-    return FittedBox(
-      fit: BoxFit.scaleDown,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 12),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              widget.disabled
-                  ? Icons.lock_outline_rounded
-                  : Icons.play_arrow_rounded,
-              size: 19,
-              color: foreground,
-            ),
-            const SizedBox(width: 8),
-            Text(
-              widget.label,
-              maxLines: 1,
-              style: TextStyle(
-                color: foreground,
-                fontSize: 15.5,
-                fontWeight: FontWeight.w700,
-                letterSpacing: 0.2,
-              ),
-            ),
-            const SizedBox(width: 12),
-            for (var i = 0; i < 4; i++) ...[
-              if (i > 0) const SizedBox(width: 3),
-              Container(
-                width: 2,
-                height: 2,
-                decoration: BoxDecoration(
-                  color: foreground.withValues(alpha: 0.44),
-                  shape: BoxShape.circle,
-                ),
-              ),
-            ],
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-/// 运行态左侧读数：呼吸点 + 等宽实时计时，秒级刷新关在独立 `RepaintBoundary`。
-class _ChronographLead extends StatefulWidget {
-  const _ChronographLead({
-    required this.timer,
-    required this.color,
-    required this.dotColor,
-    required this.running,
-  });
-
-  final ActiveTimer? timer;
-  final Color color;
-  final Color dotColor;
-  final bool running;
-
-  @override
-  State<_ChronographLead> createState() => _ChronographLeadState();
-}
-
-class _ChronographLeadState extends State<_ChronographLead> {
-  Timer? _ticker;
-  bool _tickerEnabled = true;
-  late final ValueNotifier<String> _text = ValueNotifier(
-    _clock(widget.timer?.elapsed ?? Duration.zero),
-  );
-
-  @override
-  void initState() {
-    super.initState();
-    _syncTicker();
-  }
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    final enabled = TickerMode.valuesOf(context).enabled;
-    if (_tickerEnabled == enabled) return;
-    _tickerEnabled = enabled;
-    _syncTicker();
-  }
-
-  @override
-  void didUpdateWidget(covariant _ChronographLead oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    _text.value = _clock(widget.timer?.elapsed ?? Duration.zero);
-    _syncTicker();
-  }
-
-  void _syncTicker() {
-    final needed = widget.running && _tickerEnabled;
-    if (needed && _ticker == null) {
-      _ticker = Timer.periodic(const Duration(seconds: 1), (_) {
-        final next = _clock(widget.timer?.elapsed ?? Duration.zero);
-        if (_text.value != next) _text.value = next;
-      });
-    } else if (!needed) {
-      _ticker?.cancel();
-      _ticker = null;
-    }
-  }
-
-  @override
-  void dispose() {
-    _ticker?.cancel();
-    _text.dispose();
-    super.dispose();
-  }
-
-  String _clock(Duration d) {
-    final total = d.inSeconds;
-    final h = total ~/ 3600;
-    final m = (total % 3600) ~/ 60;
-    final s = total % 60;
-    String two(int v) => v.toString().padLeft(2, '0');
-    return h > 0 ? '$h:${two(m)}:${two(s)}' : '${two(m)}:${two(s)}';
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        const SizedBox(width: 14),
-        _LiveStatusDot(color: widget.dotColor, pulsing: widget.running),
-        const SizedBox(width: 8),
-        Flexible(
-          child: FittedBox(
-            fit: BoxFit.scaleDown,
-            alignment: Alignment.centerLeft,
-            child: ValueListenableBuilder<String>(
-              valueListenable: _text,
-              builder: (context, value, _) => RepaintBoundary(
-                child: Text(
-                  value,
-                  style: TextStyle(
-                    color: widget.color,
-                    fontSize: 17,
-                    fontWeight: FontWeight.w700,
-                    fontFeatures: tabularFigures,
-                  ),
-                ),
-              ),
+          ),
+          child: Text(
+            label,
+            style: TextStyle(
+              color: setter ? foregroundMuted : foreground,
+              fontSize: 12,
+              fontWeight: setter ? FontWeight.w500 : FontWeight.w600,
+              fontFeatures: tabularFigures,
             ),
           ),
         ),
-        const SizedBox(width: 10),
-      ],
+      ),
     );
   }
-}
-
-/// 达成瞬间的香槟金扫光：从左向右掠过整条胶囊。
-class _ChampagneSweepPainter extends CustomPainter {
-  _ChampagneSweepPainter({required this.animation}) : super(repaint: animation);
-
-  static const Color _champagne = Color(0xFFE8C98A);
-
-  final Animation<double> animation;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final t = animation.value;
-    if (t <= 0 || t >= 1) return;
-    final bandWidth = size.width * 0.42;
-    final left = -bandWidth + (size.width + bandWidth * 2) * t;
-    final band = Rect.fromLTWH(left, 0, bandWidth, size.height);
-    canvas.drawRect(
-      band,
-      Paint()
-        ..shader = LinearGradient(
-          begin: Alignment.centerLeft,
-          end: Alignment.centerRight,
-          colors: [
-            _champagne.withValues(alpha: 0),
-            _champagne.withValues(alpha: 0.42),
-            _champagne.withValues(alpha: 0),
-          ],
-        ).createShader(band),
-    );
-  }
-
-  @override
-  bool shouldRepaint(_ChampagneSweepPainter old) => old.animation != animation;
-}
-
-/// 沿胶囊边沿缓慢流动的微光扫边。
-class _ChronographSheenPainter extends CustomPainter {
-  _ChronographSheenPainter({required this.animation, required this.color})
-    : super(repaint: animation);
-
-  final Animation<double> animation;
-  final Color color;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final rect = Offset.zero & size;
-    final rrect = RRect.fromRectAndRadius(
-      rect.deflate(0.8),
-      Radius.circular(size.height / 2),
-    );
-    final angle = animation.value * 2 * math.pi;
-    final shader = SweepGradient(
-      startAngle: angle,
-      endAngle: angle + 2 * math.pi,
-      colors: [
-        color.withValues(alpha: 0),
-        color.withValues(alpha: 0),
-        color.withValues(alpha: 0.55),
-        color.withValues(alpha: 0),
-        color.withValues(alpha: 0),
-      ],
-      stops: const [0.0, 0.60, 0.80, 0.99, 1.0],
-    ).createShader(rect);
-    canvas.drawRRect(
-      rrect,
-      Paint()
-        ..shader = shader
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.6,
-    );
-  }
-
-  @override
-  bool shouldRepaint(_ChronographSheenPainter old) =>
-      old.animation != animation || old.color != color;
 }
 
 /// 轨道 A：系统骨架图标——单色线性 + 中性底托，不带彩色底块。

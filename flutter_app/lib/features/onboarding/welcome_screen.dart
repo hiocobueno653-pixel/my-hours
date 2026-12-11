@@ -8,6 +8,7 @@ import '../../core/motion.dart';
 import '../../core/formatters.dart';
 import '../../core/theme_tokens.dart';
 import '../../data/constants.dart';
+import '../../ui/toast.dart';
 import '../../ui/widgets.dart';
 
 /// 时页品牌首屏：书法字标、1+2 Bento 预览与本地优先承诺。
@@ -59,8 +60,7 @@ class _WelcomeScreenState extends State<WelcomeScreen>
       await widget.onStart();
     } catch (_) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(const SnackBar(content: Text('暂时无法保存，请再试一次')));
+      AppToast.show(context, '暂时无法保存，请再试一次', tone: AppToastTone.warning);
     } finally {
       if (mounted) setState(() => _starting = false);
     }

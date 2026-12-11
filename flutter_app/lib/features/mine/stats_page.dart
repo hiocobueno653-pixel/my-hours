@@ -10,11 +10,13 @@ import '../../core/theme_tokens.dart';
 import '../../data/constants.dart';
 import '../../data/dates.dart';
 import '../../data/models.dart';
+import '../../data/profiles.dart';
 import '../../data/stats.dart';
 import '../../state/app_controller.dart';
 import '../../ui/pinned_header.dart';
 import '../../ui/widgets.dart';
 import '../charts/charts.dart';
+import '../work/budget_panel.dart';
 import 'year_achievement_card.dart';
 
 /// 统计页：可作为一级 Tab（onBack == null）或二级页面（onBack != null）。
@@ -81,7 +83,18 @@ class _StatsPageState extends ConsumerState<StatsPage> {
     );
     final isSubpage = widget.onBack != null;
     final monthWork = ref.watch(currentMonthWorkViewDataProvider);
+    final monthWorkSummary = ref.watch(currentMonthWorkSummaryProvider);
     final monthLedger = ref.watch(currentMonthLedgerViewDataProvider);
+    final budgetTargets = ref.watch(budgetTargetsProvider);
+    final workProfiles = ref.watch(workProfilesProvider);
+    final defaultWork =
+        getWorkById(workProfiles, defaultWorkId) ??
+        (workProfiles.isEmpty ? null : workProfiles.first);
+    final effectiveHourlyRate =
+        monthWorkSummary.totalHours > 0 && monthWork.monthPay > 0
+        ? monthWork.monthPay / monthWorkSummary.totalHours
+        : (defaultWork?.hourlyRate ?? 0.0);
+    final moodReflection = _buildMoodReflection(entries, categoryMonth);
     final headerHeight = isSubpage
         ? PinnedSubHeader.contentTopPadding(context)
         : PinnedHeader.contentTopPadding(context);
@@ -168,6 +181,9 @@ class _StatsPageState extends ConsumerState<StatsPage> {
                       pending: monthWork.settlement.pending,
                       expense: monthLedger.summary.expense,
                       balance: monthLedger.summary.balance,
+                      budgetTargets: budgetTargets,
+                      effectiveHourlyRate: effectiveHourlyRate,
+                      onOpenBudget: () => showBudgetPanel(context),
                     ),
                   ),
                 ],
@@ -340,6 +356,38 @@ class _StatsPageState extends ConsumerState<StatsPage> {
                             detail: '记一笔收支后，这里会显示月度对比。',
                             color: colors.income,
                           ),
+                        if (moodReflection != null) ...[
+                          const SizedBox(height: Gaps.md),
+                          Divider(
+                            height: 1,
+                            thickness: 0.5,
+                            color: colors.divider,
+                          ),
+                          const SizedBox(height: Gaps.sm),
+                          Row(
+                            children: [
+                              Container(
+                                width: 6,
+                                height: 6,
+                                decoration: BoxDecoration(
+                                  color: colors.income,
+                                  shape: BoxShape.circle,
+                                ),
+                              ),
+                              const SizedBox(width: 7),
+                              Expanded(
+                                child: Text(
+                                  moodReflection,
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: colors.text2,
+                                    height: 1.45,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
                       ],
                     ),
                   ),
@@ -1009,7 +1057,36 @@ class _ChartEmptyHint extends StatelessWidget {
   }
 }
 
-/// 本月变现对照：应得 / 已结算工资 vs 支出 / 结余，突出「工时变现」的正反馈。
+/// 当月消费心情复盘微语：无心情记录返回 null，克制零说教。
+String? _buildMoodReflection(List<LedgerEntry> entries, String yearMonth) {
+  final prefix = '$yearMonth-';
+  var count = 0;
+  var totalAmount = 0.0;
+  var joyfulAmount = 0.0;
+  var regretAmount = 0.0;
+  for (final entry in entries) {
+    if (entry.type != LedgerType.expense) continue;
+    if (!entry.date.startsWith(prefix)) continue;
+    final mood = entry.mood;
+    if (mood == null) continue;
+    count += 1;
+    totalAmount += entry.amount;
+    if (mood == ExpenseMood.joyful) joyfulAmount += entry.amount;
+    if (mood == ExpenseMood.regret) regretAmount += entry.amount;
+  }
+  if (count == 0 || totalAmount <= 0) return null;
+  final joyfulPct = ((joyfulAmount / totalAmount) * 100).round().clamp(0, 100);
+  final regretPct = ((regretAmount / totalAmount) * 100).round().clamp(0, 100);
+  if (joyfulPct >= 50) {
+    return '本月 $joyfulPct% 的花销都让你感到很满足';
+  }
+  if (regretPct >= 40) {
+    return '本月有 $regretPct% 的花销带点小后悔，下回买前慢三秒就好';
+  }
+  return '本月记下 $count 笔消费心情，其中 $joyfulPct% 的花销让你感到很满足';
+}
+
+/// 本月变现对照：应得 / 已结算工资 vs 支出 / 结余 + 「心愿锚点」进度与工时换算。
 class _MonthNarrativeCard extends StatelessWidget {
   const _MonthNarrativeCard({
     required this.monthLabel,
@@ -1018,6 +1095,9 @@ class _MonthNarrativeCard extends StatelessWidget {
     required this.pending,
     required this.expense,
     required this.balance,
+    required this.budgetTargets,
+    required this.effectiveHourlyRate,
+    required this.onOpenBudget,
   });
 
   final String monthLabel;
@@ -1026,6 +1106,9 @@ class _MonthNarrativeCard extends StatelessWidget {
   final double pending;
   final double expense;
   final double balance;
+  final BudgetTargets budgetTargets;
+  final double effectiveHourlyRate;
+  final VoidCallback onOpenBudget;
 
   String get _narrative {
     if (earned <= 0) {
@@ -1044,6 +1127,93 @@ class _MonthNarrativeCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
+    final hasWish = budgetTargets.hasWish;
+    final isEmptyAll = !hasWish && earned <= 0 && expense <= 0;
+
+    // 空态且未设心愿：重排为紧凑优雅的轻引导卡，消除大片空白。
+    if (isEmptyAll) {
+      return GlassCard(
+        padding: const EdgeInsets.fromLTRB(16, 13, 14, 13),
+        child: Row(
+          children: [
+            Container(
+              width: 36,
+              height: 36,
+              decoration: ShapeDecoration(
+                color: colors.primaryContainer,
+                shape: Radii.shape(11),
+              ),
+              child: Icon(
+                Icons.auto_awesome_rounded,
+                size: 18,
+                color: colors.primary,
+              ),
+            ),
+            const SizedBox(width: 11),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    '本月变现对照',
+                    style: TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w600,
+                      color: colors.text,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    '设个时薪或本月心愿，让每一小时都有奔头',
+                    maxLines: 2,
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      color: colors.text3,
+                      height: 1.38,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 8),
+            Pressable(
+              onTap: onOpenBudget,
+              shape: Radii.pillShape,
+              pressedScale: 0.94,
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 11,
+                  vertical: 6,
+                ),
+                decoration: ShapeDecoration(
+                  color: colors.primaryContainer,
+                  shape: Radii.pillShape,
+                ),
+                child: Text(
+                  '设心愿',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: colors.onPrimaryContainer,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    final wishName = budgetTargets.wishName ?? '';
+    final wishAmount = budgetTargets.wishAmount ?? 0;
+    final wishRatio = wishAmount <= 0 ? 0.0 : (earned / wishAmount).clamp(0.0, 1.0);
+    final wishPercent = (wishRatio * 100).round().clamp(0, 100);
+    final wishRemaining = (wishAmount - earned).clamp(0.0, double.infinity);
+    final wishHoursLeft = effectiveHourlyRate > 0
+        ? wishRemaining / effectiveHourlyRate
+        : null;
+
     return GlassCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1075,7 +1245,7 @@ class _MonthNarrativeCard extends StatelessWidget {
                   value: formatAmount(earned, withSymbol: true),
                   detail: pending > 0
                       ? '已结算 ${formatAmount(settled, withSymbol: true)}'
-                      : '已全部结算',
+                      : (earned > 0 ? '已全部结算' : '暂未记录工资'),
                   emphasize: true,
                 ),
               ),
@@ -1091,12 +1261,124 @@ class _MonthNarrativeCard extends StatelessWidget {
               ),
             ],
           ),
+          if (hasWish) ...[
+            const SizedBox(height: Gaps.md),
+            Pressable(
+              onTap: onOpenBudget,
+              shape: Radii.shape(Radii.md),
+              pressedScale: 0.985,
+              child: Container(
+                padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+                decoration: ShapeDecoration(
+                  color: colors.block.withValues(
+                    alpha: colors.isDark ? 0.72 : 0.65,
+                  ),
+                  shape: Radii.shape(Radii.md).copyWith(
+                    side: BorderSide(
+                      color: colors.primary.withValues(alpha: 0.14),
+                      width: 0.6,
+                    ),
+                  ),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Icon(
+                          Icons.flag_outlined,
+                          size: 14,
+                          color: colors.primary,
+                        ),
+                        const SizedBox(width: 5),
+                        Expanded(
+                          child: Text(
+                            '本月心愿 · $wishName',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w600,
+                              color: colors.text,
+                            ),
+                          ),
+                        ),
+                        Text(
+                          '${formatAmount(wishAmount, withSymbol: true)} · $wishPercent%',
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w600,
+                            color: wishRemaining <= 0
+                                ? colors.income
+                                : colors.primary,
+                            fontFeatures: tabularFigures,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 7),
+                    ProgressBar(
+                      ratio: wishRatio,
+                      color: wishRemaining <= 0 ? colors.income : colors.primary,
+                      height: 6,
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      wishRemaining <= 0
+                          ? '心愿「$wishName」已攒够，随时可以兑现这份奖励'
+                          : wishHoursLeft != null
+                          ? '距离实现「$wishName」还差约 ${wishHoursLeft.toStringAsFixed(1)} ${context.unit.name}'
+                          : '距离实现「$wishName」还差 ${formatAmount(wishRemaining, withSymbol: true)}',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        color: colors.text2,
+                        height: 1.4,
+                        fontFeatures: tabularFigures,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
           const SizedBox(height: Gaps.md),
           Divider(height: 1, thickness: 0.5, color: colors.divider),
           const SizedBox(height: Gaps.sm),
-          Text(
-            _narrative,
-            style: TextStyle(fontSize: 12, color: colors.text2, height: 1.5),
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  _narrative,
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: colors.text2,
+                    height: 1.5,
+                  ),
+                ),
+              ),
+              if (!hasWish) ...[
+                const SizedBox(width: 8),
+                Pressable(
+                  onTap: onOpenBudget,
+                  shape: Radii.pillShape,
+                  pressedScale: 0.94,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 6,
+                      vertical: 3,
+                    ),
+                    child: Text(
+                      '设心愿 ›',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w600,
+                        color: colors.primary,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ],
           ),
         ],
       ),

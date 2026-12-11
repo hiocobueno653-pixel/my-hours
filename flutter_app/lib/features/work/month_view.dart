@@ -1364,22 +1364,50 @@ class _CalendarCell extends StatelessWidget {
       }
     }
 
-    // 瓷砖感日历格：无记录为低透明度柔和浅块，有记录/当日/选中升级为纯白微凸瓷砖。
+    // 微光热力月历：
+    // - 空白日保持极简浅底（未来日期透明减重）；
+    // - 有工时日按工时占比呈现三档递进主题色微光填充（约 10% / 22% / 38%）；
+    // - 已结算日右上角附一枚极细金绿微点，整月努力像一盏盏点亮的灯。
+    final hasWorkHours = hasRecord && hours > 0;
+    final heatLevel = !hasWorkHours
+        ? 0
+        : hours >= 8.0
+        ? 3
+        : hours > 4.0
+        ? 2
+        : 1;
+    final heatAlpha = switch (heatLevel) {
+      1 => colors.isDark ? 0.14 : 0.10,
+      2 => colors.isDark ? 0.24 : 0.22,
+      3 => colors.isDark ? 0.38 : 0.34,
+      _ => 0.0,
+    };
     final raised = hasRecord || isToday || isSelected;
-    // 未来日期一律不画实心底：整片灰砖会把下半截压闷，视觉焦点应留在
-    // 「今天」和已记录的日期上。
     final ghostFuture = isFuture && !raised;
-    final cellBg = raised
-        ? colors.card
-        : ghostFuture
-        ? Colors.transparent
-        : colors.isDark
-        ? Colors.white.withValues(alpha: 0.06)
-        : colors.block.withValues(alpha: 0.62);
+    final Color cellBg;
+    if (hasWorkHours) {
+      cellBg = Color.alphaBlend(
+        colors.primary.withValues(alpha: heatAlpha),
+        colors.card,
+      );
+    } else if (raised) {
+      cellBg = colors.card;
+    } else if (ghostFuture) {
+      cellBg = Colors.transparent;
+    } else {
+      cellBg = colors.isDark
+          ? Colors.white.withValues(alpha: 0.05)
+          : colors.block.withValues(alpha: 0.56);
+    }
     final showAccentBar = isToday || isSelected;
 
+    // 高档微光底上保证数字与工时高对比可读。
+    final highHeat = heatLevel == 3;
+    final highHeatOnLight = highHeat && !colors.isDark && cellBg.computeLuminance() < 0.42;
     final dayColor = isFuture
         ? colors.text3.withValues(alpha: 0.55)
+        : highHeatOnLight
+        ? Colors.white
         : (isToday || isSelected)
         ? colors.primary
         : isWeekend
@@ -1388,11 +1416,29 @@ class _CalendarCell extends StatelessWidget {
 
     final hoursColor = isRest
         ? colors.text3
+        : highHeatOnLight
+        ? Colors.white.withValues(alpha: 0.90)
         : isSettled
         ? colors.income
         : isOvertime
         ? colors.warning
+        : heatLevel >= 2
+        ? (colors.isDark ? colors.text : colors.primary)
         : colors.text2;
+
+    final cellBorderColor = ghostFuture
+        ? Colors.transparent
+        : isSelected
+        ? colors.primary.withValues(alpha: colors.isDark ? 0.60 : 0.48)
+        : hasWorkHours
+        ? colors.primary.withValues(
+            alpha: colors.isDark
+                ? (0.18 + heatLevel * 0.08)
+                : (0.14 + heatLevel * 0.07),
+          )
+        : colors.isDark
+        ? Colors.white.withValues(alpha: 0.06)
+        : Colors.white;
 
     final cellShape = Radii.shape(12);
     return Semantics(
@@ -1414,23 +1460,23 @@ class _CalendarCell extends StatelessWidget {
             decoration: ShapeDecoration(
               color: cellBg,
               shape: cellShape.copyWith(
-                // 未来空日期不再描白边，否则透明底上只剩一圈浮边更脏。
                 side: ghostFuture
                     ? BorderSide.none
                     : BorderSide(
-                        color: colors.isDark
-                            ? Colors.white.withValues(alpha: 0.06)
-                            : Colors.white,
-                        width: 0.8,
+                        color: cellBorderColor,
+                        width: isSelected ? 1.15 : 0.8,
                       ),
               ),
               shadows: raised
                   ? [
                       BoxShadow(
-                        color: Colors.black.withValues(
-                          alpha: colors.isDark ? 0.24 : 0.055,
-                        ),
-                        blurRadius: 6,
+                        color: (hasWorkHours ? colors.primary : Colors.black)
+                            .withValues(
+                              alpha: hasWorkHours
+                                  ? (colors.isDark ? 0.16 : 0.08 + heatLevel * 0.02)
+                                  : (colors.isDark ? 0.24 : 0.055),
+                            ),
+                        blurRadius: hasWorkHours ? 8 : 6,
                         offset: const Offset(0, 2),
                       ),
                     ]
@@ -1438,6 +1484,29 @@ class _CalendarCell extends StatelessWidget {
             ),
             child: Stack(
               children: [
+                if (isSettled)
+                  Positioned(
+                    top: 4.5,
+                    right: 4.5,
+                    child: Container(
+                      width: 5,
+                      height: 5,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        gradient: const LinearGradient(
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                          colors: [Color(0xFF4CD98C), Color(0xFF1F9D63)],
+                        ),
+                        boxShadow: [
+                          BoxShadow(
+                            color: const Color(0xFF2EB872).withValues(alpha: 0.45),
+                            blurRadius: 3,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
                 Center(
                   child: Padding(
                     padding: const EdgeInsets.fromLTRB(2, 0, 2, 4),

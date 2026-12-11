@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/formatters.dart';
+import '../../core/motion.dart';
 import '../../core/settings.dart';
 import '../../core/theme_tokens.dart';
 import '../../data/constants.dart';
@@ -16,6 +17,7 @@ import '../../data/stats.dart';
 import '../../state/app_controller.dart';
 import '../../ui/entity_icon.dart';
 import '../../ui/sheet.dart';
+import '../../ui/toast.dart';
 import '../../ui/widgets.dart';
 import '../charts/charts.dart';
 import '../../ui/dialog.dart';
@@ -29,172 +31,603 @@ Future<void> showWagePanel(BuildContext context, String month) {
   );
 }
 
-class WagePanelSheet extends ConsumerWidget {
+class WagePanelSheet extends ConsumerStatefulWidget {
   const WagePanelSheet({super.key, required this.month});
 
   final String month;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<WagePanelSheet> createState() => _WagePanelSheetState();
+}
+
+class _WagePanelSheetState extends ConsumerState<WagePanelSheet>
+    with TickerProviderStateMixin {
+  late final AnimationController _stamp = AnimationController(
+    vsync: this,
+    duration: Timings.slow,
+  );
+  late final AnimationController _sweep = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 780),
+  );
+  late final CurvedAnimation _stampCurved = CurvedAnimation(
+    parent: _stamp,
+    curve: Curves2.out,
+  );
+  bool _stamped = false;
+  double _settledMomentAmount = 0;
+  Timer? _closeTimer;
+
+  @override
+  void dispose() {
+    _closeTimer?.cancel();
+    _stampCurved.dispose();
+    _stamp.dispose();
+    _sweep.dispose();
+    super.dispose();
+  }
+
+  void _completePaydaySettle(double pendingAmount) {
+    if (_stamped || pendingAmount <= 0) return;
+    final disable = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    HapticFeedback.heavyImpact();
+    ref.read(appControllerProvider.notifier).settleMonth(widget.month, true);
+    setState(() {
+      _stamped = true;
+      _settledMomentAmount = pendingAmount;
+    });
+    if (disable) {
+      _stamp.value = 1.0;
+    } else {
+      unawaited(_stamp.forward(from: 0));
+      unawaited(_sweep.forward(from: 0));
+    }
+    final rootContext = Navigator.of(context, rootNavigator: true).context;
+    _closeTimer?.cancel();
+    _closeTimer = Timer(
+      disable
+          ? const Duration(milliseconds: 320)
+          : const Duration(milliseconds: 1050),
+      () {
+        if (mounted) Navigator.of(context).pop();
+        if (rootContext.mounted) {
+          AppToast.show(
+            rootContext,
+            '${formatAmount(_settledMomentAmount, withSymbol: true)} 已落袋，本月收入已更新',
+            tone: AppToastTone.warm,
+            icon: Icons.verified_rounded,
+          );
+        }
+      },
+    );
+  }
+
+  Future<void> _confirmTapSettle(double pendingAmount) async {
+    if (_stamped || pendingAmount <= 0) return;
+    final confirmed = await showConfirmDialog(
+      context,
+      title: '确认落袋结算？',
+      description:
+          '将待结算的 ${formatAmount(pendingAmount, withSymbol: true)} 全部标记已结算并汇入本月收入。',
+      confirmLabel: '落袋结算',
+    );
+    if (confirmed == true && mounted) {
+      _completePaydaySettle(pendingAmount);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final colors = context.colors;
     final records = ref.watch(recordsProvider);
     final workProfiles = ref.watch(workProfilesProvider);
     final controller = ref.read(appControllerProvider.notifier);
+    final disable = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
     final summary = getSettlementSummary(
       records,
-      month,
+      widget.month,
       workProfiles,
     );
     final breakdown = getMonthWorkBreakdown(
       records,
       workProfiles,
-      month,
+      widget.month,
     );
     final ratio = summary.total <= 0 ? 0.0 : summary.settled / summary.total;
 
     return SheetScaffold(
-      title: '${formatMonthLabel(month)} 工资',
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+      title: '${formatMonthLabel(widget.month)} 工资',
+      child: Stack(
+        clipBehavior: Clip.none,
         children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.end,
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
-                formatAmount(summary.total, withSymbol: true),
-                style: TextStyle(
-                  fontSize: 34,
-                  height: 1,
-                  fontWeight: FontWeight.w700,
-                  letterSpacing: 0,
-                  color: colors.income,
-                  fontFeatures: tabularFigures,
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.only(left: 4, bottom: 4),
-                child: Text(
-                  '应得工资',
-                  style: TextStyle(fontSize: 12.5, color: colors.text2),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: Gaps.md),
-          ProgressBar(ratio: ratio, color: colors.income),
-          const SizedBox(height: 6),
-          Row(
-            children: [
-              Text(
-                '已结算 ${formatAmount(summary.settled, withSymbol: true)}',
-                style: TextStyle(fontSize: 12.5, color: colors.text2),
-              ),
-              const Spacer(),
-              Text(
-                '待结算 ${formatAmount(summary.pending, withSymbol: true)}',
-                style: TextStyle(fontSize: 12.5, color: colors.text2),
-              ),
-            ],
-          ),
-          const SizedBox(height: Gaps.xl),
-          if (breakdown.isEmpty)
-            const EmptyState(title: '本月还没有可结算的工资')
-          else
-            for (final row in breakdown)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 8),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Column(
+              RepaintBoundary(
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(Radii.md),
+                  child: Stack(
+                    children: [
+                      Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(
-                            row.name,
-                            style: TextStyle(
-                              fontSize: 14,
-                              fontWeight: FontWeight.w500,
-                              color: colors.text,
-                            ),
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.end,
+                            children: [
+                              Text(
+                                formatAmount(summary.total, withSymbol: true),
+                                style: TextStyle(
+                                  fontSize: 34,
+                                  height: 1,
+                                  fontWeight: FontWeight.w700,
+                                  letterSpacing: 0,
+                                  color: colors.income,
+                                  fontFeatures: tabularFigures,
+                                ),
+                              ),
+                              Padding(
+                                padding: const EdgeInsets.only(
+                                  left: 4,
+                                  bottom: 4,
+                                ),
+                                child: Text(
+                                  '应得工资',
+                                  style: TextStyle(
+                                    fontSize: 12.5,
+                                    color: colors.text2,
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
-                          Text(
-                            '${formatHoursValue(row.hours)} ${context.unit.name}',
-                            style: TextStyle(fontSize: 12, color: colors.text2),
+                          const SizedBox(height: Gaps.md),
+                          ProgressBar(ratio: ratio, color: colors.income),
+                          const SizedBox(height: 6),
+                          Row(
+                            children: [
+                              Text(
+                                '已结算 ${formatAmount(summary.settled, withSymbol: true)}',
+                                style: TextStyle(
+                                  fontSize: 12.5,
+                                  color: colors.text2,
+                                ),
+                              ),
+                              const Spacer(),
+                              Text(
+                                '待结算 ${formatAmount(summary.pending, withSymbol: true)}',
+                                style: TextStyle(
+                                  fontSize: 12.5,
+                                  color: colors.text2,
+                                ),
+                              ),
+                            ],
                           ),
                         ],
                       ),
-                    ),
-                    Text(
-                      formatAmount(row.pay, withSymbol: true),
-                      style: TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w600,
-                        color: colors.text,
-                        fontFeatures: tabularFigures,
-                      ),
-                    ),
-                  ],
+                      if (_stamped && !disable)
+                        Positioned.fill(
+                          child: IgnorePointer(
+                            child: CustomPaint(
+                              painter: _PaydayChampagneSweepPainter(
+                                animation: _sweep,
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
                 ),
               ),
-          const SizedBox(height: Gaps.xl),
-          Row(
-            children: [
-              Expanded(
-                child: PrimaryButton(
-                  label: '全部标记已结算',
-                  expand: true,
-                  onPressed: summary.pending <= 0
-                      ? null
-                      : () {
-                          HapticFeedback.lightImpact();
-                          controller.settleMonth(month, true);
-                          Navigator.of(context).pop();
-                        },
-                ),
+              const SizedBox(height: Gaps.xl),
+              if (breakdown.isEmpty)
+                const EmptyState(title: '本月还没有可结算的工资')
+              else
+                for (final row in breakdown)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 8),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                row.name,
+                                style: TextStyle(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w500,
+                                  color: colors.text,
+                                ),
+                              ),
+                              Text(
+                                '${formatHoursValue(row.hours)} ${context.unit.name}',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: colors.text2,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        Text(
+                          formatAmount(row.pay, withSymbol: true),
+                          style: TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w600,
+                            color: colors.text,
+                            fontFeatures: tabularFigures,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+              const SizedBox(height: Gaps.xl),
+              _PaydaySettleButton(
+                enabled: summary.pending > 0 && !_stamped,
+                settledDone: _stamped || (summary.total > 0 && summary.pending <= 0),
+                pendingAmount: summary.pending,
+                onTapConfirm: () => unawaited(_confirmTapSettle(summary.pending)),
+                onHoldComplete: () => _completePaydaySettle(summary.pending),
+              ),
+              const SizedBox(height: Gaps.md),
+              Row(
+                children: [
+                  Expanded(
+                    child: GhostButton(
+                      label: '撤销本月结算',
+                      expand: true,
+                      onPressed: summary.settled <= 0 || _stamped
+                          ? null
+                          : () async {
+                              final confirmed = await showConfirmDialog(
+                                context,
+                                title: '撤销本月全部结算？',
+                                description:
+                                    '已生成的工资收入账目会被移除，账本结余会同步变化。',
+                                confirmLabel: '撤销结算',
+                              );
+                              if (confirmed != true || !context.mounted) return;
+                              unawaited(HapticFeedback.lightImpact());
+                              controller.settleMonth(widget.month, false);
+                              if (context.mounted) Navigator.of(context).pop();
+                            },
+                    ),
+                  ),
+                  const SizedBox(width: Gaps.md),
+                  Expanded(
+                    child: GhostButton(
+                      label: '工作与${context.unit.rateName}',
+                      icon: Icons.work_outline_rounded,
+                      expand: true,
+                      onPressed: _stamped
+                          ? null
+                          : () {
+                              Navigator.of(context).pop();
+                              showWorkManager(context);
+                            },
+                    ),
+                  ),
+                ],
               ),
             ],
           ),
-          const SizedBox(height: Gaps.md),
-          Row(
-            children: [
-              Expanded(
-                child: GhostButton(
-                  label: '撤销本月结算',
-                  expand: true,
-                  onPressed: summary.settled <= 0
-                      ? null
-                      : () async {
-                          final confirmed = await showConfirmDialog(
-                            context,
-                            title: '撤销本月全部结算？',
-                            description: '已生成的工资收入账目会被移除，账本结余会同步变化。',
-                            confirmLabel: '撤销结算',
-                          );
-                          if (confirmed != true || !context.mounted) return;
-                          unawaited(HapticFeedback.lightImpact());
-                          controller.settleMonth(month, false);
-                          if (context.mounted) Navigator.of(context).pop();
-                        },
+          // 落袋盖章动效：完成瞬间在面板右上角盖下蚀刻风「已落袋」香槟金印章。
+          if (_stamped)
+            Positioned(
+              top: 6,
+              right: 8,
+              child: IgnorePointer(
+                child: RepaintBoundary(
+                  child: AnimatedBuilder(
+                    animation: _stampCurved,
+                    builder: (context, child) {
+                      final t = disable ? 1.0 : _stampCurved.value;
+                      final scale = disable ? 1.0 : (1.42 - 0.42 * t);
+                      return Opacity(
+                        opacity: t.clamp(0.0, 1.0),
+                        child: Transform.scale(scale: scale, child: child),
+                      );
+                    },
+                    child: const _EtchedSettledStamp(),
+                  ),
                 ),
               ),
-              const SizedBox(width: Gaps.md),
-              Expanded(
-                child: GhostButton(
-                  label: '工作与${context.unit.rateName}',
-                  icon: Icons.work_outline_rounded,
-                  expand: true,
-                  onPressed: () {
-                    Navigator.of(context).pop();
-                    showWorkManager(context);
-                  },
-                ),
-              ),
-            ],
-          ),
+            ),
         ],
       ),
     );
   }
+}
+
+/// 发薪日落袋长按盖章按钮：支持轻点确认或长按 0.45s 蓄力（香槟金/主题进度涌动 + 渐强触感）。
+class _PaydaySettleButton extends StatefulWidget {
+  const _PaydaySettleButton({
+    required this.enabled,
+    required this.settledDone,
+    required this.pendingAmount,
+    required this.onTapConfirm,
+    required this.onHoldComplete,
+  });
+
+  final bool enabled;
+  final bool settledDone;
+  final double pendingAmount;
+  final VoidCallback onTapConfirm;
+  final VoidCallback onHoldComplete;
+
+  @override
+  State<_PaydaySettleButton> createState() => _PaydaySettleButtonState();
+}
+
+class _PaydaySettleButtonState extends State<_PaydaySettleButton>
+    with SingleTickerProviderStateMixin {
+  static const Duration _holdDuration = Duration(milliseconds: 450);
+
+  late final AnimationController _charge = AnimationController(
+    vsync: this,
+    duration: _holdDuration,
+  );
+  bool _holding = false;
+  bool _midFired = false;
+  bool _completed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _charge.addListener(_onChargeTick);
+    _charge.addStatusListener(_onChargeStatus);
+  }
+
+  void _onChargeTick() {
+    if (_holding && !_midFired && _charge.value >= 0.50) {
+      _midFired = true;
+      HapticFeedback.mediumImpact();
+    }
+  }
+
+  void _onChargeStatus(AnimationStatus status) {
+    if (status == AnimationStatus.completed && _holding && !_completed) {
+      _completed = true;
+      _holding = false;
+      widget.onHoldComplete();
+    }
+  }
+
+  void _onDown(TapDownDetails details) {
+    if (!widget.enabled) return;
+    _holding = true;
+    _midFired = false;
+    _completed = false;
+    HapticFeedback.lightImpact();
+    unawaited(_charge.forward(from: 0));
+  }
+
+  void _onUp(TapUpDetails details) {
+    if (!_holding) return;
+    final wasQuickTap = _charge.value < 0.35;
+    _holding = false;
+    if (!_completed) {
+      unawaited(_charge.reverse());
+      if (wasQuickTap && widget.enabled) {
+        widget.onTapConfirm();
+      }
+    }
+  }
+
+  void _onCancel() {
+    if (!_holding) return;
+    _holding = false;
+    if (!_completed) {
+      unawaited(_charge.reverse());
+    }
+  }
+
+  @override
+  void dispose() {
+    _charge.removeListener(_onChargeTick);
+    _charge.removeStatusListener(_onChargeStatus);
+    _charge.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final enabled = widget.enabled;
+    final shape = Radii.pillShape;
+    final baseStart = enabled
+        ? Color.lerp(colors.primary, Colors.white, 0.08)!
+        : colors.block;
+    final baseEnd = enabled
+        ? Color.lerp(colors.primary, Colors.black, 0.12)!
+        : colors.block;
+    final fg = enabled ? colors.onPrimary : colors.text3;
+
+    return Semantics(
+      button: true,
+      enabled: enabled,
+      label: enabled ? '落袋结算，轻点或长按蓄力盖章' : '本月工资已全部结算',
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTapDown: enabled ? _onDown : null,
+        onTapUp: enabled ? _onUp : null,
+        onTapCancel: enabled ? _onCancel : null,
+        child: RepaintBoundary(
+          child: AnimatedBuilder(
+            animation: _charge,
+            builder: (context, _) {
+              final progress = _charge.value.clamp(0.0, 1.0);
+              final scale = 1.0 - 0.02 * progress;
+              return Transform.scale(
+                scale: scale,
+                child: ClipPath(
+                  clipper: ShapeBorderClipper(shape: shape),
+                  child: Container(
+                    height: 52,
+                    decoration: ShapeDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [baseStart, baseEnd],
+                      ),
+                      shape: shape.copyWith(
+                        side: BorderSide(
+                          color: enabled
+                              ? Colors.white.withValues(alpha: 0.20)
+                              : colors.cardBorder,
+                          width: 0.75,
+                        ),
+                      ),
+                    ),
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        if (enabled && progress > 0.005)
+                          FractionallySizedBox(
+                            alignment: Alignment.centerLeft,
+                            widthFactor: progress,
+                            child: DecoratedBox(
+                              decoration: BoxDecoration(
+                                gradient: LinearGradient(
+                                  begin: Alignment.centerLeft,
+                                  end: Alignment.centerRight,
+                                  colors: [
+                                    const Color(0xFFE5C17B).withValues(
+                                      alpha: 0.35,
+                                    ),
+                                    const Color(0xFFF3D598).withValues(
+                                      alpha: 0.78,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                        Center(
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                widget.settledDone
+                                    ? Icons.verified_rounded
+                                    : Icons.workspace_premium_rounded,
+                                size: 18,
+                                color: fg,
+                              ),
+                              const SizedBox(width: 7),
+                              Text(
+                                widget.settledDone
+                                    ? '已落袋结算'
+                                    : progress > 0.08
+                                    ? '蓄力盖章中…'
+                                    : '落袋结算',
+                                style: TextStyle(
+                                  color: fg,
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                              if (enabled && progress <= 0.08) ...[
+                                const SizedBox(width: 8),
+                                Text(
+                                  '长按蓄力 · 轻点确认',
+                                  style: TextStyle(
+                                    color: fg.withValues(alpha: 0.78),
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w500,
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 蚀刻风「已落袋」香槟金印章。
+class _EtchedSettledStamp extends StatelessWidget {
+  const _EtchedSettledStamp();
+
+  static const Color _gold = Color(0xFFD6A856);
+
+  @override
+  Widget build(BuildContext context) {
+    return Transform.rotate(
+      angle: -12 * 3.1415926 / 180,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+        decoration: BoxDecoration(
+          color: _gold.withValues(alpha: 0.14),
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: _gold.withValues(alpha: 0.85), width: 1.6),
+          boxShadow: [
+            BoxShadow(
+              color: _gold.withValues(alpha: 0.22),
+              blurRadius: 10,
+            ),
+          ],
+        ),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(6),
+            border: Border.all(color: _gold.withValues(alpha: 0.45), width: 0.7),
+          ),
+          child: const Text(
+            '已落袋',
+            style: TextStyle(
+              color: _gold,
+              fontSize: 14,
+              fontWeight: FontWeight.w800,
+              letterSpacing: 2.2,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _PaydayChampagneSweepPainter extends CustomPainter {
+  _PaydayChampagneSweepPainter({required this.animation})
+    : super(repaint: animation);
+
+  static const Color _champagne = Color(0xFFE8C98A);
+  final Animation<double> animation;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final t = animation.value;
+    if (t <= 0 || t >= 1) return;
+    final bandW = size.width * 0.44;
+    final left = -bandW + (size.width + bandW * 2) * t;
+    final rect = Rect.fromLTWH(left, 0, bandW, size.height);
+    canvas.drawRect(
+      rect,
+      Paint()
+        ..shader = LinearGradient(
+          colors: [
+            _champagne.withValues(alpha: 0),
+            _champagne.withValues(alpha: 0.34),
+            _champagne.withValues(alpha: 0),
+          ],
+        ).createShader(rect),
+    );
+  }
+
+  @override
+  bool shouldRepaint(_PaydayChampagneSweepPainter old) =>
+      old.animation != animation;
 }
 
 /// 工作管理：增删改，删除时关联记录归回默认工作（保留时薪快照）。
@@ -245,9 +678,7 @@ class _WorkManagerSheetState extends ConsumerState<WorkManagerSheet> {
 
   void _toast(String message) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(message), behavior: SnackBarBehavior.floating),
-    );
+    AppToast.show(context, message, tone: AppToastTone.warning);
   }
 
   void _add() {

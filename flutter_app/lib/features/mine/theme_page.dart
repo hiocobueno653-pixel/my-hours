@@ -14,6 +14,7 @@ import '../../ui/dialog.dart';
 import '../../ui/glass_menu.dart';
 import '../../ui/entity_icon.dart';
 import '../../ui/pinned_header.dart';
+import '../../ui/toast.dart';
 import '../../ui/widgets.dart';
 import 'custom_color_sheet.dart';
 
@@ -89,13 +90,18 @@ class ThemePage extends ConsumerWidget {
                                 subtitle: settings.themeMode == ThemeMode.light
                                     ? '仅深色模式生效'
                                     : '深色模式下使用纯黑页面与深色卡片',
-                                leading: LineIconBadge(
+                                leading: const LineIconBadge(
                                   icon: Icons.contrast_rounded,
                                 ),
                                 value: settings.pureBlack,
                                 onChanged: settings.themeMode == ThemeMode.light
                                     ? null
                                     : settings.setPureBlack,
+                                onDisabledTap: () => AppToast.show(
+                                  context,
+                                  '纯黑模式仅在深色模式下生效',
+                                  icon: Icons.contrast_rounded,
+                                ),
                               ),
                             ],
                           ),

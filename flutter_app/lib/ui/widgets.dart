@@ -18,6 +18,7 @@ import 'package:flutter/services.dart';
 
 import '../core/formatters.dart';
 import 'status_bar.dart';
+import 'toast.dart';
 import '../core/motion.dart';
 import '../core/motion_origin.dart';
 import '../core/theme_tokens.dart';
@@ -211,29 +212,30 @@ class HeaderChrome extends StatelessWidget {
     final blurAllowed =
         quality == GlassQuality.liquid && !highContrast && !disable;
 
-    // 标题带必须足够实：滚动内容进入顶栏下方时要被彻底遮住，
-    // 绝不能叠在标题或返回键后面。
-    final tintAlpha = colors.isDark ? 0.92 : 0.96;
+    // 状态栏与标题带 100% 实底，底部尾段平滑过渡到 0% 透明：
+    // 上滑时彻底杜绝卡片文字透进标题或撞进状态栏时间背后。
     final total = chromeExtent + (tail < 8 ? 8.0 : tail);
+    final solidEnd = chromeExtent / total;
+    final tailSpan = 1 - solidEnd;
     final mask = DecoratedBox(
       decoration: BoxDecoration(
         gradient: LinearGradient(
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
           colors: <Color>[
-            colors.page.withValues(alpha: tintAlpha),
-            colors.page.withValues(alpha: tintAlpha),
-            colors.page.withValues(alpha: tintAlpha * 0.82),
-            colors.page.withValues(alpha: tintAlpha * 0.48),
-            colors.page.withValues(alpha: tintAlpha * 0.14),
+            colors.page,
+            colors.page,
+            colors.page.withValues(alpha: 0.86),
+            colors.page.withValues(alpha: 0.50),
+            colors.page.withValues(alpha: 0.14),
             colors.page.withValues(alpha: 0),
           ],
           stops: _monotonicStops(<double>[
             0.0,
-            chromeExtent / total,
-            chromeExtent / total + (1 - chromeExtent / total) * 0.30,
-            chromeExtent / total + (1 - chromeExtent / total) * 0.60,
-            chromeExtent / total + (1 - chromeExtent / total) * 0.85,
+            solidEnd,
+            solidEnd + tailSpan * 0.28,
+            solidEnd + tailSpan * 0.58,
+            solidEnd + tailSpan * 0.84,
             1.0,
           ]),
         ),
@@ -2100,6 +2102,7 @@ class LiquidSwitchRow extends StatelessWidget {
     this.subtitle,
     required this.value,
     required this.onChanged,
+    this.onDisabledTap,
     this.leading,
   });
 
@@ -2107,68 +2110,86 @@ class LiquidSwitchRow extends StatelessWidget {
   final String? subtitle;
   final bool value;
   final ValueChanged<bool>? onChanged;
+  final VoidCallback? onDisabledTap;
   final Widget? leading;
+
+  static void _noopToggle(bool _) {}
 
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
     final backdrop = AppBackdropScope.of(context);
     final enabled = onChanged != null;
-    return Pressable(
-      onTap: enabled ? () => onChanged!(!value) : null,
-      child: Opacity(
-        opacity: enabled ? 1 : 0.45,
-        child: Container(
-          constraints: const BoxConstraints(minHeight: 58),
-          padding: const EdgeInsets.symmetric(
-            horizontal: Gaps.lg,
-            vertical: 10,
-          ),
-          child: Row(
-            children: [
-              if (leading != null) ...[
-                leading!,
-                const SizedBox(width: Gaps.md),
-              ],
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
+    final rowBody = Opacity(
+      opacity: enabled ? 1 : 0.48,
+      child: Container(
+        constraints: const BoxConstraints(minHeight: 58),
+        padding: const EdgeInsets.symmetric(
+          horizontal: Gaps.lg,
+          vertical: 10,
+        ),
+        child: Row(
+          children: [
+            if (leading != null) ...[
+              leading!,
+              const SizedBox(width: Gaps.md),
+            ],
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    title,
+                    style: TextStyle(
+                      fontSize: 15,
+                      height: 1.33,
+                      fontWeight: FontWeight.w500,
+                      color: colors.text,
+                    ),
+                  ),
+                  if (subtitle != null) ...[
+                    const SizedBox(height: 2),
                     Text(
-                      title,
+                      subtitle!,
                       style: TextStyle(
-                        fontSize: 15,
-                        height: 1.33,
-                        fontWeight: FontWeight.w500,
-                        color: colors.text,
+                        fontSize: 12.5,
+                        height: 1.38,
+                        color: colors.text2,
                       ),
                     ),
-                    if (subtitle != null) ...[
-                      const SizedBox(height: 2),
-                      Text(
-                        subtitle!,
-                        style: TextStyle(
-                          fontSize: 12.5,
-                          height: 1.38,
-                          color: colors.text2,
-                        ),
-                      ),
-                    ],
                   ],
+                ],
+              ),
+            ),
+            const SizedBox(width: Gaps.sm),
+            // 禁用时保持 LiquidToggle 树结构稳定且不做二次叠加透明，
+            // 避免切换浅/深色模式时拨块重挂载或状态跳变。
+            Semantics(
+              toggled: value,
+              enabled: enabled,
+              label: title,
+              child: IgnorePointer(
+                ignoring: !enabled,
+                child: ExcludeSemantics(
+                  excluding: !enabled,
+                  child: LiquidToggle(
+                    selected: value,
+                    onSelect: enabled ? onChanged : _noopToggle,
+                    backdrop: backdrop,
+                    semanticLabel: title,
+                  ),
                 ),
               ),
-              const SizedBox(width: Gaps.sm),
-              LiquidToggle(
-                selected: value,
-                onSelect: onChanged,
-                backdrop: backdrop,
-                semanticLabel: title,
-              ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
+    );
+    return Pressable(
+      onTap: enabled ? () => onChanged!(!value) : onDisabledTap,
+      haptic: enabled,
+      child: rowBody,
     );
   }
 }
@@ -2505,16 +2526,12 @@ class _RevealOnMountState extends State<RevealOnMount>
 
 /// 隔离态下用户仍可能点开写入口；统一给出可操作提示，而不是静默失败。
 void showArchiveReadOnlyMessage(BuildContext context) {
-  final messenger = ScaffoldMessenger.maybeOf(context);
-  messenger
-    ?..hideCurrentSnackBar()
-    ..showSnackBar(
-      const SnackBar(
-        content: Text('存档损坏，当前为只读。请先到「我的 → 数据与备份」导入备份。'),
-        behavior: SnackBarBehavior.floating,
-        duration: Duration(seconds: 4),
-      ),
-    );
+  AppToast.show(
+    context,
+    '存档损坏，当前为只读，请到「我的 → 数据与备份」导入备份',
+    tone: AppToastTone.warning,
+    duration: const Duration(seconds: 3),
+  );
 }
 
 class EmptyState extends StatelessWidget {

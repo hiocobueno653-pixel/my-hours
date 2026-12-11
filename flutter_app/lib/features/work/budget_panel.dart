@@ -29,6 +29,8 @@ class BudgetPanelSheet extends ConsumerStatefulWidget {
 class _BudgetPanelSheetState extends ConsumerState<BudgetPanelSheet> {
   late final TextEditingController _budget;
   late final TextEditingController _goal;
+  late final TextEditingController _wishName;
+  late final TextEditingController _wishAmount;
   String? _error;
 
   @override
@@ -45,12 +47,20 @@ class _BudgetPanelSheetState extends ConsumerState<BudgetPanelSheet> {
           ? formatAmountInput(targets.monthlyIncomeGoal)
           : '',
     );
+    _wishName = TextEditingController(text: targets.wishName ?? '');
+    _wishAmount = TextEditingController(
+      text: (targets.wishAmount ?? 0) > 0
+          ? formatAmountInput(targets.wishAmount!)
+          : '',
+    );
   }
 
   @override
   void dispose() {
     _budget.dispose();
     _goal.dispose();
+    _wishName.dispose();
+    _wishAmount.dispose();
     super.dispose();
   }
 
@@ -69,12 +79,36 @@ class _BudgetPanelSheetState extends ConsumerState<BudgetPanelSheet> {
       setState(() => _error = '收入目标：${(goal as BudgetInputError).message}');
       return;
     }
+    String? wishName;
+    double? wishAmount;
+    final rawWishName = _wishName.text.trim();
+    final rawWishAmount = _wishAmount.text.trim();
+    if (rawWishName.isNotEmpty || rawWishAmount.isNotEmpty) {
+      if (rawWishName.isEmpty || rawWishAmount.isEmpty) {
+        setState(() => _error = '本月心愿请同时填写名称和目标金额，或全部留空');
+        return;
+      }
+      final parsedWish = parseBudgetInput(rawWishAmount);
+      if (parsedWish is! BudgetInputOk || parsedWish.amount <= 0) {
+        final msg = parsedWish is BudgetInputError
+            ? parsedWish.message
+            : '金额需大于 0';
+        setState(() => _error = '心愿金额：$msg');
+        return;
+      }
+      wishName = rawWishName.length <= 24
+          ? rawWishName
+          : rawWishName.substring(0, 24);
+      wishAmount = parsedWish.amount;
+    }
     ref
         .read(appControllerProvider.notifier)
         .saveBudgetTargets(
           BudgetTargets(
             monthlyExpenseBudget: budget.amount,
             monthlyIncomeGoal: goal.amount,
+            wishName: wishName,
+            wishAmount: wishAmount,
           ),
         );
     Navigator.of(context).pop();
@@ -151,6 +185,41 @@ class _BudgetPanelSheetState extends ConsumerState<BudgetPanelSheet> {
               fontSize: 18,
             ),
           ),
+          if (!kHoursOnly) ...[
+            const SizedBox(height: Gaps.xs),
+            Divider(height: 1, thickness: 0.6, color: colors.divider),
+            const SizedBox(height: Gaps.md),
+            FormRow(
+              label: '本月心愿（选填）',
+              hint: '会在统计页换算为还差多少工时',
+              child: Row(
+                children: [
+                  Expanded(
+                    flex: 5,
+                    child: TextField(
+                      controller: _wishName,
+                      maxLength: 24,
+                      decoration: const InputDecoration(
+                        counterText: '',
+                        hintText: '如：降噪耳机',
+                        isDense: true,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: Gaps.sm),
+                  Expanded(
+                    flex: 4,
+                    child: NumberField(
+                      controller: _wishAmount,
+                      hintText: '金额',
+                      suffixText: '元',
+                      fontSize: 16,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
           if (_error != null) ...[
             Text(
               _error!,

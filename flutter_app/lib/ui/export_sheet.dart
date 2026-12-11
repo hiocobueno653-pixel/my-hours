@@ -7,6 +7,7 @@ import '../data/models.dart';
 import '../platform/export_service.dart';
 import 'sheet.dart';
 import 'entity_icon.dart';
+import 'toast.dart';
 import 'widgets.dart';
 
 /// CSV 导出面板：月工时 / 月账本 / 月中概览。
@@ -107,13 +108,11 @@ Future<void> _export(
     final file = await ExportService.writeText(content, name);
     await ExportService.share(file, subject: name);
     if (context.mounted) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text('已导出 $name')));
+      AppToast.show(context, '已导出 $name', tone: AppToastTone.success);
     }
   } on Object {
     if (context.mounted) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(const SnackBar(content: Text('导出失败，请稍后重试')));
+      AppToast.show(context, '导出失败，请稍后重试', tone: AppToastTone.warning);
     }
   }
 }

@@ -178,8 +178,16 @@ class _DropletGlassMenuOverlayState extends State<_DropletGlassMenuOverlay> {
 
   void _selectAction(GlassMenuAction action) {
     HapticFeedback.selectionClick();
+    final route = ModalRoute.of(context);
+    final callback = action.onSelected;
     Navigator.of(context).pop();
-    action.onSelected?.call();
+    if (callback == null) return;
+    // 等菜单退场后再触发主题/状态更新，避免 ThemeCrossFade 截到半收起菜单并引发按钮闪烁。
+    if (route != null) {
+      unawaited(route.completed.then((_) => callback()));
+    } else {
+      WidgetsBinding.instance.addPostFrameCallback((_) => callback());
+    }
   }
 
   @override
@@ -362,12 +370,11 @@ class _DropletMenuSurface extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = context.colors;
     final isDark = colors.isDark;
-    final fill = isDark
-        ? const Color(0xFF1B2436)
-        : Colors.white.withValues(alpha: 0.96);
+    // 高不透明度纯净表面，彻底隔绝底层页面文字（如「淡入」）透出。
+    final fill = isDark ? const Color(0xFA1B2436) : const Color(0xFAFFFFFF);
     final border = isDark
-        ? Colors.white.withValues(alpha: 0.08)
-        : const Color(0xFF111827).withValues(alpha: 0.06);
+        ? Colors.white.withValues(alpha: 0.10)
+        : const Color(0xFF111827).withValues(alpha: 0.08);
     final shape = RoundedSuperellipseBorder(
       borderRadius: BorderRadius.circular(19),
     );
@@ -624,7 +631,7 @@ class GlassSelectMenu<T> extends StatelessWidget {
             GlassMenuAction(
               label: labelOf(value),
               selected: value == selected,
-              onSelected: () => onChanged(value),
+              onSelected: value == selected ? null : () => onChanged(value),
             ),
         ],
       ),
@@ -635,59 +642,62 @@ class GlassSelectMenu<T> extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = context.colors;
     return Builder(
-      builder: (anchorContext) => Semantics(
-        button: true,
-        label: '${labelOf(selected)}，展开选项',
-        onTap: () => _open(anchorContext),
-        excludeSemantics: true,
-        child: Pressable(
+      builder: (anchorContext) => RepaintBoundary(
+        child: Semantics(
+          button: true,
+          label: '${labelOf(selected)}，展开选项',
           onTap: () => _open(anchorContext),
-          shape: Radii.pillShape,
-          pressedScale: 0.96,
-          child: Container(
-            constraints: const BoxConstraints(minHeight: 34),
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-            decoration: ShapeDecoration(
-              // 原生弹出菜单按钮质感：纯白/微亮表面 + 0.5px 清晰淡边 + 极轻底影。
-              color: colors.isDark
-                  ? const Color(0xFF1B2436)
-                  : Colors.white,
-              shape: Radii.pillShape.copyWith(
-                side: BorderSide(
-                  color: colors.isDark
-                      ? Colors.white.withValues(alpha: 0.10)
-                      : const Color(0xFF111827).withValues(alpha: 0.08),
-                  width: 0.5,
+          excludeSemantics: true,
+          child: Pressable(
+            onTap: () => _open(anchorContext),
+            shape: Radii.pillShape,
+            pressedScale: 0.98,
+            child: Container(
+              constraints: const BoxConstraints(minHeight: 36),
+              padding: const EdgeInsets.fromLTRB(14, 6, 10, 6),
+              decoration: ShapeDecoration(
+                // 原生弹出菜单按钮质感：高不透明纯表面 + 0.6px 清晰淡边 + 极轻底影。
+                color: colors.isDark
+                    ? const Color(0xFF1B2436)
+                    : Colors.white,
+                shape: Radii.pillShape.copyWith(
+                  side: BorderSide(
+                    color: colors.isDark
+                        ? Colors.white.withValues(alpha: 0.12)
+                        : const Color(0xFF111827).withValues(alpha: 0.09),
+                    width: 0.6,
+                  ),
                 ),
+                shadows: [
+                  BoxShadow(
+                    color: Colors.black.withValues(
+                      alpha: colors.isDark ? 0.24 : 0.05,
+                    ),
+                    blurRadius: 6,
+                    offset: const Offset(0, 1),
+                  ),
+                ],
               ),
-              shadows: [
-                BoxShadow(
-                  color: Colors.black.withValues(
-                    alpha: colors.isDark ? 0.24 : 0.05,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    labelOf(selected),
+                    maxLines: 1,
+                    style: TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w600,
+                      color: colors.text,
+                    ),
                   ),
-                  blurRadius: 6,
-                  offset: const Offset(0, 1),
-                ),
-              ],
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  labelOf(selected),
-                  style: TextStyle(
-                    fontSize: 13.5,
-                    fontWeight: FontWeight.w600,
-                    color: colors.text,
+                  const SizedBox(width: 6),
+                  Icon(
+                    Icons.unfold_more_rounded,
+                    size: 16.5,
+                    color: colors.text2,
                   ),
-                ),
-                const SizedBox(width: 4),
-                Icon(
-                  Icons.unfold_more_rounded,
-                  size: 17,
-                  color: colors.text2,
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),

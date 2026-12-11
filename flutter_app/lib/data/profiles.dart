@@ -156,9 +156,22 @@ BudgetTargets normalizeBudgetTargets(Object? raw) {
     return _round2(parsed);
   }
 
+  String? cleanWishName(Object? value) {
+    if (value is! String) return null;
+    final trimmed = value.trim();
+    if (trimmed.isEmpty) return null;
+    return trimmed.length <= 24 ? trimmed : trimmed.substring(0, 24);
+  }
+
+  final wishName = cleanWishName(raw['wishName']);
+  final wishAmountRaw = clean(raw['wishAmount']);
+  final validWish = wishName != null && wishAmountRaw > 0;
+
   return BudgetTargets(
     monthlyExpenseBudget: clean(raw['monthlyExpenseBudget']),
     monthlyIncomeGoal: clean(raw['monthlyIncomeGoal']),
+    wishName: validWish ? wishName : null,
+    wishAmount: validWish ? wishAmountRaw : null,
   );
 }
 

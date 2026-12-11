@@ -1,0 +1,1497 @@
+/// 首页 Hero 工作台核心视觉与交互组件：
+/// - [PrecisionProgressRing]：12 刻度精密圆弧进度环（满 100% 微光 + 达标香槟扫光）；
+/// - [FocusEdgeGlow]：专注态边缘微光呼吸层（独立 RepaintBoundary，暂停转沉静琥珀）；
+/// - [FocusTimerHeroReadout]：专注态中央超大号实时计时器 + 轻点可藏/显的实时收益；
+/// - [PunchInTrack]：招牌「物理打卡滑轨」（轻点弹射 / 右滑 75% 磁吸落锁，进入专注态后形变为双控玻璃条）。
+library;
+
+import 'dart:async';
+import 'dart:math' as math;
+
+import 'package:flutter/material.dart';
+import 'package:flutter/physics.dart';
+import 'package:flutter/services.dart';
+
+import '../../core/formatters.dart';
+import '../../core/motion.dart';
+import '../../core/theme_tokens.dart';
+import '../../data/constants.dart';
+import '../../data/dates.dart';
+import '../../data/records.dart';
+import '../../state/timer_controller.dart';
+import '../../ui/widgets.dart';
+
+/// 状态指示点：计时运行时带柔和脉冲光晕，隐藏页签或开启减少动效时自动静止。
+class LiveStatusDot extends StatefulWidget {
+  const LiveStatusDot({super.key, required this.color, required this.pulsing});
+
+  final Color color;
+  final bool pulsing;
+
+  @override
+  State<LiveStatusDot> createState() => _LiveStatusDotState();
+}
+
+class _LiveStatusDotState extends State<LiveStatusDot>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _pulse = AnimationController(
+    vsync: this,
+    duration: Timings.toast * 4,
+  );
+  bool _tickerEnabled = true;
+  bool _disableAnimations = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _tickerEnabled = TickerMode.valuesOf(context).enabled;
+    _disableAnimations = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    _syncPulse();
+  }
+
+  @override
+  void didUpdateWidget(covariant LiveStatusDot oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.pulsing != widget.pulsing) {
+      _syncPulse();
+    }
+  }
+
+  void _syncPulse() {
+    final shouldRun = widget.pulsing && _tickerEnabled && !_disableAnimations;
+    if (shouldRun) {
+      if (!_pulse.isAnimating) {
+        unawaited(_pulse.repeat());
+      }
+    } else {
+      _pulse
+        ..stop()
+        ..value = 0;
+    }
+  }
+
+  @override
+  void dispose() {
+    _pulse.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!widget.pulsing || _disableAnimations) {
+      return Container(
+        width: 6,
+        height: 6,
+        decoration: BoxDecoration(color: widget.color, shape: BoxShape.circle),
+      );
+    }
+    return RepaintBoundary(
+      child: SizedBox(
+        width: 14,
+        height: 14,
+        child: CustomPaint(
+          painter: _LiveDotPainter(animation: _pulse, color: widget.color),
+        ),
+      ),
+    );
+  }
+}
+
+class _LiveDotPainter extends CustomPainter {
+  _LiveDotPainter({required this.animation, required this.color})
+    : super(repaint: animation);
+
+  final Animation<double> animation;
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final center = size.center(Offset.zero);
+    final t = Curves2.out.transform(animation.value);
+    final alpha = ((1.0 - t) * 0.56).clamp(0.0, 1.0);
+    if (alpha > 0.01) {
+      final radius = 4.0 * (0.7 + 0.9 * t);
+      canvas.drawCircle(
+        center,
+        radius,
+        Paint()..color = color.withValues(alpha: alpha),
+      );
+    }
+    canvas.drawCircle(center, 3.0, Paint()..color = color);
+  }
+
+  @override
+  bool shouldRepaint(_LiveDotPainter old) =>
+      old.color != color || old.animation != animation;
+}
+
+/// 专注态卡片边缘微光呼吸层：独立 RepaintBoundary，暂停时静止为沉静琥珀微光。
+class FocusEdgeGlow extends StatefulWidget {
+  const FocusEdgeGlow({
+    super.key,
+    required this.active,
+    required this.running,
+    required this.color,
+    required this.shape,
+  });
+
+  final bool active;
+  final bool running;
+  final Color color;
+  final ShapeBorder shape;
+
+  @override
+  State<FocusEdgeGlow> createState() => _FocusEdgeGlowState();
+}
+
+class _FocusEdgeGlowState extends State<FocusEdgeGlow>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _breath = AnimationController(
+    vsync: this,
+    duration: Timings.toast * 6,
+  );
+  bool _tickerEnabled = true;
+  bool _disableAnimations = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _tickerEnabled = TickerMode.valuesOf(context).enabled;
+    _disableAnimations = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    _syncBreath();
+  }
+
+  @override
+  void didUpdateWidget(covariant FocusEdgeGlow oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.active != widget.active ||
+        oldWidget.running != widget.running) {
+      _syncBreath();
+    }
+  }
+
+  void _syncBreath() {
+    final shouldRun =
+        widget.active &&
+        widget.running &&
+        _tickerEnabled &&
+        !_disableAnimations;
+    if (shouldRun) {
+      if (!_breath.isAnimating) {
+        unawaited(_breath.repeat(reverse: true));
+      }
+    } else {
+      _breath
+        ..stop()
+        ..value = widget.active ? 0.35 : 0.0;
+    }
+  }
+
+  @override
+  void dispose() {
+    _breath.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!widget.active) return const SizedBox.shrink();
+    return RepaintBoundary(
+      child: IgnorePointer(
+        child: CustomPaint(
+          painter: _FocusEdgeGlowPainter(
+            animation: _breath,
+            color: widget.color,
+            shape: widget.shape,
+            paused: !widget.running,
+            staticMode: _disableAnimations,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _FocusEdgeGlowPainter extends CustomPainter {
+  _FocusEdgeGlowPainter({
+    required this.animation,
+    required this.color,
+    required this.shape,
+    required this.paused,
+    required this.staticMode,
+  }) : super(repaint: animation);
+
+  final Animation<double> animation;
+  final Color color;
+  final ShapeBorder shape;
+  final bool paused;
+  final bool staticMode;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (size.isEmpty) return;
+    final rect = Offset.zero & size;
+    final phase = (paused || staticMode) ? 0.35 : animation.value;
+    final eased = Curves2.soft.transform(phase.clamp(0.0, 1.0));
+    final intensity = paused ? 0.22 : (0.18 + 0.22 * eased);
+
+    final path = shape.getOuterPath(rect.deflate(0.6));
+    canvas.drawPath(
+      path,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.4
+        ..shader = LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            color.withValues(alpha: intensity),
+            color.withValues(alpha: intensity * 0.25),
+            color.withValues(alpha: intensity * 0.65),
+          ],
+          stops: const [0.0, 0.52, 1.0],
+        ).createShader(rect),
+    );
+
+    // 底部柔和环境夜光，在专注态衬托滑轨双控条。
+    final glowRect = Rect.fromLTWH(
+      size.width * 0.12,
+      size.height * 0.55,
+      size.width * 0.76,
+      size.height * 0.60,
+    );
+    canvas.drawOval(
+      glowRect,
+      Paint()
+        ..shader = RadialGradient(
+          colors: [
+            color.withValues(alpha: paused ? 0.08 : (0.07 + 0.07 * eased)),
+            color.withValues(alpha: 0),
+          ],
+        ).createShader(glowRect),
+    );
+  }
+
+  @override
+  bool shouldRepaint(_FocusEdgeGlowPainter old) =>
+      old.color != color ||
+      old.shape != shape ||
+      old.paused != paused ||
+      old.staticMode != staticMode ||
+      old.animation != animation;
+}
+
+/// 12 刻度精密圆弧进度环：满 100% 时呈现柔和微光晕，跨越日标时触发香槟金扫光。
+class PrecisionProgressRing extends StatelessWidget {
+  const PrecisionProgressRing({
+    super.key,
+    required this.progress,
+    required this.color,
+    required this.trackColor,
+    required this.label,
+    required this.labelColor,
+    this.celebrate,
+  });
+
+  final double progress;
+  final Color color;
+  final Color trackColor;
+  final String label;
+  final Color labelColor;
+  final Animation<double>? celebrate;
+
+  static const double size = 68;
+
+  @override
+  Widget build(BuildContext context) {
+    final full = progress >= 1.0;
+    return RepaintBoundary(
+      child: SizedBox(
+        width: size,
+        height: size,
+        child: Stack(
+          alignment: Alignment.center,
+          children: [
+            CustomPaint(
+              size: const Size.square(size),
+              painter: _PrecisionRingPainter(
+                progress: progress,
+                color: color,
+                trackColor: trackColor,
+                glowFull: full,
+                celebrate: celebrate,
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.all(15),
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  style: TextStyle(
+                    color: labelColor,
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w700,
+                    fontFeatures: tabularFigures,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _PrecisionRingPainter extends CustomPainter {
+  _PrecisionRingPainter({
+    required this.progress,
+    required this.color,
+    required this.trackColor,
+    required this.glowFull,
+    this.celebrate,
+  }) : super(repaint: celebrate);
+
+  static const double _stroke = 4.6;
+  static const Color _champagne = Color(0xFFE8C98A);
+
+  final double progress;
+  final Color color;
+  final Color trackColor;
+  final bool glowFull;
+  final Animation<double>? celebrate;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final center = size.center(Offset.zero);
+    final radius = (size.shortestSide - _stroke - 4) / 2;
+
+    // 满 100% 时环体呈现柔和微光。
+    if (glowFull) {
+      canvas.drawCircle(
+        center,
+        radius,
+        Paint()
+          ..color = color.withValues(alpha: 0.16)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = _stroke + 5
+          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4),
+      );
+    }
+
+    // 底层细轨道。
+    canvas.drawCircle(
+      center,
+      radius,
+      Paint()
+        ..color = trackColor
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = _stroke,
+    );
+
+    // 12 刻度精密表盘微刻痕（12/3/6/9 点主刻度略长）。
+    final innerBase = radius - _stroke * 0.5 - 2.2;
+    for (var i = 0; i < 12; i++) {
+      final angle = -math.pi / 2 + i * (math.pi * 2 / 12);
+      final major = i % 3 == 0;
+      final tickLen = major ? 3.8 : 2.3;
+      final lit = progress > 0 && (i / 12.0) <= progress;
+      final tickPaint = Paint()
+        ..color = lit
+            ? color.withValues(alpha: major ? 0.65 : 0.42)
+            : trackColor.withValues(alpha: major ? 0.92 : 0.65)
+        ..strokeWidth = major ? 1.25 : 0.9
+        ..strokeCap = StrokeCap.round;
+      final p1 = Offset(
+        center.dx + math.cos(angle) * innerBase,
+        center.dy + math.sin(angle) * innerBase,
+      );
+      final p2 = Offset(
+        center.dx + math.cos(angle) * (innerBase - tickLen),
+        center.dy + math.sin(angle) * (innerBase - tickLen),
+      );
+      canvas.drawLine(p1, p2, tickPaint);
+    }
+
+    final sweep = progress.clamp(0.0, 1.0);
+    if (sweep > 0) {
+      canvas.drawArc(
+        Rect.fromCircle(center: center, radius: radius),
+        -math.pi / 2,
+        2 * math.pi * sweep,
+        false,
+        Paint()
+          ..color = color
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = _stroke
+          ..strokeCap = StrokeCap.round,
+      );
+    }
+
+    final sweepAnimation = celebrate;
+    if (sweepAnimation != null &&
+        sweepAnimation.value > 0 &&
+        sweepAnimation.value < 1) {
+      final t = sweepAnimation.value;
+      final head = -math.pi / 2 + 2 * math.pi * t;
+      canvas.drawArc(
+        Rect.fromCircle(center: center, radius: radius),
+        head - math.pi * 0.45,
+        math.pi * 0.45,
+        false,
+        Paint()
+          ..shader = SweepGradient(
+            startAngle: head - math.pi * 0.45,
+            endAngle: head,
+            colors: [
+              _champagne.withValues(alpha: 0),
+              _champagne.withValues(alpha: 0.92 * (1 - t)),
+            ],
+          ).createShader(Rect.fromCircle(center: center, radius: radius))
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = _stroke + 1.5
+          ..strokeCap = StrokeCap.round,
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(_PrecisionRingPainter old) =>
+      old.progress != progress ||
+      old.color != color ||
+      old.trackColor != trackColor ||
+      old.glowFull != glowFull ||
+      old.celebrate != celebrate;
+}
+
+/// 专注态视觉主角：中央超大号实时计时器 `00:14:28` + 柔和伴随的实时收益（轻点显隐）。
+class FocusTimerHeroReadout extends StatefulWidget {
+  const FocusTimerHeroReadout({
+    super.key,
+    required this.timer,
+    required this.activeRate,
+    required this.crossDay,
+    required this.hero,
+    this.whisper,
+  });
+
+  final ActiveTimer timer;
+  final double activeRate;
+  final bool crossDay;
+  final HeroSurface hero;
+  final String? whisper;
+
+  @override
+  State<FocusTimerHeroReadout> createState() => _FocusTimerHeroReadoutState();
+}
+
+class _FocusTimerHeroReadoutState extends State<FocusTimerHeroReadout> {
+  Timer? _ticker;
+  bool _tickerEnabled = true;
+  bool _hidePay = false;
+  late final ValueNotifier<Duration> _elapsed = ValueNotifier(
+    widget.timer.elapsed,
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    _syncTicker();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final enabled = TickerMode.valuesOf(context).enabled;
+    if (_tickerEnabled == enabled) return;
+    _tickerEnabled = enabled;
+    _syncTicker();
+  }
+
+  @override
+  void didUpdateWidget(covariant FocusTimerHeroReadout oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _elapsed.value = widget.timer.elapsed;
+    _syncTicker();
+  }
+
+  void _syncTicker() {
+    final needed = widget.timer.running && _tickerEnabled;
+    if (needed && _ticker == null) {
+      _ticker = Timer.periodic(const Duration(seconds: 1), (_) {
+        _elapsed.value = widget.timer.elapsed;
+      });
+    } else if (!needed) {
+      _ticker?.cancel();
+      _ticker = null;
+    }
+  }
+
+  @override
+  void dispose() {
+    _ticker?.cancel();
+    _elapsed.dispose();
+    super.dispose();
+  }
+
+  static String _formatClock(Duration d) {
+    final total = d.inSeconds.clamp(0, 359999);
+    final h = total ~/ 3600;
+    final m = (total % 3600) ~/ 60;
+    final s = total % 60;
+    String two(int v) => v.toString().padLeft(2, '0');
+    return '${two(h)}:${two(m)}:${two(s)}';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final hero = widget.hero;
+    final running = widget.timer.running;
+    final showPay = !kHoursOnly && widget.activeRate > 0;
+
+    return RepaintBoundary(
+      child: ValueListenableBuilder<Duration>(
+        valueListenable: _elapsed,
+        builder: (context, duration, _) {
+          final livePay = showPay
+              ? roundMoney((duration.inMilliseconds / 3600000) * widget.activeRate)
+              : 0.0;
+          final payStr = _hidePay
+              ? '+¥•••'
+              : '+${formatAmount(livePay, withSymbol: true)}';
+          final subText = widget.whisper ??
+              (widget.crossDay
+                  ? '归属 ${formatDateLabel(widget.timer.date)} · ${running ? '持续专注中' : '已暂停'}'
+                  : (running ? '沉浸专注中 · 保持节奏' : '计时已暂停 · 随时继续'));
+
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.baseline,
+                textBaseline: TextBaseline.alphabetic,
+                children: [
+                  Flexible(
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        _formatClock(duration),
+                        maxLines: 1,
+                        style: TextStyle(
+                          color: hero.foreground,
+                          fontSize: 44,
+                          height: 1.0,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: 0.8,
+                          fontFeatures: tabularFigures,
+                        ),
+                      ),
+                    ),
+                  ),
+                  if (showPay) ...[
+                    const SizedBox(width: 10),
+                    GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () {
+                        HapticFeedback.selectionClick();
+                        setState(() => _hidePay = !_hidePay);
+                      },
+                      child: Tooltip(
+                        message: _hidePay ? '显示实时收益' : '隐藏实时收益',
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 3.5,
+                          ),
+                          decoration: ShapeDecoration(
+                            color: Colors.white.withValues(alpha: 0.09),
+                            shape: Radii.pillShape.copyWith(
+                              side: BorderSide(
+                                color: Colors.white.withValues(alpha: 0.12),
+                                width: 0.6,
+                              ),
+                            ),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                payStr,
+                                style: TextStyle(
+                                  color: running
+                                      ? const Color(0xFF7BE3AC)
+                                      : hero.accent,
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w600,
+                                  fontFeatures: tabularFigures,
+                                ),
+                              ),
+                              const SizedBox(width: 3),
+                              Icon(
+                                _hidePay
+                                    ? Icons.visibility_off_outlined
+                                    : Icons.visibility_outlined,
+                                size: 12,
+                                color: hero.foreground3,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+              const SizedBox(height: 6),
+              Text(
+                subText,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: hero.foreground3,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w500,
+                  fontFeatures: tabularFigures,
+                ),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
+/// 招牌交互按钮：「物理打卡滑轨（Punch-in Track · 可轻点也可右滑）」。
+///
+/// * 待机态：微凹浅槽轨道 + 左侧动态主题色立体圆形 Play 拨块 + 流动微光引导箭；
+///   直接轻点或右滑超过 75% 阈值触发磁吸落锁与机械震动，切入专注态。
+/// * 运行态：平滑形变为通透双控操作条——左侧「暂停 / 继续」质感胶囊 +
+///   右侧高对比「完成 / 放弃」主控键，保持完全一致的几何外框与 `chronograph-pill` 标识。
+class PunchInTrack extends StatefulWidget {
+  const PunchInTrack({
+    super.key,
+    required this.active,
+    required this.running,
+    required this.disabled,
+    required this.idleSemanticsLabel,
+    required this.disabledLabel,
+    required this.timer,
+    required this.hero,
+    required this.onStart,
+    required this.onTogglePause,
+    required this.onFinish,
+    required this.finishLabel,
+    required this.finishPositive,
+  });
+
+  final bool active;
+  final bool running;
+  final bool disabled;
+  final String idleSemanticsLabel;
+  final String disabledLabel;
+  final ActiveTimer? timer;
+  final HeroSurface hero;
+  final VoidCallback? onStart;
+  final VoidCallback? onTogglePause;
+  final VoidCallback? onFinish;
+  final String finishLabel;
+  final bool finishPositive;
+
+  @override
+  State<PunchInTrack> createState() => _PunchInTrackState();
+}
+
+class _PunchInTrackState extends State<PunchInTrack>
+    with TickerProviderStateMixin {
+  static const double _trackHeight = 52.0;
+  static const double _puckInset = 4.0;
+  static const double _puckSize = _trackHeight - _puckInset * 2;
+  static const double _lockThreshold = 0.75;
+
+  late final AnimationController _slide = AnimationController.unbounded(
+    vsync: this,
+    value: 0.0,
+  );
+  late final AnimationController _mode = AnimationController(
+    vsync: this,
+    duration: Timings.slow,
+    value: widget.active ? 1.0 : 0.0,
+  );
+  late final CurvedAnimation _modeCurved = CurvedAnimation(
+    parent: _mode,
+    curve: Curves2.out,
+  );
+  late final AnimationController _chevron = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 2200),
+  );
+  late final AnimationController _celebrate = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 700),
+  );
+
+  bool _dragging = false;
+  bool _midHapticFired = false;
+  bool _locked = false;
+  bool _tickerEnabled = true;
+  bool _disableAnimations = false;
+  Timer? _hourWatch;
+  Timer? _hapticTimer;
+  int _lastWholeHours = 0;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _tickerEnabled = TickerMode.valuesOf(context).enabled;
+    _disableAnimations = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    _syncChevron();
+    _syncHourWatch();
+  }
+
+  @override
+  void didUpdateWidget(covariant PunchInTrack oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.active != widget.active) {
+      if (_disableAnimations) {
+        _mode.value = widget.active ? 1.0 : 0.0;
+      } else if (widget.active) {
+        unawaited(_mode.forward());
+      } else {
+        unawaited(_mode.reverse());
+      }
+      if (!widget.active) {
+        _dragging = false;
+        _midHapticFired = false;
+        _locked = false;
+        _slide.value = 0.0;
+      }
+      _syncChevron();
+    }
+    if (oldWidget.running != widget.running ||
+        oldWidget.disabled != widget.disabled) {
+      _syncChevron();
+      _syncHourWatch();
+    }
+  }
+
+  void _syncChevron() {
+    final shouldRun =
+        !widget.active &&
+        !widget.disabled &&
+        _tickerEnabled &&
+        !_disableAnimations;
+    if (shouldRun) {
+      if (!_chevron.isAnimating) {
+        unawaited(_chevron.repeat());
+      }
+    } else {
+      _chevron.stop();
+    }
+  }
+
+  void _syncHourWatch() {
+    final needed = widget.running && widget.timer != null;
+    if (needed && _hourWatch == null) {
+      _lastWholeHours = widget.timer!.hours.floor();
+      _hourWatch = Timer.periodic(const Duration(seconds: 1), (_) {
+        final hours = widget.timer?.hours.floor() ?? 0;
+        if (hours > _lastWholeHours) {
+          _lastWholeHours = hours;
+          _celebrateHour();
+        }
+      });
+    } else if (!needed) {
+      _hourWatch?.cancel();
+      _hourWatch = null;
+    }
+  }
+
+  void _celebrateHour() {
+    if (_disableAnimations) return;
+    _doubleLightHaptic();
+    unawaited(_celebrate.forward(from: 0));
+  }
+
+  void _doubleLightHaptic() {
+    HapticFeedback.lightImpact();
+    _hapticTimer?.cancel();
+    _hapticTimer = Timer(Timings.micro, () {
+      if (mounted) HapticFeedback.lightImpact();
+    });
+  }
+
+  void _triggerTapLaunch() {
+    if (widget.disabled || widget.active || widget.onStart == null) return;
+    HapticFeedback.mediumImpact();
+    _locked = true;
+    if (_disableAnimations) {
+      _slide.value = 1.0;
+    } else {
+      _slide.animateWith(
+        SpringSimulation(LiquidSprings.snappy, _slide.value, 1.0, 2.4),
+      );
+    }
+    widget.onStart!();
+  }
+
+  void _onDragStart(DragStartDetails details) {
+    if (widget.disabled || widget.active || widget.onStart == null) return;
+    _slide.stop();
+    _dragging = true;
+    _midHapticFired = false;
+    _locked = false;
+    HapticFeedback.selectionClick();
+  }
+
+  void _onDragUpdate(DragUpdateDetails details, double travel) {
+    if (!_dragging || _locked || travel <= 1) return;
+    final next = (_slide.value + details.delta.dx / travel).clamp(0.0, 1.0);
+    _slide.value = next;
+    if (!_midHapticFired && next >= 0.45) {
+      _midHapticFired = true;
+      HapticFeedback.mediumImpact();
+    }
+    if (next >= _lockThreshold) {
+      _locked = true;
+      _dragging = false;
+      HapticFeedback.heavyImpact();
+      if (_disableAnimations) {
+        _slide.value = 1.0;
+      } else {
+        _slide.animateWith(
+          SpringSimulation(LiquidSprings.snappy, next, 1.0, 2.2),
+        );
+      }
+      widget.onStart?.call();
+    }
+  }
+
+  void _onDragEnd(DragEndDetails details, double travel) {
+    if (!_dragging) return;
+    _dragging = false;
+    if (_locked) return;
+    final velocity = travel > 1 ? details.velocity.pixelsPerSecond.dx / travel : 0.0;
+    if (_slide.value >= _lockThreshold ||
+        (_slide.value >= 0.52 && velocity > 2.2)) {
+      _locked = true;
+      HapticFeedback.heavyImpact();
+      if (_disableAnimations) {
+        _slide.value = 1.0;
+      } else {
+        _slide.animateWith(
+          SpringSimulation(LiquidSprings.snappy, _slide.value, 1.0, velocity),
+        );
+      }
+      widget.onStart?.call();
+      return;
+    }
+    if (_disableAnimations) {
+      _slide.value = 0.0;
+    } else {
+      _slide.animateWith(
+        SpringSimulation(LiquidSprings.snappy, _slide.value, 0.0, velocity),
+      );
+    }
+  }
+
+  void _onDragCancel() {
+    if (!_dragging) return;
+    _dragging = false;
+    if (_locked) return;
+    if (_disableAnimations) {
+      _slide.value = 0.0;
+    } else {
+      _slide.animateWith(
+        SpringSimulation(LiquidSprings.snappy, _slide.value, 0.0, 0.0),
+      );
+    }
+  }
+
+  @override
+  void dispose() {
+    _hourWatch?.cancel();
+    _hapticTimer?.cancel();
+    _slide.dispose();
+    _modeCurved.dispose();
+    _mode.dispose();
+    _chevron.dispose();
+    _celebrate.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    return RepaintBoundary(
+      child: SizedBox(
+        key: const ValueKey('chronograph-pill'),
+        height: _trackHeight,
+        child: AnimatedBuilder(
+          animation: _modeCurved,
+          builder: (context, _) {
+            final t = _modeCurved.value.clamp(0.0, 1.0);
+            final showIdle = !widget.active || t < 0.99;
+            final showActive = widget.active || t > 0.01;
+            final idleOpacity = (1.0 - t * 2.1).clamp(0.0, 1.0);
+            final activeOpacity = ((t - 0.35) / 0.65).clamp(0.0, 1.0);
+            return Stack(
+              fit: StackFit.expand,
+              children: [
+                if (showIdle)
+                  IgnorePointer(
+                    ignoring: widget.active,
+                    child: Opacity(
+                      opacity: idleOpacity,
+                      child: _buildIdleTrack(colors),
+                    ),
+                  ),
+                if (showActive)
+                  IgnorePointer(
+                    ignoring: !widget.active,
+                    child: Opacity(
+                      opacity: activeOpacity,
+                      child: _buildActiveControls(colors),
+                    ),
+                  ),
+              ],
+            );
+          },
+        ),
+      ),
+    );
+  }
+
+  Widget _buildIdleTrack(AppColors colors) {
+    final disabled = widget.disabled;
+    final isDark = colors.isDark;
+    final primary = colors.primary;
+    final trackBg = disabled
+        ? colors.block
+        : (isDark
+              ? const Color(0xFF0D1320)
+              : Color.lerp(const Color(0xFFEFF2F8), primary, 0.045)!);
+    final innerShadowTop = isDark
+        ? Colors.black.withValues(alpha: 0.45)
+        : const Color(0xFF0F172A).withValues(alpha: 0.085);
+    final rimColor = isDark
+        ? Colors.white.withValues(alpha: 0.08)
+        : Colors.white.withValues(alpha: 0.92);
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final width = constraints.maxWidth;
+        final travel = math.max(0.0, width - _puckInset * 2 - _puckSize);
+        return Semantics(
+          button: true,
+          enabled: !disabled,
+          label: widget.idleSemanticsLabel,
+          onTap: disabled ? null : _triggerTapLaunch,
+          excludeSemantics: true,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: disabled ? null : _triggerTapLaunch,
+            onHorizontalDragStart: disabled ? null : _onDragStart,
+            onHorizontalDragUpdate: disabled
+                ? null
+                : (d) => _onDragUpdate(d, travel),
+            onHorizontalDragEnd: disabled
+                ? null
+                : (d) => _onDragEnd(d, travel),
+            onHorizontalDragCancel: disabled ? null : _onDragCancel,
+            child: ClipPath(
+              clipper: const ShapeBorderClipper(shape: Radii.pillShape),
+              child: AnimatedBuilder(
+                animation: _slide,
+                builder: (context, _) {
+                  final progress = _slide.value.clamp(0.0, 1.0);
+                  final puckLeft = _puckInset + travel * progress;
+                  final trailWidth = puckLeft + _puckSize * 0.65;
+                  final guideAlpha = (1.0 - progress * 2.4).clamp(0.0, 1.0);
+                  final puckGradStart = disabled
+                      ? colors.inset
+                      : Color.lerp(primary, Colors.white, 0.16)!;
+                  final puckGradEnd = disabled
+                      ? colors.inset
+                      : Color.lerp(primary, Colors.black, 0.14)!;
+
+                  return Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      // 微凹浅槽底材与内阴影边。
+                      DecoratedBox(
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                            colors: [
+                              Color.lerp(trackBg, Colors.black, isDark ? 0.16 : 0.03)!,
+                              trackBg,
+                            ],
+                          ),
+                        ),
+                      ),
+                      // 滑块拖过时铺开的动态主题色柔光轨迹。
+                      if (!disabled && progress > 0.005)
+                        Positioned(
+                          left: 0,
+                          top: 0,
+                          bottom: 0,
+                          width: trailWidth.clamp(0.0, width),
+                          child: DecoratedBox(
+                            decoration: BoxDecoration(
+                              gradient: LinearGradient(
+                                begin: Alignment.centerLeft,
+                                end: Alignment.centerRight,
+                                colors: [
+                                  primary.withValues(alpha: isDark ? 0.24 : 0.14),
+                                  primary.withValues(
+                                    alpha: (isDark ? 0.44 : 0.28) +
+                                        progress * 0.16,
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      // 内凹槽细边框。
+                      Positioned.fill(
+                        child: IgnorePointer(
+                          child: CustomPaint(
+                            painter: _TrackGrooveRimPainter(
+                              topShadow: innerShadowTop,
+                              bottomHighlight: rimColor,
+                            ),
+                          ),
+                        ),
+                      ),
+                      // 中央流动微光引导箭与提示文案。
+                      Center(
+                        child: Padding(
+                          padding: const EdgeInsets.only(left: 34, right: 16),
+                          child: Opacity(
+                            opacity: guideAlpha,
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Flexible(
+                                  child: Text(
+                                    disabled
+                                        ? widget.disabledLabel
+                                        : '轻点或右滑开工',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 13.5,
+                                      fontWeight: FontWeight.w600,
+                                      letterSpacing: 0.2,
+                                      color: disabled
+                                          ? colors.text3
+                                          : colors.text2,
+                                    ),
+                                  ),
+                                ),
+                                if (!disabled) ...[
+                                  const SizedBox(width: 8),
+                                  RepaintBoundary(
+                                    child: SizedBox(
+                                      width: 24,
+                                      height: 14,
+                                      child: CustomPaint(
+                                        painter: _ShimmerChevronPainter(
+                                          animation: _chevron,
+                                          color: primary,
+                                          staticMode: _disableAnimations,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                      // 左侧立体圆形拨块（金属/瓷白微高光 + Play 图标）。
+                      Positioned(
+                        left: puckLeft,
+                        top: _puckInset,
+                        width: _puckSize,
+                        height: _puckSize,
+                        child: Container(
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            gradient: LinearGradient(
+                              begin: Alignment.topLeft,
+                              end: Alignment.bottomRight,
+                              colors: [puckGradStart, puckGradEnd],
+                            ),
+                            border: Border.all(
+                              color: Colors.white.withValues(
+                                alpha: disabled ? 0.16 : 0.42,
+                              ),
+                              width: 0.9,
+                            ),
+                            boxShadow: disabled
+                                ? null
+                                : [
+                                    BoxShadow(
+                                      color: primary.withValues(
+                                        alpha: isDark ? 0.42 : 0.30,
+                                      ),
+                                      blurRadius: 10,
+                                      offset: const Offset(0, 3),
+                                    ),
+                                    BoxShadow(
+                                      color: Colors.black.withValues(
+                                        alpha: isDark ? 0.34 : 0.08,
+                                      ),
+                                      blurRadius: 3,
+                                      offset: const Offset(0, 1),
+                                    ),
+                                  ],
+                          ),
+                          child: Stack(
+                            alignment: Alignment.center,
+                            children: [
+                              // 拨块顶部瓷白反光弧。
+                              if (!disabled)
+                                Positioned(
+                                  top: 3,
+                                  left: 9,
+                                  right: 9,
+                                  height: 12,
+                                  child: DecoratedBox(
+                                    decoration: BoxDecoration(
+                                      borderRadius: BorderRadius.circular(999),
+                                      gradient: LinearGradient(
+                                        begin: Alignment.topCenter,
+                                        end: Alignment.bottomCenter,
+                                        colors: [
+                                          Colors.white.withValues(alpha: 0.38),
+                                          Colors.white.withValues(alpha: 0),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              Icon(
+                                disabled
+                                    ? Icons.lock_outline_rounded
+                                    : Icons.play_arrow_rounded,
+                                size: disabled ? 18 : 22,
+                                color: disabled
+                                    ? colors.text3
+                                    : colors.onPrimary,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                  );
+                },
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildActiveControls(AppColors colors) {
+    final running = widget.running;
+    final paused = widget.active && !running;
+    final hero = widget.hero;
+    final primaryFinishStart = widget.finishPositive
+        ? Color.lerp(colors.primary, Colors.white, 0.12)!
+        : colors.expense;
+    final primaryFinishEnd = widget.finishPositive
+        ? Color.lerp(colors.primary, Colors.black, 0.14)!
+        : Color.lerp(colors.expense, Colors.black, 0.16)!;
+    final finishFg = widget.finishPositive ? colors.onPrimary : Colors.white;
+
+    return ClipPath(
+      clipper: const ShapeBorderClipper(shape: Radii.pillShape),
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          DecoratedBox(
+            decoration: ShapeDecoration(
+              color: Colors.white.withValues(alpha: 0.07),
+              shape: Radii.pillShape.copyWith(
+                side: BorderSide(
+                  color: Colors.white.withValues(alpha: 0.13),
+                  width: 0.75,
+                ),
+              ),
+            ),
+          ),
+          if (!_disableAnimations)
+            Positioned.fill(
+              child: IgnorePointer(
+                child: RepaintBoundary(
+                  child: CustomPaint(
+                    painter: _TrackChampagneSweepPainter(animation: _celebrate),
+                  ),
+                ),
+              ),
+            ),
+          Padding(
+            padding: const EdgeInsets.all(4),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Semantics(
+                    button: true,
+                    label: running ? '暂停计时' : '继续计时',
+                    onTap: widget.onTogglePause,
+                    excludeSemantics: true,
+                    child: Pressable(
+                      onTap: widget.onTogglePause,
+                      shape: Radii.pillShape,
+                      pressedScale: 0.96,
+                      child: Container(
+                        height: double.infinity,
+                        decoration: ShapeDecoration(
+                          color: paused
+                              ? const Color(0xFFF0B45A).withValues(alpha: 0.18)
+                              : Colors.white.withValues(alpha: 0.10),
+                          shape: Radii.pillShape.copyWith(
+                            side: BorderSide(
+                              color: paused
+                                  ? const Color(0xFFF0B45A).withValues(
+                                      alpha: 0.34,
+                                    )
+                                  : Colors.white.withValues(alpha: 0.12),
+                              width: 0.7,
+                            ),
+                          ),
+                        ),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Icon(
+                              running
+                                  ? Icons.pause_rounded
+                                  : Icons.play_arrow_rounded,
+                              size: 18,
+                              color: paused
+                                  ? const Color(0xFFF5C97B)
+                                  : hero.foreground,
+                            ),
+                            const SizedBox(width: 5),
+                            Text(
+                              running ? '暂停' : '继续',
+                              maxLines: 1,
+                              style: TextStyle(
+                                color: paused
+                                    ? const Color(0xFFF5C97B)
+                                    : hero.foreground,
+                                fontSize: 14,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Semantics(
+                    button: true,
+                    label: widget.finishPositive ? '收工完成' : widget.finishLabel,
+                    onTap: widget.onFinish,
+                    child: Pressable(
+                      onTap: widget.onFinish == null
+                          ? null
+                          : () {
+                              _doubleLightHaptic();
+                              widget.onFinish?.call();
+                            },
+                      haptic: false,
+                      shape: Radii.pillShape,
+                      pressedScale: 0.96,
+                      child: Container(
+                        height: double.infinity,
+                        decoration: ShapeDecoration(
+                          gradient: LinearGradient(
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                            colors: [primaryFinishStart, primaryFinishEnd],
+                          ),
+                          shape: Radii.pillShape.copyWith(
+                            side: BorderSide(
+                              color: Colors.white.withValues(alpha: 0.24),
+                              width: 0.75,
+                            ),
+                          ),
+                          shadows: [
+                            BoxShadow(
+                              color: primaryFinishStart.withValues(alpha: 0.28),
+                              blurRadius: 10,
+                              offset: const Offset(0, 3),
+                            ),
+                          ],
+                        ),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Icon(
+                              widget.finishPositive
+                                  ? Icons.check_rounded
+                                  : Icons.close_rounded,
+                              size: 17,
+                              color: finishFg,
+                            ),
+                            const SizedBox(width: 5),
+                            Text(
+                              widget.finishLabel,
+                              maxLines: 1,
+                              style: TextStyle(
+                                color: finishFg,
+                                fontSize: 14,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 滑轨微凹槽内阴影描边。
+class _TrackGrooveRimPainter extends CustomPainter {
+  const _TrackGrooveRimPainter({
+    required this.topShadow,
+    required this.bottomHighlight,
+  });
+
+  final Color topShadow;
+  final Color bottomHighlight;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final rect = Offset.zero & size;
+    final rrect = RRect.fromRectAndRadius(
+      rect.deflate(0.5),
+      Radius.circular(size.height / 2),
+    );
+    canvas.drawRRect(
+      rrect,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.0
+        ..shader = LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [topShadow, bottomHighlight],
+        ).createShader(rect),
+    );
+  }
+
+  @override
+  bool shouldRepaint(_TrackGrooveRimPainter old) =>
+      old.topShadow != topShadow || old.bottomHighlight != bottomHighlight;
+}
+
+/// 滑轨中央三枚向右流动的微光引导箭（reduceMotion 下静止）。
+class _ShimmerChevronPainter extends CustomPainter {
+  _ShimmerChevronPainter({
+    required this.animation,
+    required this.color,
+    required this.staticMode,
+  }) : super(repaint: animation);
+
+  final Animation<double> animation;
+  final Color color;
+  final bool staticMode;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final midY = size.height / 2;
+    const count = 3;
+    const spacing = 7.0;
+    final phase = staticMode ? 0.5 : animation.value;
+    for (var i = 0; i < count; i++) {
+      final wave = staticMode
+          ? (0.28 + i * 0.14)
+          : (0.18 +
+                0.56 *
+                    math.max(
+                      0.0,
+                      math.sin((phase * 2 * math.pi) - i * 0.9),
+                    ));
+      final x = 4.0 + i * spacing;
+      final path = Path()
+        ..moveTo(x - 2.6, midY - 3.6)
+        ..lineTo(x + 1.4, midY)
+        ..lineTo(x - 2.6, midY + 3.6);
+      canvas.drawPath(
+        path,
+        Paint()
+          ..color = color.withValues(alpha: wave.clamp(0.0, 0.85))
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.5
+          ..strokeCap = StrokeCap.round
+          ..strokeJoin = StrokeJoin.round,
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(_ShimmerChevronPainter old) =>
+      old.color != color ||
+      old.staticMode != staticMode ||
+      old.animation != animation;
+}
+
+/// 整小时里程碑香槟金扫光。
+class _TrackChampagneSweepPainter extends CustomPainter {
+  _TrackChampagneSweepPainter({required this.animation})
+    : super(repaint: animation);
+
+  static const Color _champagne = Color(0xFFE8C98A);
+
+  final Animation<double> animation;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final t = animation.value;
+    if (t <= 0 || t >= 1) return;
+    final bandWidth = size.width * 0.42;
+    final left = -bandWidth + (size.width + bandWidth * 2) * t;
+    final band = Rect.fromLTWH(left, 0, bandWidth, size.height);
+    canvas.drawRect(
+      band,
+      Paint()
+        ..shader = LinearGradient(
+          begin: Alignment.centerLeft,
+          end: Alignment.centerRight,
+          colors: [
+            _champagne.withValues(alpha: 0),
+            _champagne.withValues(alpha: 0.42),
+            _champagne.withValues(alpha: 0),
+          ],
+        ).createShader(band),
+    );
+  }
+
+  @override
+  bool shouldRepaint(_TrackChampagneSweepPainter old) =>
+      old.animation != animation;
+}

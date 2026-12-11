@@ -774,6 +774,29 @@ final recordsByDateProvider = Provider<Map<String, WorkDayRecord>>((ref) {
   return {for (final record in records) record.date: record};
 });
 
+/// 当前连续记录天数（含今日；若今日尚未记工则从昨日向前续算，避免清早断连焦虑）。
+final currentStreakProvider = Provider<int>((ref) {
+  final byDate = ref.watch(recordsByDateProvider);
+  if (byDate.isEmpty) return 0;
+  final now = DateTime.now();
+  var cursor = DateTime(now.year, now.month, now.day);
+  String isoOf(DateTime d) =>
+      '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+
+  final todayRec = byDate[isoOf(cursor)];
+  if (todayRec == null || todayRec.hours <= 0) {
+    cursor = cursor.subtract(const Duration(days: 1));
+  }
+  var streak = 0;
+  while (true) {
+    final rec = byDate[isoOf(cursor)];
+    if (rec == null || rec.hours <= 0) break;
+    streak += 1;
+    cursor = cursor.subtract(const Duration(days: 1));
+  }
+  return streak;
+});
+
 final entriesProvider = Provider<List<LedgerEntry>>(
   (ref) => ref.watch(appControllerProvider.select((s) => s.entries)),
 );

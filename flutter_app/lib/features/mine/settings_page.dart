@@ -11,6 +11,7 @@ import '../../state/app_controller.dart';
 import '../../state/timer_controller.dart';
 import '../../ui/entity_icon.dart';
 import '../../ui/pinned_header.dart';
+import '../../ui/toast.dart';
 import '../../ui/widgets.dart';
 import '../../ui/dialog.dart';
 import '../../core/measure_unit.dart';
@@ -207,14 +208,14 @@ class _SettingsPageState extends ConsumerState<SettingsPage>
                                   .read(selectedMonthProvider.notifier)
                                   .setMonth(currentMonthKey());
                               if (context.mounted) {
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  SnackBar(
-                                    content: Text(
-                                      cleared
-                                          ? '已清空全部数据，进行中的计时已结束'
-                                          : '本地文件已清空，但新存档写入失败，请重试',
-                                    ),
-                                  ),
+                                AppToast.show(
+                                  context,
+                                  cleared
+                                      ? '已清空全部数据，进行中的计时已结束'
+                                      : '本地文件已清空，但新存档写入失败，请重试',
+                                  tone: cleared
+                                      ? AppToastTone.success
+                                      : AppToastTone.warning,
                                 );
                               }
                             },

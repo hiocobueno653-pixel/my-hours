@@ -25,6 +25,7 @@ import '../../ui/month_picker.dart';
 import '../../ui/entity_icon.dart';
 import '../../ui/pinned_header.dart';
 import '../../ui/sheet.dart';
+import '../../ui/toast.dart';
 import '../../ui/widgets.dart';
 import '../charts/charts.dart';
 import '../work/budget_panel.dart';
@@ -80,12 +81,10 @@ class _LedgerViewState extends ConsumerState<LedgerView> {
 
   void _hintManagedEntry() {
     HapticFeedback.selectionClick();
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('这笔工资由结算自动生成，直接改会被下次对账覆盖；要调整请撤销该日结算'),
-        behavior: SnackBarBehavior.floating,
-        duration: Duration(seconds: 4),
-      ),
+    AppToast.show(
+      context,
+      '这笔工资由结算自动生成，如需调整请先撤销该日结算',
+      duration: const Duration(milliseconds: 3000),
     );
   }
 
@@ -97,11 +96,10 @@ class _LedgerViewState extends ConsumerState<LedgerView> {
             : '');
     if (!isValidDateISO(date)) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('这笔工资账目缺少有效日期，无法撤销结算'),
-            behavior: SnackBarBehavior.floating,
-          ),
+        AppToast.show(
+          context,
+          '这笔工资账目缺少有效日期，无法撤销结算',
+          tone: AppToastTone.warning,
         );
       }
       return;
@@ -1549,6 +1547,9 @@ class _EntryRow extends StatelessWidget {
                                   ),
                                 ),
                               ),
+                            ] else if (!isIncome && entry.mood != null) ...[
+                              const SizedBox(width: 6),
+                              _MoodTinyBadge(mood: entry.mood!),
                             ],
                           ],
                         ),
@@ -1657,6 +1658,7 @@ class _LedgerEditorSheetState extends ConsumerState<LedgerEditorSheet> {
   late LedgerType _type;
   late String _date;
   late String _category;
+  ExpenseMood? _mood;
   String? _error;
   bool _submitted = false;
   bool _remarkFocused = false;
@@ -1671,13 +1673,15 @@ class _LedgerEditorSheetState extends ConsumerState<LedgerEditorSheet> {
   late final LedgerType _initialType;
   late final String _initialDate;
   late final String _initialCategory;
+  late final ExpenseMood? _initialMood;
 
   bool get _isDirty =>
       _amountText != _initialAmount ||
       _remark.text != _initialRemark ||
       _type != _initialType ||
       _date != _initialDate ||
-      _category != _initialCategory;
+      _category != _initialCategory ||
+      _mood != _initialMood;
 
   /// 当前可保存的金额文本；运算符挂起时先求值再交给既有校验口径。
   String get _amountText {
@@ -1700,9 +1704,11 @@ class _LedgerEditorSheetState extends ConsumerState<LedgerEditorSheet> {
         defaultCategoriesOf(_initialType).first;
     _initialAmount = entry == null ? '' : formatAmountInput(entry.amount);
     _initialRemark = entry?.remark ?? '';
+    _initialMood = _initialType == LedgerType.expense ? entry?.mood : null;
     _type = _initialType;
     _date = _initialDate;
     _category = _initialCategory;
+    _mood = _initialMood;
     _operand = _initialAmount;
     _remark = TextEditingController(text: _initialRemark);
     _remarkFocus = FocusNode()..addListener(_onRemarkFocusChanged);
@@ -1809,20 +1815,22 @@ class _LedgerEditorSheetState extends ConsumerState<LedgerEditorSheet> {
       category: _category,
       remark: _remark.text.trim(),
       workDate: widget.entry?.workDate,
+      mood: _type == LedgerType.expense ? _mood : null,
     );
     ref.read(appControllerProvider.notifier).saveLedgerEntry(entry);
     final targetMonth = _date.substring(0, 7);
     final selectedMonth = ref.read(selectedMonthProvider);
     if (targetMonth != selectedMonth) {
       ref.read(selectedMonthProvider.notifier).setMonth(targetMonth);
-      final messenger = ScaffoldMessenger.of(context);
+      final rootContext = Navigator.of(context, rootNavigator: true).context;
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        messenger.showSnackBar(
-          SnackBar(
-            content: Text('已保存到 ${formatMonthLabel(targetMonth)}'),
-            behavior: SnackBarBehavior.floating,
-          ),
-        );
+        if (rootContext.mounted) {
+          AppToast.show(
+            rootContext,
+            '已保存到 ${formatMonthLabel(targetMonth)}',
+            tone: AppToastTone.success,
+          );
+        }
       });
     }
     HapticFeedback.mediumImpact();
@@ -1878,6 +1886,7 @@ class _LedgerEditorSheetState extends ConsumerState<LedgerEditorSheet> {
             onChanged: (type) => setState(() {
               _type = type;
               _category = defaultCategoriesOf(type).first;
+              if (type == LedgerType.income) _mood = null;
             }),
           ),
           const SizedBox(height: Gaps.md),
@@ -1908,6 +1917,12 @@ class _LedgerEditorSheetState extends ConsumerState<LedgerEditorSheet> {
                   remarkController: _remark,
                   remarkFocus: _remarkFocus,
                   onPickDate: _pickDate,
+                  isExpense: _type == LedgerType.expense,
+                  mood: _mood,
+                  onMoodChanged: (next) {
+                    HapticFeedback.selectionClick();
+                    setState(() => _mood = _mood == next ? null : next);
+                  },
                 ),
                 const SizedBox(height: Gaps.sm),
                 _AmountKeypad(
@@ -1933,32 +1948,41 @@ class _LedgerEditorSheetState extends ConsumerState<LedgerEditorSheet> {
   }
 }
 
-/// 键盘上方的轻工具条：日期选择胶囊 + 备注输入框。
+/// 键盘上方的轻工具条：日期选择胶囊 + 备注输入框 + 支出模式「消费心情」克制单选标签。
 class _EditorToolbar extends StatelessWidget {
   const _EditorToolbar({
     required this.date,
     required this.remarkController,
     required this.remarkFocus,
     required this.onPickDate,
+    required this.isExpense,
+    required this.mood,
+    required this.onMoodChanged,
   });
 
   final String date;
   final TextEditingController remarkController;
   final FocusNode remarkFocus;
   final VoidCallback onPickDate;
+  final bool isExpense;
+  final ExpenseMood? mood;
+  final ValueChanged<ExpenseMood?> onMoodChanged;
 
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    return Row(
-      children: [
-        Pressable(
+    final textScale = MediaQuery.textScalerOf(context).scale(1.0);
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final inlineMood =
+            isExpense && constraints.maxWidth >= 336 && textScale <= 1.12;
+        final datePill = Pressable(
           onTap: onPickDate,
           shape: Radii.pillShape,
           pressedScale: 0.95,
           child: Container(
             height: 38,
-            padding: const EdgeInsets.symmetric(horizontal: 12),
+            padding: const EdgeInsets.symmetric(horizontal: 10),
             decoration: ShapeDecoration(
               color: colors.block,
               shape: Radii.pillShape,
@@ -1968,14 +1992,14 @@ class _EditorToolbar extends StatelessWidget {
               children: [
                 Icon(
                   Icons.calendar_today_outlined,
-                  size: 15,
+                  size: 14.5,
                   color: colors.text2,
                 ),
-                const SizedBox(width: 6),
+                const SizedBox(width: 5),
                 Text(
                   formatDateLabel(date),
                   style: TextStyle(
-                    fontSize: 13,
+                    fontSize: 12.5,
                     fontWeight: FontWeight.w500,
                     color: colors.text,
                   ),
@@ -1983,12 +2007,11 @@ class _EditorToolbar extends StatelessWidget {
               ],
             ),
           ),
-        ),
-        const SizedBox(width: Gaps.sm),
-        Expanded(
+        );
+        final remarkBox = Expanded(
           child: Container(
             height: 38,
-            padding: const EdgeInsets.symmetric(horizontal: Gaps.md),
+            padding: const EdgeInsets.symmetric(horizontal: 10),
             decoration: ShapeDecoration(
               color: colors.block,
               shape: Radii.pillShape,
@@ -2000,19 +2023,191 @@ class _EditorToolbar extends StatelessWidget {
                 focusNode: remarkFocus,
                 maxLength: maxLedgerRemarkLength,
                 maxLines: 1,
-                style: TextStyle(fontSize: 13.5, color: colors.text),
+                style: TextStyle(fontSize: 13, color: colors.text),
                 decoration: InputDecoration(
                   isDense: true,
                   border: InputBorder.none,
                   counterText: '',
-                  hintText: '备注（选填）',
-                  hintStyle: TextStyle(fontSize: 13.5, color: colors.text3),
+                  hintText: inlineMood ? '备注' : '备注（选填）',
+                  hintStyle: TextStyle(fontSize: 13, color: colors.text3),
                 ),
               ),
             ),
           ),
+        );
+        final moodStrip = _MoodSelectorStrip(
+          selected: mood,
+          onSelect: onMoodChanged,
+        );
+
+        if (!isExpense || inlineMood) {
+          return Row(
+            children: [
+              datePill,
+              const SizedBox(width: 6),
+              remarkBox,
+              if (inlineMood) ...[
+                const SizedBox(width: 6),
+                moodStrip,
+              ],
+            ],
+          );
+        }
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                datePill,
+                const SizedBox(width: 6),
+                remarkBox,
+              ],
+            ),
+            const SizedBox(height: 6),
+            Row(
+              children: [
+                Text(
+                  '消费心情',
+                  style: TextStyle(fontSize: 11.5, color: colors.text3),
+                ),
+                const Spacer(),
+                moodStrip,
+              ],
+            ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+/// 支出备注行右侧的 3 枚极克制消费心情单选标签（超满足 / 平常 / 小后悔）。
+class _MoodSelectorStrip extends StatelessWidget {
+  const _MoodSelectorStrip({
+    required this.selected,
+    required this.onSelect,
+  });
+
+  final ExpenseMood? selected;
+  final ValueChanged<ExpenseMood?> onSelect;
+
+  Color _accentOf(AppColors colors, ExpenseMood mood) => switch (mood) {
+    ExpenseMood.joyful => colors.income,
+    ExpenseMood.neutral => colors.primary,
+    ExpenseMood.regret => colors.warning,
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    return Container(
+      height: 38,
+      padding: const EdgeInsets.all(3),
+      decoration: ShapeDecoration(
+        color: colors.block,
+        shape: Radii.pillShape,
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (final item in ExpenseMood.values)
+            _MoodChip(
+              label: expenseMoodLabel(item),
+              selected: selected == item,
+              accent: _accentOf(colors, item),
+              onTap: () => onSelect(item),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _MoodChip extends StatelessWidget {
+  const _MoodChip({
+    required this.label,
+    required this.selected,
+    required this.accent,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final Color accent;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: label,
+      onTap: onTap,
+      excludeSemantics: true,
+      child: Pressable(
+        onTap: onTap,
+        haptic: false,
+        shape: Radii.pillShape,
+        pressedScale: 0.94,
+        child: AnimatedContainer(
+          duration: motionDuration(
+            Timings.instant,
+            disableAnimations: MediaQuery.maybeDisableAnimationsOf(context) ?? false,
+          ),
+          curve: Curves2.out,
+          height: 32,
+          padding: const EdgeInsets.symmetric(horizontal: 7.5),
+          alignment: Alignment.center,
+          decoration: ShapeDecoration(
+            color: selected
+                ? accent.withValues(alpha: colors.isDark ? 0.24 : 0.14)
+                : Colors.transparent,
+            shape: Radii.pillShape.copyWith(
+              side: selected
+                  ? BorderSide(color: accent.withValues(alpha: 0.40), width: 0.7)
+                  : BorderSide.none,
+            ),
+          ),
+          child: Text(
+            label,
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+              color: selected ? accent : colors.text3,
+            ),
+          ),
         ),
-      ],
+      ),
+    );
+  }
+}
+
+class _MoodTinyBadge extends StatelessWidget {
+  const _MoodTinyBadge({required this.mood});
+
+  final ExpenseMood mood;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final (fg, bg) = switch (mood) {
+      ExpenseMood.joyful => (colors.income, colors.incomeSoft),
+      ExpenseMood.neutral => (colors.text3, colors.block),
+      ExpenseMood.regret => (colors.warning, colors.warningSoft),
+    };
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 5.5, vertical: 1.5),
+      decoration: ShapeDecoration(color: bg, shape: Radii.shape(5)),
+      child: Text(
+        expenseMoodLabel(mood),
+        style: TextStyle(
+          fontSize: 10,
+          fontWeight: FontWeight.w600,
+          color: fg,
+        ),
+      ),
     );
   }
 }

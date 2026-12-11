@@ -14,6 +14,7 @@ import '../../state/app_controller.dart';
 import '../../ui/entity_icon.dart';
 import '../../ui/pinned_header.dart';
 import '../../ui/sheet.dart';
+import '../../ui/toast.dart';
 import '../../ui/widgets.dart';
 
 /// 应用包名（与 `android/app/build.gradle.kts` 的 `applicationId` 一致）。
@@ -54,9 +55,7 @@ class _AboutPageState extends ConsumerState<AboutPage>
   void _copy(String text, String hint) {
     Clipboard.setData(ClipboardData(text: text));
     HapticFeedback.selectionClick();
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(hint), behavior: SnackBarBehavior.floating),
-    );
+    AppToast.show(context, hint, tone: AppToastTone.success);
   }
 
   /// 图标连点 5 次触发「时光印记」彩蛋；日常点击只做一次轻弹。
@@ -386,6 +385,15 @@ class _AboutPageState extends ConsumerState<AboutPage>
 }
 
 const List<(String, List<String>)> _changelog = [
+  (
+    '1.8.8',
+    [
+      '首页 Hero 工作台双态变身（待机瓷白 ↔ 专注深曜）与物理打卡滑轨',
+      '真金属多层光学 3D 年度成就实体卡、沉浸舞台微光与四档锻造阶梯',
+      '新增收工回执、语境陪伴、发薪日长按盖章、微光热力月历、本月心愿与消费心情',
+      '全站轻量悬浮胶囊提示、顶栏实底防穿帮、主题下拉与分类图标全面精修',
+    ],
+  ),
   (
     '1.8.7',
     [
