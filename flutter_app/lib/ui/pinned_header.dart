@@ -146,11 +146,12 @@ class PinnedHeader extends StatelessWidget {
             left: 0,
             right: 0,
             height: height,
-            child: Padding(
-              padding: EdgeInsets.only(
-                left: compact ? 16 : 20,
-                right: compact ? 12 : Gaps.lg,
-              ),
+            child: HeaderGlassScope(
+              child: Padding(
+                padding: EdgeInsets.only(
+                  left: compact ? 16 : 20,
+                  right: compact ? 12 : Gaps.lg,
+                ),
               child: Row(
                 children: [
                   if (leading != null) ...[
@@ -179,6 +180,7 @@ class PinnedHeader extends StatelessWidget {
                     ),
                   ],
                 ],
+              ),
               ),
             ),
           ),
@@ -321,45 +323,47 @@ class PinnedSubHeader extends StatelessWidget {
             left: 0,
             right: 0,
             height: Gaps.headerHeight,
-            child: Padding(
-              padding: const EdgeInsets.only(left: Gaps.lg, right: Gaps.lg),
-              child: Row(
-                children: [
-                  GlassIconButton(
-                    icon: Icons.arrow_back_ios_new_rounded,
-                    onTap: onBack,
-                    tooltip: '返回',
-                    iconSize: 16.5,
-                    iconOffset: const Offset(-1.0, 0),
-                    bright: true,
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Semantics(
-                      header: true,
-                      child: Text(
-                        title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 20,
-                          height: 1.25,
-                          fontWeight: FontWeight.w700,
-                          letterSpacing: 0,
-                          color: colors.text,
+            child: HeaderGlassScope(
+              child: Padding(
+                padding: const EdgeInsets.only(left: Gaps.lg, right: Gaps.lg),
+                child: Row(
+                  children: [
+                    GlassIconButton(
+                      icon: Icons.arrow_back_ios_new_rounded,
+                      onTap: onBack,
+                      tooltip: '返回',
+                      iconSize: 16.5,
+                      iconOffset: const Offset(-1.0, 0),
+                      bright: true,
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Semantics(
+                        header: true,
+                        child: Text(
+                          title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 20,
+                            height: 1.25,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: 0,
+                            color: colors.text,
+                          ),
                         ),
                       ),
                     ),
-                  ),
-                  if (actions != null) ...[
-                    const SizedBox(width: Gaps.sm),
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      spacing: 8,
-                      children: actions!,
-                    ),
+                    if (actions != null) ...[
+                      const SizedBox(width: Gaps.sm),
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        spacing: 8,
+                        children: actions!,
+                      ),
+                    ],
                   ],
-                ],
+                ),
               ),
             ),
           ),
@@ -474,12 +478,13 @@ class _MorphingSearchHeaderState extends State<MorphingSearchHeader> {
             left: 0,
             right: 0,
             height: widget.height,
-            child: Padding(
-              padding: EdgeInsets.only(
-                left: compact ? 16 : 20,
-                right: compact ? 12 : Gaps.lg,
-              ),
-              child: AnimatedSwitcher(
+            child: HeaderGlassScope(
+              child: Padding(
+                padding: EdgeInsets.only(
+                  left: compact ? 16 : 20,
+                  right: compact ? 12 : Gaps.lg,
+                ),
+                child: AnimatedSwitcher(
                 duration: motionDuration(
                   Timings.toast,
                   disableAnimations: disable,
@@ -623,6 +628,7 @@ class _MorphingSearchHeaderState extends State<MorphingSearchHeader> {
                           ],
                         ],
                       ),
+                ),
               ),
             ),
           ),
