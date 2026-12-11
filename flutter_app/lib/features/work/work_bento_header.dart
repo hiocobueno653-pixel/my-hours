@@ -190,28 +190,44 @@ class WorkBentoHeader extends StatelessWidget {
       }
     }
 
+    // 首进错峰：今日工作台先落位，随后的指标卡依次浮入（最多两档）。
+    // 只包区块级 widget，绝不进 SliverList / itemBuilder。
+    var revealIndex = 0;
+    final revealedMetrics = <Widget>[
+      for (final item in metricWidgets)
+        if (item is SizedBox)
+          item
+        else
+          RevealOnMount(
+            delay: revealIndex++ == 0 ? Timings.instant : Timings.micro,
+            child: item,
+          ),
+    ];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (showToday) ...[
           RepaintBoundary(
-            child: _TodayWorkspaceCard(
-              date: date,
-              record: record,
-              profiles: profiles,
-              entryCount: entryCount,
-              income: income,
-              expense: expense,
-              onOpenLedger: onOpenLedger,
-              onOpenToday: onOpenToday,
-              onQuickAmount: onQuickAmount,
-              onOpenWorkManager:
-                  onOpenWorkManager ?? () => showWorkManager(context),
+            child: RevealOnMount(
+              delay: Duration.zero,
+              child: _TodayWorkspaceCard(
+                date: date,
+                record: record,
+                profiles: profiles,
+                entryCount: entryCount,
+                income: income,
+                expense: expense,
+                onOpenLedger: onOpenLedger,
+                onOpenToday: onOpenToday,
+                onQuickAmount: onQuickAmount,
+                onOpenWorkManager:
+                    onOpenWorkManager ?? () => showWorkManager(context),
+              ),
             ),
           ),
           const SizedBox(height: Gaps.cardGap),
         ],
-        ...metricWidgets,
+        ...revealedMetrics,
       ],
     );
   }
@@ -589,11 +605,49 @@ class _TodayWorkspaceCardState extends ConsumerState<_TodayWorkspaceCard>
                                   const SizedBox(width: 4),
                                   AnimatedSwitcher(
                                     duration: motionDuration(
-                                      Timings.fast,
+                                      Timings.base,
                                       disableAnimations: disable,
                                     ),
                                     switchInCurve: Curves2.out,
                                     switchOutCurve: Curves2.out,
+                                    layoutBuilder:
+                                        (currentChild, previousChildren) =>
+                                            Stack(
+                                              alignment:
+                                                  Alignment.centerLeft,
+                                              children: [
+                                                ...previousChildren,
+                                                ?currentChild,
+                                              ],
+                                            ),
+                                    // 与主读数区同一套错开区间：文案切换零叠字。
+                                    transitionBuilder: (child, animation) {
+                                      if (disable) return child;
+                                      final fade = CurvedAnimation(
+                                        parent: animation,
+                                        curve: const Interval(
+                                          0.50,
+                                          1.0,
+                                          curve: Curves2.out,
+                                        ),
+                                      );
+                                      final slide = Tween<Offset>(
+                                        begin: const Offset(0, 0.16),
+                                        end: Offset.zero,
+                                      ).animate(
+                                        CurvedAnimation(
+                                          parent: animation,
+                                          curve: LiquidSprings.snappyCurve,
+                                        ),
+                                      );
+                                      return FadeTransition(
+                                        opacity: fade,
+                                        child: SlideTransition(
+                                          position: slide,
+                                          child: child,
+                                        ),
+                                      );
+                                    },
                                     child: Text(
                                       statusText,
                                       key: ValueKey(statusText),
@@ -757,17 +811,35 @@ class _TodayWorkspaceCardState extends ConsumerState<_TodayWorkspaceCard>
                                         ?currentChild,
                                       ],
                                     ),
-                                transitionBuilder: (child, animation) =>
-                                    FadeTransition(
-                                      opacity: animation,
-                                      child: SlideTransition(
-                                        position: Tween<Offset>(
-                                          begin: const Offset(0, 0.08),
-                                          end: Offset.zero,
-                                        ).animate(animation),
-                                        child: child,
-                                      ),
+                                // 旧内容在前 50% 退净，新内容在后 50% 浮入：
+                                // 整个切换过程任意一帧只有一层字，不再叠出双影。
+                                transitionBuilder: (child, animation) {
+                                  if (disable) return child;
+                                  final fade = CurvedAnimation(
+                                    parent: animation,
+                                    curve: const Interval(
+                                      0.50,
+                                      1.0,
+                                      curve: Curves2.out,
                                     ),
+                                  );
+                                  final slide = Tween<Offset>(
+                                    begin: const Offset(0, 0.16),
+                                    end: Offset.zero,
+                                  ).animate(
+                                    CurvedAnimation(
+                                      parent: animation,
+                                      curve: LiquidSprings.snappyCurve,
+                                    ),
+                                  );
+                                  return FadeTransition(
+                                    opacity: fade,
+                                    child: SlideTransition(
+                                      position: slide,
+                                      child: child,
+                                    ),
+                                  );
+                                },
                                 child: active
                                     ? KeyedSubtree(
                                         key: const ValueKey(

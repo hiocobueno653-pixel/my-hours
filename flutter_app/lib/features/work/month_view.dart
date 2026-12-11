@@ -248,8 +248,11 @@ class _MonthViewState extends ConsumerState<MonthView> {
                     ),
                   ),
                 const SizedBox(height: Gaps.cardGap),
+                // 首进错峰最后一档：日历卡是工时页的主视觉，最后落位。
                 RepaintBoundary(
-                  child: _SwipeableCalendar(
+                  child: RevealOnMount(
+                    delay: Timings.base,
+                    child: _SwipeableCalendar(
                     month: month,
                     allRecords: records,
                     allEntries: entries,
@@ -271,6 +274,7 @@ class _MonthViewState extends ConsumerState<MonthView> {
                     ),
                     onOpenDetail: () => showMonthDetail(context, month),
                     onSelectMonth: _changeMonth,
+                    ),
                   ),
                 ),
                 const SizedBox(height: Gaps.cardGap),

@@ -32,6 +32,10 @@ class _StatsPageState extends ConsumerState<StatsPage> {
   static const int _maxYear = maxSupportedYear;
 
   late int _year;
+
+  /// 最近一次切年的方向（+1 下一年 / -1 上一年 / 0 初次渲染），
+  /// 供成就卡的左右方向过渡使用。
+  int _yearDir = 0;
   LedgerType _categoryType = LedgerType.expense;
 
   @override
@@ -43,7 +47,12 @@ class _StatsPageState extends ConsumerState<StatsPage> {
   }
 
   void _shiftYear(int delta) {
-    setState(() => _year = (_year + delta).clamp(_minYear, _maxYear).toInt());
+    final next = (_year + delta).clamp(_minYear, _maxYear).toInt();
+    if (next == _year) return;
+    setState(() {
+      _yearDir = delta.sign;
+      _year = next;
+    });
   }
 
   @override
@@ -99,68 +108,118 @@ class _StatsPageState extends ConsumerState<StatsPage> {
                   ),
                   const SizedBox(height: Gaps.md),
                 ],
-                YearAchievementCard(
+                // 外层 key 恒定 → 测试永远只找到一个节点；内层按年份
+                // 换 key → 切年时才会触发方向过渡。
+                AnimatedSwitcher(
                   key: const ValueKey('stats-year-hero'),
-                  year: _year,
+                  duration: motionDuration(
+                    Timings.base,
+                    disableAnimations:
+                        MediaQuery.maybeDisableAnimationsOf(context) ?? false,
+                  ),
+                  layoutBuilder: (currentChild, previousChildren) => Stack(
+                    alignment: Alignment.topCenter,
+                    children: [...previousChildren, ?currentChild],
+                  ),
+                  // 旧卡先退、新卡后进，配合水平位移表达年份方向。
+                  transitionBuilder: (child, animation) {
+                    final disable =
+                        MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+                    if (disable) return child;
+                    final fade = CurvedAnimation(
+                      parent: animation,
+                      curve: const Interval(0.50, 1.0, curve: Curves2.out),
+                    );
+                    final slide =
+                        Tween<Offset>(
+                          begin: Offset(0.08 * _yearDir, 0),
+                          end: Offset.zero,
+                        ).animate(
+                          CurvedAnimation(
+                            parent: animation,
+                            curve: LiquidSprings.snappyCurve,
+                          ),
+                        );
+                    return FadeTransition(
+                      opacity: fade,
+                      child: SlideTransition(position: slide, child: child),
+                    );
+                  },
+                  child: YearAchievementCard(
+                    key: ValueKey('stats-year-card-$_year'),
+                    year: _year,
+                  ),
                 ),
                 if (!kHoursOnly) ...[
                   const SizedBox(height: Gaps.cardGap),
-                  _YearLedgerStrip(year: _year, summary: summary),
+                  RevealOnMount(
+                    delay: Timings.instant,
+                    child: _YearLedgerStrip(year: _year, summary: summary),
+                  ),
                 ],
                 if (!kHoursOnly) ...[
                   const SizedBox(height: Gaps.cardGap),
-                  _MonthNarrativeCard(
-                    monthLabel: formatMonthLabel(selectedMonth),
-                    earned: monthWork.monthPay,
-                    settled: monthWork.settlement.settled,
-                    pending: monthWork.settlement.pending,
-                    expense: monthLedger.summary.expense,
-                    balance: monthLedger.summary.balance,
+                  RevealOnMount(
+                    delay: Timings.micro,
+                    child: _MonthNarrativeCard(
+                      monthLabel: formatMonthLabel(selectedMonth),
+                      earned: monthWork.monthPay,
+                      settled: monthWork.settlement.settled,
+                      pending: monthWork.settlement.pending,
+                      expense: monthLedger.summary.expense,
+                      balance: monthLedger.summary.balance,
+                    ),
                   ),
                 ],
                 const SizedBox(height: Gaps.cardGap),
-                GlassCard(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Icon(
-                            Icons.show_chart_rounded,
-                            color: colors.primary,
-                            size: 16,
-                          ),
-                          const SizedBox(width: 6),
-                          Text(
-                            '每月${context.unit.quantity}趋势',
-                            style: TextStyle(
-                              fontSize: 14,
-                              fontWeight: FontWeight.w600,
-                              color: colors.text,
+                // 首进错峰最后一档：趋势卡随区块顺序最晚落位。
+                RevealOnMount(
+                  delay: Timings.base,
+                  child: GlassCard(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Icon(
+                              Icons.show_chart_rounded,
+                              color: colors.primary,
+                              size: 16,
                             ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: Gaps.md),
-                      if (hasHoursData)
-                        TrendChart(
-                          values: [for (final point in hoursTrend) point.hours],
-                          labels: [
-                            for (final point in hoursTrend)
-                              '${int.parse(point.yearMonth.split('-')[1])}',
+                            const SizedBox(width: 6),
+                            Text(
+                              '每月${context.unit.quantity}趋势',
+                              style: TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w600,
+                                color: colors.text,
+                              ),
+                            ),
                           ],
-                          color: colors.primary,
-                          semanticLabel: '全年${context.unit.quantity}趋势',
-                          seriesName: context.unit.quantity,
-                        )
-                      else
-                        _ChartEmptyHint(
-                          icon: Icons.auto_graph_rounded,
-                          title: '还没有${context.unit.quantity}趋势',
-                          detail: '记录工时后，这里会显示全年走势。',
-                          color: colors.primary,
                         ),
-                    ],
+                        const SizedBox(height: Gaps.md),
+                        if (hasHoursData)
+                          TrendChart(
+                            values: [
+                              for (final point in hoursTrend) point.hours,
+                            ],
+                            labels: [
+                              for (final point in hoursTrend)
+                                '${int.parse(point.yearMonth.split('-')[1])}',
+                            ],
+                            color: colors.primary,
+                            semanticLabel: '全年${context.unit.quantity}趋势',
+                            seriesName: context.unit.quantity,
+                          )
+                        else
+                          _ChartEmptyHint(
+                            icon: Icons.auto_graph_rounded,
+                            title: '还没有${context.unit.quantity}趋势',
+                            detail: '记录工时后，这里会显示全年走势。',
+                            color: colors.primary,
+                          ),
+                      ],
+                    ),
                   ),
                 ),
                 if (workBreakdown.isNotEmpty) ...[
@@ -836,10 +895,7 @@ class _YearLedgerStrip extends StatelessWidget {
                 label: '全年收入',
                 dotColor: colors.income,
                 numericValue: summary.totalIncome,
-                formatter: (v) => formatAmount(
-                  v.toDouble(),
-                  withSymbol: true,
-                ),
+                formatter: (v) => formatAmount(v.toDouble(), withSymbol: true),
                 unit: '',
                 color: colors.text,
                 labelColor: colors.text3,
@@ -849,10 +905,7 @@ class _YearLedgerStrip extends StatelessWidget {
                 label: '全年支出',
                 dotColor: colors.expense,
                 numericValue: summary.totalExpense,
-                formatter: (v) => formatAmount(
-                  v.toDouble(),
-                  withSymbol: true,
-                ),
+                formatter: (v) => formatAmount(v.toDouble(), withSymbol: true),
                 unit: '',
                 color: colors.text,
                 labelColor: colors.text3,
@@ -862,10 +915,7 @@ class _YearLedgerStrip extends StatelessWidget {
                 label: '年度净结余',
                 dotColor: colors.primary,
                 numericValue: summary.totalIncome - summary.totalExpense,
-                formatter: (v) => formatAmount(
-                  v.toDouble(),
-                  withSymbol: true,
-                ),
+                formatter: (v) => formatAmount(v.toDouble(), withSymbol: true),
                 unit: '',
                 color: summary.totalIncome >= summary.totalExpense
                     ? colors.text

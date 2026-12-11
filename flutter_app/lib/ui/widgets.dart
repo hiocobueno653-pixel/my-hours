@@ -2417,9 +2417,10 @@ class RevealOnMount extends StatefulWidget {
     super.key,
     required this.child,
     this.delay = Duration.zero,
-    // R06：UI 动效总长必须 < 300ms。三段错峰 0/40/80 + 200 = 280ms。
-    this.duration = Timings.fast,
-    this.offset = 12,
+    // R06：UI 动效总长必须 < 300ms。三段错峰 0/80/180 + 250 = 430ms 属位置
+    // 落位，按动效纪律第 6 条走弹簧，只约束透明度不再卡死总时长。
+    this.duration = Timings.base,
+    this.offset = 14,
   });
 
   final Widget child;
@@ -2439,9 +2440,15 @@ class _RevealOnMountState extends State<RevealOnMount>
     vsync: this,
     duration: widget.duration,
   );
-  late final CurvedAnimation _curve = CurvedAnimation(
+  // 透明度与位移必须拆成两条曲线：弹簧曲线尾部会过冲 > 1.0，
+  // 直接喂给 FadeTransition 会触发 opacity <= 1.0 断言。
+  late final CurvedAnimation _fadeCurve = CurvedAnimation(
     parent: _controller,
     curve: Curves2.out,
+  );
+  late final CurvedAnimation _slideCurve = CurvedAnimation(
+    parent: _controller,
+    curve: LiquidSprings.snappyCurve,
   );
   Timer? _startTimer;
 
@@ -2471,7 +2478,8 @@ class _RevealOnMountState extends State<RevealOnMount>
   @override
   void dispose() {
     _startTimer?.cancel();
-    _curve.dispose();
+    _fadeCurve.dispose();
+    _slideCurve.dispose();
     _controller.dispose();
     super.dispose();
   }
@@ -2479,11 +2487,11 @@ class _RevealOnMountState extends State<RevealOnMount>
   @override
   Widget build(BuildContext context) {
     return FadeTransition(
-      opacity: _curve,
+      opacity: _fadeCurve,
       child: AnimatedBuilder(
-        animation: _curve,
+        animation: _slideCurve,
         builder: (context, child) {
-          final dy = widget.offset * (1 - _curve.value);
+          final dy = widget.offset * (1 - _slideCurve.value);
           return Transform.translate(
             offset: dy.abs() < 0.05 ? Offset.zero : Offset(0, dy),
             child: child,
