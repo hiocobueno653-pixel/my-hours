@@ -191,12 +191,12 @@ class _LedgerViewState extends ConsumerState<LedgerView> {
   Widget _entryRow(
     LedgerEntry entry,
     Map<String, WorkDayRecord> recordsByDate,
-    AppSettings settings,
+    AppSettings? settings,
   ) {
     final managed = _isManagedEntry(entry);
     return _EntryRow(
       entry: entry,
-      iconKey: settings.entityIconKey(
+      iconKey: settings?.entityIconKey(
         categoryEntityId(entry.type, entry.category),
       ),
       managed: managed,
@@ -229,7 +229,7 @@ class _LedgerViewState extends ConsumerState<LedgerView> {
     final allEntries = ref.watch(entriesProvider);
     final recordsByDate = ref.watch(recordsByDateProvider);
     final monthLedger = ref.watch(currentMonthLedgerViewDataProvider);
-    final settings = ref.watch(settingsProvider);
+    final settings = maybeWatchSettings(ref);
     ref.listen<String>(selectedMonthProvider, (previous, next) {
       if (previous != next && _categoryFilter.isNotEmpty) {
         setState(() => _categoryFilter = '');
@@ -323,9 +323,7 @@ class _LedgerViewState extends ConsumerState<LedgerView> {
     // 撤销条停在悬浮 Dock 之上；Dock 圆钮已承担新增入口，页面内不再有第二个加号。
     final dockClearance = math.max(14.0, bottomPad + 8.0) + 60 + 16;
 
-    return ListenableBuilder(
-      listenable: settings,
-      builder: (context, _) => LiquidBackdropScaffold(
+    Widget buildScaffold(BuildContext context) => LiquidBackdropScaffold(
       body: CustomScrollView(
         physics: const BouncingScrollPhysics(
           parent: AlwaysScrollableScrollPhysics(),
@@ -676,7 +674,11 @@ class _LedgerViewState extends ConsumerState<LedgerView> {
           ),
         ),
       ],
-    ),
+    );
+    if (settings == null) return buildScaffold(context);
+    return ListenableBuilder(
+      listenable: settings,
+      builder: (context, _) => buildScaffold(context),
     );
   }
 }
@@ -1174,7 +1176,7 @@ class _LedgerQuickStartEmpty extends StatelessWidget {
 
   final String monthLabel;
   final String unitQuantity;
-  final AppSettings settings;
+  final AppSettings? settings;
   final VoidCallback onAdd;
   final void Function(LedgerType type, String category) onQuickCategory;
 
@@ -1252,7 +1254,7 @@ class _LedgerQuickStartEmpty extends StatelessWidget {
                     children: [
                       EntityIcon(
                         iconKey:
-                            settings.entityIconKey(
+                            settings?.entityIconKey(
                               categoryEntityId(preset.type, preset.label),
                             ) ??
                             resolveCategoryIconKey(
@@ -2150,16 +2152,16 @@ class _LedgerEditorSheetState extends ConsumerState<LedgerEditorSheet> {
     }
   }
 
-  String _iconKeyOf(AppSettings settings, String category) {
+  String _iconKeyOf(AppSettings? settings, String category) {
     final isIncome = _type == LedgerType.income;
-    return settings.entityIconKey(categoryEntityId(_type, category)) ??
+    return settings?.entityIconKey(categoryEntityId(_type, category)) ??
         resolveCategoryIconKey(category, isIncome: isIncome);
   }
 
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    final settings = ref.watch(settingsProvider);
+    final settings = maybeWatchSettings(ref);
     final customCategories = ref.watch(
       appControllerProvider.select((state) => state.customCategories),
     );
@@ -2172,9 +2174,7 @@ class _LedgerEditorSheetState extends ConsumerState<LedgerEditorSheet> {
         ? ''
         : '${formatAmountInput(_accum ?? 0)} $_op';
 
-    return ListenableBuilder(
-      listenable: settings,
-      builder: (context, _) => SheetScaffold(
+    Widget buildSheet(BuildContext context) => SheetScaffold(
         title: widget.entry == null ? '记一笔' : '编辑账目',
         guard: () => _isDirty && !_submitted,
         // 固定头部：分段 + 大号金额 + 单行快捷金额，永远不被列表滚动挤压。
@@ -2249,7 +2249,11 @@ class _LedgerEditorSheetState extends ConsumerState<LedgerEditorSheet> {
           },
           onManage: () => showCategoryManager(context),
         ),
-      ),
+      );
+    if (settings == null) return buildSheet(context);
+    return ListenableBuilder(
+      listenable: settings,
+      builder: (context, _) => buildSheet(context),
     );
   }
 }

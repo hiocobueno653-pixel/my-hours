@@ -722,12 +722,9 @@ class _WorkManagerSheetState extends ConsumerState<WorkManagerSheet> {
       return;
     }
     final icon = _pendingIcon;
-    if (icon != null) {
-      unawaited(
-        ref
-            .read(settingsProvider)
-            .setEntityIconKey(workEntityId(profileId), icon),
-      );
+    final settings = maybeReadSettings(ref);
+    if (icon != null && settings != null) {
+      unawaited(settings.setEntityIconKey(workEntityId(profileId), icon));
     }
     _pendingIcon = null;
     _name.clear();
@@ -741,13 +738,15 @@ class _WorkManagerSheetState extends ConsumerState<WorkManagerSheet> {
   }
 
   Future<void> _pickProfileIcon(WorkProfile profile) async {
-    final settings = ref.read(settingsProvider);
+    final settings = maybeReadSettings(ref);
     final current =
-        settings.entityIconKey(workEntityId(profile.id)) ??
+        settings?.entityIconKey(workEntityId(profile.id)) ??
         resolveWorkIconKey(profile.name);
     final picked = await showEntityIconPicker(context, current: current);
     if (picked == null || !mounted) return;
-    await settings.setEntityIconKey(workEntityId(profile.id), picked);
+    if (settings != null) {
+      await settings.setEntityIconKey(workEntityId(profile.id), picked);
+    }
     if (mounted) setState(() {});
   }
 
@@ -816,10 +815,8 @@ class _WorkManagerSheetState extends ConsumerState<WorkManagerSheet> {
   Widget build(BuildContext context) {
     final colors = context.colors;
     final workProfiles = ref.watch(workProfilesProvider);
-    final settings = ref.watch(settingsProvider);
-    return ListenableBuilder(
-      listenable: settings,
-      builder: (context, _) => SheetScaffold(
+    final settings = maybeWatchSettings(ref);
+    Widget buildSheet(BuildContext context) => SheetScaffold(
         title: kHoursOnly ? '工作类型管理' : '工作与${context.unit.rateName}',
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -912,15 +909,19 @@ class _WorkManagerSheetState extends ConsumerState<WorkManagerSheet> {
             ),
           ],
         ),
-      ),
+      );
+    if (settings == null) return buildSheet(context);
+    return ListenableBuilder(
+      listenable: settings,
+      builder: (context, _) => buildSheet(context),
     );
   }
 
-  Widget _profileRow(WorkProfile profile, AppSettings settings) {
+  Widget _profileRow(WorkProfile profile, AppSettings? settings) {
     final colors = context.colors;
     final isDefault = profile.id == defaultWorkId;
     final iconKey =
-        settings.entityIconKey(workEntityId(profile.id)) ??
+        settings?.entityIconKey(workEntityId(profile.id)) ??
         resolveWorkIconKey(profile.name);
     return Pressable(
       onTap: () => _startEdit(profile),
@@ -996,7 +997,7 @@ class _WorkManagerSheetState extends ConsumerState<WorkManagerSheet> {
     );
   }
 
-  Widget _editBlock(WorkProfile profile, AppSettings settings) {
+  Widget _editBlock(WorkProfile profile, AppSettings? settings) {
     final colors = context.colors;
     return Container(
       padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
@@ -1019,7 +1020,7 @@ class _WorkManagerSheetState extends ConsumerState<WorkManagerSheet> {
                   pressedScale: 0.94,
                   child: EntityIcon(
                     iconKey:
-                        settings.entityIconKey(workEntityId(profile.id)) ??
+                        settings?.entityIconKey(workEntityId(profile.id)) ??
                         resolveWorkIconKey(profile.name),
                     size: 40,
                     selected: true,

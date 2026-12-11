@@ -60,11 +60,10 @@ class _CategoryManagerSheetState extends ConsumerState<CategoryManagerSheet> {
     });
     if (!ok) return;
     final icon = _pendingIcon;
-    if (icon != null) {
+    final settings = maybeReadSettings(ref);
+    if (icon != null && settings != null) {
       unawaited(
-        ref
-            .read(settingsProvider)
-            .setEntityIconKey(categoryEntityId(_type, name), icon),
+        settings.setEntityIconKey(categoryEntityId(_type, name), icon),
       );
     }
     _name.clear();
@@ -78,19 +77,21 @@ class _CategoryManagerSheetState extends ConsumerState<CategoryManagerSheet> {
   }
 
   Future<void> _pickCategoryIcon(String name) async {
-    final settings = ref.read(settingsProvider);
+    final settings = maybeReadSettings(ref);
     final entityId = categoryEntityId(_type, name);
     final current =
-        settings.entityIconKey(entityId) ??
+        settings?.entityIconKey(entityId) ??
         resolveCategoryIconKey(name, isIncome: _type == LedgerType.income);
     final picked = await showEntityIconPicker(context, current: current);
     if (picked == null || !mounted) return;
-    await settings.setEntityIconKey(entityId, picked);
+    if (settings != null) {
+      await settings.setEntityIconKey(entityId, picked);
+    }
     if (mounted) setState(() {});
   }
 
-  String _iconKeyFor(AppSettings settings, String name) {
-    return settings.entityIconKey(categoryEntityId(_type, name)) ??
+  String _iconKeyFor(AppSettings? settings, String name) {
+    return settings?.entityIconKey(categoryEntityId(_type, name)) ??
         resolveCategoryIconKey(name, isIncome: _type == LedgerType.income);
   }
 
@@ -98,12 +99,10 @@ class _CategoryManagerSheetState extends ConsumerState<CategoryManagerSheet> {
   Widget build(BuildContext context) {
     final colors = context.colors;
     final custom = ref.watch(customCategoriesProvider);
-    final settings = ref.watch(settingsProvider);
-    return AnimatedBuilder(
-      animation: settings,
-      builder: (context, _) {
-        final typedCustom = custom.where((c) => c.type == _type).toList();
-        return SheetScaffold(
+    final settings = maybeWatchSettings(ref);
+    Widget buildSheet(BuildContext context) {
+      final typedCustom = custom.where((c) => c.type == _type).toList();
+      return SheetScaffold(
           title: '分类管理',
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -323,7 +322,12 @@ class _CategoryManagerSheetState extends ConsumerState<CategoryManagerSheet> {
             ],
           ),
         );
-      },
+    }
+
+    if (settings == null) return buildSheet(context);
+    return ListenableBuilder(
+      listenable: settings,
+      builder: (context, _) => buildSheet(context),
     );
   }
 

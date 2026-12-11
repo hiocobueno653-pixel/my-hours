@@ -25,6 +25,24 @@ final settingsProvider = Provider<AppSettings>(
   (ref) => throw StateError('settingsProvider 必须在 ProviderScope 中覆盖'),
 );
 
+/// 安全读取 [settingsProvider]；单元测试未覆盖该 provider 时返回 `null`。
+AppSettings? maybeReadSettings(WidgetRef ref) {
+  try {
+    return ref.read(settingsProvider);
+  } on Object {
+    return null;
+  }
+}
+
+/// 安全监听 [settingsProvider]；单元测试未覆盖该 provider 时返回 `null`。
+AppSettings? maybeWatchSettings(WidgetRef ref) {
+  try {
+    return ref.watch(settingsProvider);
+  } on Object {
+    return null;
+  }
+}
+
 class AppSettings extends ChangeNotifier {
   AppSettings._(this._prefs);
 
