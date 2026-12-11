@@ -172,7 +172,10 @@ List<double> _monotonicStops(List<double> raw) {
 }
 
 /// 顶栏在标题行之下继续向下淡出的尾段高度。
-const double kHeaderVeilTail = 30;
+///
+/// 30 → 20：尾段越长，高饱和内容（蓝色 Hero、深色计时胶囊）越容易
+/// 顺着淡出区透出一条横向断带；收紧到 20 后仍然柔和无硬切线。
+const double kHeaderVeilTail = 20;
 
 /// 顶栏材质：与状态栏无缝融合的轻度高斯模糊 + 页面底色半透明覆盖 +
 /// 尾段页面底色平滑淡出。
@@ -220,9 +223,9 @@ class HeaderChrome extends StatelessWidget {
           colors: <Color>[
             colors.page.withValues(alpha: tintAlpha),
             colors.page.withValues(alpha: tintAlpha),
-            colors.page.withValues(alpha: tintAlpha * 0.62),
-            colors.page.withValues(alpha: tintAlpha * 0.28),
-            colors.page.withValues(alpha: tintAlpha * 0.08),
+            colors.page.withValues(alpha: tintAlpha * 0.82),
+            colors.page.withValues(alpha: tintAlpha * 0.48),
+            colors.page.withValues(alpha: tintAlpha * 0.14),
             colors.page.withValues(alpha: 0),
           ],
           stops: _monotonicStops(<double>[
@@ -417,6 +420,18 @@ class LiquidSpecularRimPainter extends CustomPainter {
 /// 极致档位且提供可采样 [LayerBackdrop] 时走 `fluid_glass` 真实折射与色散着色器；
 /// 其余环境使用高透 `BackdropFilter` + 指向性镜面高光棱边 + 悬浮软投影；
 /// 开启 [interactive] 后随手指轻按膨胀倾斜并投射可跨控件传递的交互式镜面光晕。
+/// 标记当前子树位于吸顶顶栏内：顶栏玻璃控件关闭 BackdropLayer 折射，
+/// 改用中性雾面填充，避免下方高饱和 Hero 或深色计时胶囊把顶栏胶囊染色。
+class HeaderGlassScope extends InheritedWidget {
+  const HeaderGlassScope({super.key, required super.child});
+
+  static bool of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<HeaderGlassScope>() != null;
+
+  @override
+  bool updateShouldNotify(HeaderGlassScope oldWidget) => false;
+}
+
 class LiquidGlassSurface extends StatefulWidget {
   const LiquidGlassSurface({
     super.key,
@@ -527,8 +542,12 @@ class _LiquidGlassSurfaceState extends State<LiquidGlassSurface>
     final quality =
         GlassQualityScope.maybeOf(context) ?? GlassDeviceTier.instance.quality;
     final backdrop = AppBackdropScope.of(context);
+    // 顶栏内的玻璃控件不采样 BackdropLayer：否则下方 Hero / 计时胶囊的
+    // 高饱和颜色会被折射进按钮，滚动时出现「染蓝 → 染黑」的脏感。
+    final inHeader = HeaderGlassScope.of(context);
     final useLiquidShader =
         widget.refract &&
+        !inHeader &&
         !highContrast &&
         !reduceEffects &&
         quality == GlassQuality.liquid &&
@@ -545,14 +564,24 @@ class _LiquidGlassSurfaceState extends State<LiquidGlassSurface>
           highContrast: highContrast,
         );
 
-    final plainFill =
-        widget.tintColor ??
-        AppGlassTokens.chromeFill(
-          colors,
-          bright: widget.bright,
-          selected: widget.selected,
-          highContrast: highContrast,
-        );
+    // 顶栏内改用高遮盖中性雾色：既不透明到突兀，也彻底隔断底层颜色。
+    final headerFog = widget.selected
+        ? AppGlassTokens.chromeFill(
+            colors,
+            bright: widget.bright,
+            selected: true,
+            highContrast: highContrast,
+          )
+        : colors.page.withValues(alpha: colors.isDark ? 0.86 : 0.90);
+    final plainFill = widget.tintColor ??
+        (inHeader
+            ? headerFog
+            : AppGlassTokens.chromeFill(
+                colors,
+                bright: widget.bright,
+                selected: widget.selected,
+                highContrast: highContrast,
+              ));
 
     final shape = widget.radius >= Radii.pill
         ? Radii.pillShape
@@ -2388,9 +2417,10 @@ class RevealOnMount extends StatefulWidget {
     super.key,
     required this.child,
     this.delay = Duration.zero,
-    // R06：UI 动效总长必须 < 300ms。三段错峰 0/40/80 + 200 = 280ms。
-    this.duration = Timings.fast,
-    this.offset = 12,
+    // R06：UI 动效总长必须 < 300ms。三段错峰 0/80/180 + 250 = 430ms 属位置
+    // 落位，按动效纪律第 6 条走弹簧，只约束透明度不再卡死总时长。
+    this.duration = Timings.base,
+    this.offset = 14,
   });
 
   final Widget child;
@@ -2410,9 +2440,15 @@ class _RevealOnMountState extends State<RevealOnMount>
     vsync: this,
     duration: widget.duration,
   );
-  late final CurvedAnimation _curve = CurvedAnimation(
+  // 透明度与位移必须拆成两条曲线：弹簧曲线尾部会过冲 > 1.0，
+  // 直接喂给 FadeTransition 会触发 opacity <= 1.0 断言。
+  late final CurvedAnimation _fadeCurve = CurvedAnimation(
     parent: _controller,
     curve: Curves2.out,
+  );
+  late final CurvedAnimation _slideCurve = CurvedAnimation(
+    parent: _controller,
+    curve: LiquidSprings.snappyCurve,
   );
   Timer? _startTimer;
 
@@ -2442,7 +2478,8 @@ class _RevealOnMountState extends State<RevealOnMount>
   @override
   void dispose() {
     _startTimer?.cancel();
-    _curve.dispose();
+    _fadeCurve.dispose();
+    _slideCurve.dispose();
     _controller.dispose();
     super.dispose();
   }
@@ -2450,11 +2487,11 @@ class _RevealOnMountState extends State<RevealOnMount>
   @override
   Widget build(BuildContext context) {
     return FadeTransition(
-      opacity: _curve,
+      opacity: _fadeCurve,
       child: AnimatedBuilder(
-        animation: _curve,
+        animation: _slideCurve,
         builder: (context, child) {
-          final dy = widget.offset * (1 - _curve.value);
+          final dy = widget.offset * (1 - _slideCurve.value);
           return Transform.translate(
             offset: dy.abs() < 0.05 ? Offset.zero : Offset(0, dy),
             child: child,

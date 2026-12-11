@@ -477,12 +477,12 @@ class _FlClashTabViewState extends State<_FlClashTabView> {
       _pageController.jumpToPage(adjacent);
     }
 
+    // 两种模式统一走干脆轻弹曲线：滑动模式只保留 14% 方向视差（见
+    // _FlClashTabPageState.build 的 FractionalTranslation），不再整屏横推。
     await _pageController.animateToPage(
       target,
-      duration: widget.slide ? Timings.slow : Timings.fast,
-      curve: widget.slide
-          ? LiquidSprings.smoothCurve
-          : LiquidSprings.snappyCurve,
+      duration: widget.slide ? Timings.base : Timings.fast,
+      curve: LiquidSprings.snappyCurve,
     );
     if (mounted && token == _transitionToken && _order != null) {
       setState(() => _order = null);
@@ -571,10 +571,17 @@ class _FlClashTabPageState extends State<_FlClashTabPage>
     final absDelta = delta.abs();
     final moving = !_disableAnimations && absDelta > 0.001 && absDelta < 0.999;
     _snapshot.allowSnapshotting = moving;
-    if (widget.fadeMode && !_disableAnimations) {
+    if (_disableAnimations) {
+      _fadeAnimation.setValue(1.0);
+    } else if (widget.fadeMode) {
       _fadeAnimation.setValue((1.0 - absDelta).clamp(0.0, 1.0));
     } else {
-      _fadeAnimation.setValue(1.0);
+      // 滑动模式的视差只有 14%，弹簧曲线的尾部微过冲会让旧页在落定瞬间
+      // 反向多走一点（透明度抖动）；先把 < 0.03 的残留归零再算淡化。
+      final effectiveDelta = ((absDelta - 0.03) / 0.97).clamp(0.0, 1.0);
+      _fadeAnimation.setValue(
+        math.pow(1.0 - effectiveDelta, 1.6).toDouble(),
+      );
     }
     if (_moving != moving) {
       _moving = moving;
@@ -641,14 +648,19 @@ class _FlClashTabPageState extends State<_FlClashTabPage>
       ),
     );
 
-    if (!widget.fadeMode || disable) return gated;
+    if (disable) return gated;
 
     return AnimatedBuilder(
       animation: widget.controller,
       child: FadeTransition(opacity: _fadeAnimation, child: gated),
       builder: (context, child) {
+        // 滑动模式：PageView 已经位移 100%，反向抵消 86% → 净剩 14%
+        // 方向视差；淡入模式抵消 100% → 原地纯淡入。
         return FractionalTranslation(
-          translation: Offset(_currentDelta(), 0),
+          translation: Offset(
+            _currentDelta() * (widget.fadeMode ? 1.0 : 0.86),
+            0,
+          ),
           child: child,
         );
       },

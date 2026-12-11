@@ -490,12 +490,17 @@ HeroSurface heroSurface(AppColors colors, AppColorStyle style) {
 }
 
 HeroSurface _saturatedHero(AppColors colors) {
-  final primary = colors.primary;
+  // 温和降饱和：直接往渐变里掺白会同时抬高亮度、压低白字对比度，
+  // 所以走 HSL 只收 20% 饱和度并保持明度，白字对比度反而更高更耐看。
+  final hsl = HSLColor.fromColor(colors.primary);
+  final toned = hsl
+      .withSaturation((hsl.saturation * 0.80).clamp(0.0, 1.0))
+      .toColor();
   final ink = colors.onPrimary;
   return HeroSurface(
     gradient: [
-      Color.lerp(primary, Colors.white, 0.08)!,
-      Color.lerp(primary, const Color(0xFF0B1220), 0.20)!,
+      Color.lerp(toned, Colors.white, 0.06)!,
+      Color.lerp(toned, const Color(0xFF0B1220), 0.18)!,
     ],
     foreground: ink,
     foreground2: ink.withValues(alpha: 0.84),
@@ -503,7 +508,7 @@ HeroSurface _saturatedHero(AppColors colors) {
     stroke: ink.withValues(alpha: 0.26),
     well: ink.withValues(alpha: 0.16),
     accent: ink,
-    shadow: Color.lerp(primary, Colors.black, 0.24)!.withValues(alpha: 0.30),
+    shadow: Color.lerp(toned, Colors.black, 0.24)!.withValues(alpha: 0.20),
     onSaturated: true,
   );
 }

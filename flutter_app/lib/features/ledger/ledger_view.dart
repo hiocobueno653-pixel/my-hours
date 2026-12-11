@@ -353,63 +353,72 @@ class _LedgerViewState extends ConsumerState<LedgerView> {
                     ),
                     const SizedBox(height: Gaps.sm),
                   ],
+                  // 首进错峰：结余卡先落位，筛选行与空态依次浮入。
+                  // 只包区块级 widget，明细 SliverList 的每一行绝不包。
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: Gaps.lg),
                     child: RepaintBoundary(
-                      child: _BalanceSummaryCard(
-                        month: month,
-                        summary: summary,
-                        budget: budget,
-                        entryCount: baseEntries.length,
-                        todayCount: todayEntries.length,
-                        todayIncome: todayIncome,
-                        todayExpense: todayExpense,
-                        onOpenBudget: () => showBudgetPanel(context),
+                      child: RevealOnMount(
+                        delay: Duration.zero,
+                        child: _BalanceSummaryCard(
+                          month: month,
+                          summary: summary,
+                          budget: budget,
+                          entryCount: baseEntries.length,
+                          todayCount: todayEntries.length,
+                          todayIncome: todayIncome,
+                          todayExpense: todayExpense,
+                          onOpenBudget: () => showBudgetPanel(context),
+                        ),
                       ),
                     ),
                   ),
                   const SizedBox(height: Gaps.cardGap),
-                  SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    physics: const BouncingScrollPhysics(),
-                    padding: const EdgeInsets.symmetric(horizontal: Gaps.lg),
-                    child: Row(
-                      children: [
-                        for (
-                          var index = 0;
-                          index < filterChips.length;
-                          index++
-                        ) ...[
-                          if (index == 3)
-                            Container(
-                              width: 1,
-                              height: 16,
-                              margin: const EdgeInsets.only(right: 8),
-                              color: context.colors.divider,
-                            ),
-                          Padding(
-                            padding: EdgeInsets.only(
-                              right: index == filterChips.length - 1 ? 0 : 6,
-                            ),
-                            child: _FilterChipPill(
-                              label: filterChips[index].label,
-                              icon: filterChips[index].type == null
-                                  ? null
-                                  : _categoryVisual(
-                                      filterChips[index].label,
-                                      filterChips[index].type ==
-                                          LedgerType.income,
-                                      context.colors,
-                                    ).icon,
-                              selected:
-                                  _categoryFilter == filterChips[index].key,
-                              onTap: () => setState(
-                                () => _categoryFilter = filterChips[index].key,
+                  RevealOnMount(
+                    delay: Timings.instant,
+                    child: SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      physics: const BouncingScrollPhysics(),
+                      padding: const EdgeInsets.symmetric(horizontal: Gaps.lg),
+                      child: Row(
+                        children: [
+                          for (
+                            var index = 0;
+                            index < filterChips.length;
+                            index++
+                          ) ...[
+                            if (index == 3)
+                              Container(
+                                width: 1,
+                                height: 16,
+                                margin: const EdgeInsets.only(right: 8),
+                                color: context.colors.divider,
+                              ),
+                            Padding(
+                              padding: EdgeInsets.only(
+                                right: index == filterChips.length - 1 ? 0 : 6,
+                              ),
+                              child: _FilterChipPill(
+                                label: filterChips[index].label,
+                                icon: filterChips[index].type == null
+                                    ? null
+                                    : _categoryVisual(
+                                        filterChips[index].label,
+                                        filterChips[index].type ==
+                                            LedgerType.income,
+                                        context.colors,
+                                      ).icon,
+                                selected:
+                                    _categoryFilter == filterChips[index].key,
+                                onTap: () => setState(
+                                  () =>
+                                      _categoryFilter = filterChips[index].key,
+                                ),
                               ),
                             ),
-                          ),
+                          ],
                         ],
-                      ],
+                      ),
                     ),
                   ),
                   if (hasActiveFilter && monthEntries.isNotEmpty) ...[
@@ -445,32 +454,35 @@ class _LedgerViewState extends ConsumerState<LedgerView> {
                 pageBottomInset(context),
               ),
               sliver: SliverToBoxAdapter(
-                child: GlassCard(
-                  child: EmptyState(
-                    title: baseEntries.isEmpty
-                        ? '${formatMonthLabel(month)} 还没有账目'
-                        : '没有匹配的账目',
-                    description: baseEntries.isEmpty
-                        ? '记录日常开销、外快或从${context.unit.quantity}页结算工资。'
-                        : '换个关键词或筛选条件试试。',
-                    action: baseEntries.isEmpty
-                        ? PrimaryButton(
-                            label: '记一笔',
-                            icon: Icons.add_rounded,
-                            onPressed: () => showLedgerEditor(context),
-                          )
-                        : GhostButton(
-                            label: '清除筛选',
-                            onPressed: () {
-                              _searchTimer?.cancel();
-                              _search.clear();
-                              setState(() {
-                                _categoryFilter = '';
-                                _searchQuery = '';
-                                _searching = false;
-                              });
-                            },
-                          ),
+                child: RevealOnMount(
+                  delay: Timings.micro,
+                  child: GlassCard(
+                    child: EmptyState(
+                      title: baseEntries.isEmpty
+                          ? '${formatMonthLabel(month)} 还没有账目'
+                          : '没有匹配的账目',
+                      description: baseEntries.isEmpty
+                          ? '记录日常开销、外快或从${context.unit.quantity}页结算工资。'
+                          : '换个关键词或筛选条件试试。',
+                      action: baseEntries.isEmpty
+                          ? PrimaryButton(
+                              label: '记一笔',
+                              icon: Icons.add_rounded,
+                              onPressed: () => showLedgerEditor(context),
+                            )
+                          : GhostButton(
+                              label: '清除筛选',
+                              onPressed: () {
+                                _searchTimer?.cancel();
+                                _search.clear();
+                                setState(() {
+                                  _categoryFilter = '';
+                                  _searchQuery = '';
+                                  _searching = false;
+                                });
+                              },
+                            ),
+                    ),
                   ),
                 ),
               ),
@@ -2004,6 +2016,7 @@ class _EditorToolbar extends StatelessWidget {
     );
   }
 }
+
 /// 居中超大号无框金额：等宽大数字是绝对焦点。
 class _AmountDisplay extends StatelessWidget {
   const _AmountDisplay({required this.operand, required this.expression});
@@ -2093,7 +2106,8 @@ class _CategoryGrid extends StatelessWidget {
         return GridView.builder(
           itemCount: count,
           shrinkWrap: true,
-          padding: EdgeInsets.zero,
+          // 上留 6 下留 8：首行选中蓝圈不再被 GridView 边界硬切。
+          padding: const EdgeInsets.only(top: 6, bottom: 8),
           physics: const NeverScrollableScrollPhysics(),
           gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
             crossAxisCount: columns,

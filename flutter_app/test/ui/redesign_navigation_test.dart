@@ -72,7 +72,7 @@ void main() {
       find.descendant(of: dock, matching: find.text('统计')).first,
     );
     await tester.pumpAndSettle();
-    expect(find.text('全年工时'), findsOneWidget);
+    expect(find.byKey(const ValueKey('stats-year-hero')), findsOneWidget);
 
     await tester.tap(
       find.descendant(of: dock, matching: find.text('我的')).first,

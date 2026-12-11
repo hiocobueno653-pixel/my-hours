@@ -30,6 +30,10 @@ import 'package:flutter/physics.dart';
 ///    状态指示 / 防止突变 / 解释 / 惊喜。答不出就删。
 /// 5. **系统级「移除动画」优先**（R35）：时长走 `motionDuration`，或在
 ///    `MediaQuery.maybeDisableAnimationsOf` 为真时直接给终态。
+/// 6. **位置与缩放允许轻弹**：主交互（切 Tab、区块入场落位、数字切换、
+///    按压回弹）使用 `LiquidSprings.snappy` / `bouncy`（bounce ≤ 0.22）；
+///    透明度仍严格不做过冲（`Curves2.out`）。R06「总长 < 300ms」仅约束
+///    纯淡化，物理弹簧按其参数自然落定。
 abstract final class Timings {
   /// 状态切换。
   static const Duration instant = Duration(milliseconds: 80);

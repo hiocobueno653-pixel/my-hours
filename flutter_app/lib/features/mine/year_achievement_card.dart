@@ -148,6 +148,15 @@ class _YearAchievementCardState extends ConsumerState<YearAchievementCard>
   bool _disableAnimations = false;
 
   @override
+  void initState() {
+    super.initState();
+    // 监听只在挂载时挂一次；过去每拖一次都 addListener 且从不移除，
+    // 拖 N 次后每帧要跑 N 倍回调。
+    _tiltX.addListener(_syncTilt);
+    _tiltY.addListener(_syncTilt);
+  }
+
+  @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     _disableAnimations = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
@@ -155,6 +164,8 @@ class _YearAchievementCardState extends ConsumerState<YearAchievementCard>
 
   @override
   void dispose() {
+    _tiltX.removeListener(_syncTilt);
+    _tiltY.removeListener(_syncTilt);
     _tiltX.dispose();
     _tiltY.dispose();
     _tilt.dispose();
@@ -163,6 +174,9 @@ class _YearAchievementCardState extends ConsumerState<YearAchievementCard>
 
   void _onPanUpdate(DragUpdateDetails details) {
     if (_disableAnimations) return;
+    // 回弹途中再次按下滑动：立刻停住仿真，手势无缝接管。
+    _tiltX.stop();
+    _tiltY.stop();
     _tiltX.value = (_tiltX.value + details.delta.dy / 90).clamp(-1.0, 1.0);
     _tiltY.value = (_tiltY.value + details.delta.dx / 90).clamp(-1.0, 1.0);
     _tilt.value = Offset(_tiltY.value, _tiltX.value);
@@ -178,8 +192,6 @@ class _YearAchievementCardState extends ConsumerState<YearAchievementCard>
     _tiltY.animateWith(
       SpringSimulation(LiquidSprings.fluid, _tiltY.value, 0, vx),
     );
-    _tiltX.addListener(_syncTilt);
-    _tiltY.addListener(_syncTilt);
   }
 
   void _syncTilt() => _tilt.value = Offset(_tiltY.value, _tiltX.value);
@@ -362,8 +374,9 @@ class _CardFront extends StatelessWidget {
               child: FittedBox(
                 fit: BoxFit.scaleDown,
                 alignment: Alignment.centerLeft,
-                child: Text(
-                  formatHoursValue(data.totalHours),
+                child: AnimatedNumericText(
+                  value: data.totalHours,
+                  formatter: (v) => formatHoursValue(v.toDouble()),
                   style: TextStyle(
                     color: palette.ink,
                     fontSize: 46,
