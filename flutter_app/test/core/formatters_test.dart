@@ -14,4 +14,10 @@ void main() {
     expect(formatAmount(double.infinity, withSymbol: true), '¥—');
     expect(formatAmountInput(double.nan), '');
   });
+
+  test('负金额带货币符号时负号位于 ¥ 之前', () {
+    expect(formatAmount(-500, withSymbol: true), '-¥500');
+    expect(formatAmount(-1234.5, withSymbol: true), '-¥1,234.5');
+    expect(formatAmount(-500), '-500');
+  });
 }

@@ -71,6 +71,15 @@ class _StatsPageState extends ConsumerState<StatsPage> {
       (point) => point.income > 0 || point.expense > 0,
     );
     final selectedMonth = ref.watch(selectedMonthProvider);
+    ref.listen<String>(selectedMonthProvider, (previous, next) {
+      final parsed = parseMonthKey(next);
+      if (parsed != null && parsed.year != _year) {
+        setState(() {
+          _yearDir = (parsed.year - _year).sign;
+          _year = parsed.year.clamp(_minYear, _maxYear).toInt();
+        });
+      }
+    });
     final categoryMonth =
         '$_year-${(parseMonthKey(selectedMonth)?.month ?? DateTime.now().month).toString().padLeft(2, '0')}';
     final allCategories = getMonthCategoryTotals(entries, categoryMonth);
@@ -130,29 +139,34 @@ class _StatsPageState extends ConsumerState<StatsPage> {
                     disableAnimations:
                         MediaQuery.maybeDisableAnimationsOf(context) ?? false,
                   ),
+                  switchInCurve: Curves2.linear,
+                  switchOutCurve: Curves2.linear,
                   layoutBuilder: (currentChild, previousChildren) => Stack(
                     alignment: Alignment.topCenter,
                     children: [...previousChildren, ?currentChild],
                   ),
-                  // 旧卡先退、新卡后进，配合水平位移表达年份方向。
+                  // 旧卡先退、新卡后进，配合水平位移表达年份方向；
+                  // 用 drive(CurveTween) 避免每次重建泄漏 CurvedAnimation 监听器。
                   transitionBuilder: (child, animation) {
                     final disable =
                         MediaQuery.maybeDisableAnimationsOf(context) ?? false;
                     if (disable) return child;
-                    final fade = CurvedAnimation(
-                      parent: animation,
-                      curve: const Interval(0.50, 1.0, curve: Curves2.out),
+                    final isCurrent =
+                        child.key == ValueKey('stats-year-card-$_year');
+                    final fade = animation.drive(
+                      CurveTween(
+                        curve: const Interval(0.50, 1.0, curve: Curves2.out),
+                      ),
                     );
-                    final slide =
-                        Tween<Offset>(
-                          begin: Offset(0.08 * _yearDir, 0),
-                          end: Offset.zero,
-                        ).animate(
-                          CurvedAnimation(
-                            parent: animation,
-                            curve: LiquidSprings.snappyCurve,
-                          ),
-                        );
+                    final offsetSign = isCurrent ? _yearDir : -_yearDir;
+                    final slide = Tween<Offset>(
+                      begin: Offset(0.08 * offsetSign, 0),
+                      end: Offset.zero,
+                    ).animate(
+                      animation.drive(
+                        CurveTween(curve: LiquidSprings.snappyCurve),
+                      ),
+                    );
                     return FadeTransition(
                       opacity: fade,
                       child: SlideTransition(position: slide, child: child),
@@ -231,7 +245,7 @@ class _StatsPageState extends ConsumerState<StatsPage> {
                           _ChartEmptyHint(
                             icon: Icons.auto_graph_rounded,
                             title: '还没有${context.unit.quantity}趋势',
-                            detail: '记录工时后，这里会显示全年走势。',
+                            detail: '记录${context.unit.quantity}后，这里会显示全年走势。',
                             color: colors.primary,
                           ),
                       ],
@@ -417,13 +431,12 @@ class _StatsPageState extends ConsumerState<StatsPage> {
                                         -1,
                                       );
                                       final nextParsed = parseMonthKey(next);
-                                      if (nextParsed != null) {
-                                        setState(
-                                          () => _year = nextParsed.year
-                                              .clamp(_minYear, _maxYear)
-                                              .toInt(),
-                                        );
-                                      }
+                                      if (nextParsed == null) return;
+                                      setState(
+                                        () => _year = nextParsed.year
+                                            .clamp(_minYear, _maxYear)
+                                            .toInt(),
+                                      );
                                       ref
                                           .read(selectedMonthProvider.notifier)
                                           .setMonth(next);
@@ -456,13 +469,12 @@ class _StatsPageState extends ConsumerState<StatsPage> {
                                     onTap: () {
                                       final next = shiftMonth(categoryMonth, 1);
                                       final nextParsed = parseMonthKey(next);
-                                      if (nextParsed != null) {
-                                        setState(
-                                          () => _year = nextParsed.year
-                                              .clamp(_minYear, _maxYear)
-                                              .toInt(),
-                                        );
-                                      }
+                                      if (nextParsed == null) return;
+                                      setState(
+                                        () => _year = nextParsed.year
+                                            .clamp(_minYear, _maxYear)
+                                            .toInt(),
+                                      );
                                       ref
                                           .read(selectedMonthProvider.notifier)
                                           .setMonth(next);
@@ -687,14 +699,21 @@ class _WorkBreakdownBar extends StatelessWidget {
           ),
         ),
         const SizedBox(width: 8),
-        Text(
-          '${formatHoursValue(row.hours)}$unitName'
-          '${!kHoursOnly && row.pay > 0 ? ' · ${formatAmount(row.pay, withSymbol: true)}' : ''}',
-          style: TextStyle(
-            fontSize: 12.5,
-            fontWeight: FontWeight.w600,
-            color: colors.text,
-            fontFeatures: tabularFigures,
+        Flexible(
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerRight,
+            child: Text(
+              '${formatHoursValue(row.hours)}$unitName'
+              '${!kHoursOnly && row.pay > 0 ? ' · ${formatAmount(row.pay, withSymbol: true)}' : ''}',
+              maxLines: 1,
+              style: TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w600,
+                color: colors.text,
+                fontFeatures: tabularFigures,
+              ),
+            ),
           ),
         ),
       ],
@@ -872,11 +891,15 @@ class _YearMetric extends StatelessWidget {
                 ),
                 const SizedBox(width: 5),
               ],
-              Text(
-                label,
-                style: TextStyle(
-                  fontSize: 11.5,
-                  color: labelColor ?? colors.text3,
+              Flexible(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    color: labelColor ?? colors.text3,
+                  ),
                 ),
               ),
             ],
@@ -949,6 +972,7 @@ class _YearLedgerStrip extends StatelessWidget {
                 labelColor: colors.text3,
                 compact: true,
               ),
+              const SizedBox(width: 8),
               _YearMetric(
                 label: '全年支出',
                 dotColor: colors.expense,
@@ -959,6 +983,7 @@ class _YearLedgerStrip extends StatelessWidget {
                 labelColor: colors.text3,
                 compact: true,
               ),
+              const SizedBox(width: 8),
               _YearMetric(
                 label: '年度净结余',
                 dotColor: colors.primary,
@@ -1018,39 +1043,42 @@ class _ChartEmptyHint extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    return SizedBox(
-      height: 116,
+    return ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 116),
       child: Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              width: 38,
-              height: 38,
-              decoration: ShapeDecoration(
-                color: colors.isDark
-                    ? const Color(0xFF1E293B)
-                    : const Color(0xFFF1F3F7),
-                shape: Radii.shape(12),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 38,
+                height: 38,
+                decoration: ShapeDecoration(
+                  color: colors.isDark
+                      ? colors.block
+                      : const Color(0xFFF1F3F7),
+                  shape: Radii.shape(12),
+                ),
+                child: Icon(icon, size: 19, color: colors.text2),
               ),
-              child: Icon(icon, size: 19, color: colors.text2),
-            ),
-            const SizedBox(height: 9),
-            Text(
-              title,
-              style: TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.w600,
-                color: colors.text,
+              const SizedBox(height: 9),
+              Text(
+                title,
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  color: colors.text,
+                ),
               ),
-            ),
-            const SizedBox(height: 3),
-            Text(
-              detail,
-              textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 11.5, color: colors.text3),
-            ),
-          ],
+              const SizedBox(height: 3),
+              Text(
+                detail,
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 11.5, color: colors.text3),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -1078,12 +1106,15 @@ String? _buildMoodReflection(List<LedgerEntry> entries, String yearMonth) {
   final joyfulPct = ((joyfulAmount / totalAmount) * 100).round().clamp(0, 100);
   final regretPct = ((regretAmount / totalAmount) * 100).round().clamp(0, 100);
   if (joyfulPct >= 50) {
-    return '本月 $joyfulPct% 的花销都让你感到很满足';
+    return '本月 $joyfulPct% 的花销标记为超满足';
   }
   if (regretPct >= 40) {
-    return '本月有 $regretPct% 的花销带点小后悔，下回买前慢三秒就好';
+    return '本月有 $regretPct% 的花销标记为小后悔';
   }
-  return '本月记下 $count 笔消费心情，其中 $joyfulPct% 的花销让你感到很满足';
+  if (joyfulPct == 0 && regretPct == 0) {
+    return '本月共标记 $count 笔消费心情，整体消费平稳';
+  }
+  return '本月共标记 $count 笔消费心情，其中 $joyfulPct% 为超满足';
 }
 
 /// 本月变现对照：应得 / 已结算工资 vs 支出 / 结余 + 「心愿锚点」进度与工时换算。
@@ -1110,9 +1141,9 @@ class _MonthNarrativeCard extends StatelessWidget {
   final double effectiveHourlyRate;
   final VoidCallback onOpenBudget;
 
-  String get _narrative {
+  String _narrativeFor(MeasureUnit unit) {
     if (earned <= 0) {
-      return '记录工时并设置时薪后，这里会显示工资与支出的对照。';
+      return '记录${unit.quantity}并设置${unit.rateName}后，这里会显示工资与支出的对照。';
     }
     if (expense <= 0) {
       return '本月还没有支出，工资全部留存。';
@@ -1144,7 +1175,7 @@ class _MonthNarrativeCard extends StatelessWidget {
                 shape: Radii.shape(11),
               ),
               child: Icon(
-                Icons.auto_awesome_rounded,
+                Icons.flag_outlined,
                 size: 18,
                 color: colors.primary,
               ),
@@ -1165,7 +1196,7 @@ class _MonthNarrativeCard extends StatelessWidget {
                   ),
                   const SizedBox(height: 2),
                   Text(
-                    '设个时薪或本月心愿，让每一小时都有奔头',
+                    '设置${context.unit.rateName}或本月心愿，直观跟踪达成进度',
                     maxLines: 2,
                     style: TextStyle(
                       fontSize: 11.5,
@@ -1325,10 +1356,10 @@ class _MonthNarrativeCard extends StatelessWidget {
                     const SizedBox(height: 6),
                     Text(
                       wishRemaining <= 0
-                          ? '心愿「$wishName」已攒够，随时可以兑现这份奖励'
+                          ? '心愿「$wishName」目标已达成'
                           : wishHoursLeft != null
-                          ? '距离实现「$wishName」还差约 ${wishHoursLeft.toStringAsFixed(1)} ${context.unit.name}'
-                          : '距离实现「$wishName」还差 ${formatAmount(wishRemaining, withSymbol: true)}',
+                          ? '距离「$wishName」还差约 ${wishHoursLeft.toStringAsFixed(1)} ${context.unit.name}'
+                          : '距离「$wishName」还差 ${formatAmount(wishRemaining, withSymbol: true)}',
                       style: TextStyle(
                         fontSize: 11.5,
                         color: colors.text2,
@@ -1348,7 +1379,7 @@ class _MonthNarrativeCard extends StatelessWidget {
             children: [
               Expanded(
                 child: Text(
-                  _narrative,
+                  _narrativeFor(context.unit),
                   style: TextStyle(
                     fontSize: 12,
                     color: colors.text2,

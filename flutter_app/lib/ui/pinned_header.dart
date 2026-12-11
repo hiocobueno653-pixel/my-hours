@@ -493,15 +493,23 @@ class _MorphingSearchHeaderState extends State<MorphingSearchHeader> {
                   Timings.base,
                   disableAnimations: disable,
                 ),
-                switchInCurve: LiquidSprings.bouncyCurve,
-                switchOutCurve: LiquidSprings.snappyCurve,
+                switchInCurve: Curves2.linear,
+                switchOutCurve: Curves2.linear,
                 transitionBuilder: (child, animation) {
                   if (disable) return child;
+                  final entering = widget.searching
+                      ? child.key == const ValueKey('header-search-active')
+                      : child.key == const ValueKey('header-search-idle');
                   final fade = animation.drive(CurveTween(curve: Curves2.out));
-                  final scale = Tween<double>(
-                    begin: 0.92,
-                    end: 1.0,
-                  ).animate(animation);
+                  final scale = Tween<double>(begin: 0.92, end: 1.0).animate(
+                    animation.drive(
+                      CurveTween(
+                        curve: entering
+                            ? LiquidSprings.bouncyCurve
+                            : Curves2.out,
+                      ),
+                    ),
+                  );
                   return FadeTransition(
                     opacity: fade,
                     child: ScaleTransition(
@@ -519,7 +527,7 @@ class _MorphingSearchHeaderState extends State<MorphingSearchHeader> {
                             child: LiquidGlassSurface(
                               height: 44,
                               radius: Radii.pill,
-                              interactive: true,
+                              interactive: false,
                               padding: const EdgeInsets.symmetric(
                                 horizontal: 14,
                               ),
@@ -534,7 +542,9 @@ class _MorphingSearchHeaderState extends State<MorphingSearchHeader> {
                                   Expanded(
                                     child: TextField(
                                       controller: widget.controller,
-                                      focusNode: _focusNode,
+                                      focusNode: widget.searching
+                                          ? _focusNode
+                                          : null,
                                       onChanged: widget.onQueryChanged,
                                       textInputAction: TextInputAction.search,
                                       style: TextStyle(
@@ -556,19 +566,26 @@ class _MorphingSearchHeaderState extends State<MorphingSearchHeader> {
                                       ),
                                     ),
                                   ),
-                                  if (widget.controller.text.isNotEmpty)
-                                    Pressable(
-                                      onTap: widget.onClearQuery,
-                                      shape: Radii.pillShape,
-                                      child: Padding(
-                                        padding: const EdgeInsets.all(4),
-                                        child: Icon(
-                                          Icons.cancel_rounded,
-                                          size: 18,
-                                          color: colors.text3,
+                                  ValueListenableBuilder<TextEditingValue>(
+                                    valueListenable: widget.controller,
+                                    builder: (context, value, _) {
+                                      if (value.text.isEmpty) {
+                                        return const SizedBox.shrink();
+                                      }
+                                      return Pressable(
+                                        onTap: widget.onClearQuery,
+                                        shape: Radii.pillShape,
+                                        child: Padding(
+                                          padding: const EdgeInsets.all(4),
+                                          child: Icon(
+                                            Icons.cancel_rounded,
+                                            size: 18,
+                                            color: colors.text3,
+                                          ),
                                         ),
-                                      ),
-                                    ),
+                                      );
+                                    },
+                                  ),
                                 ],
                               ),
                             ),

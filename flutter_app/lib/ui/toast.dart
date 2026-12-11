@@ -7,7 +7,7 @@
 library;
 
 import 'dart:async';
-import 'dart:ui' show ImageFilter;
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
@@ -39,9 +39,27 @@ class AppToastRouteObserver extends NavigatorObserver {
   }
 }
 
+class _ToastHandle {
+  _ToastHandle(this.entry);
+
+  final OverlayEntry entry;
+  bool removed = false;
+
+  void removeOnce() {
+    if (removed) return;
+    removed = true;
+    try {
+      entry.remove();
+    } on Object {
+      // Overlay 可能已被测试框架或宿主路由销毁，静默兜底。
+    }
+    entry.dispose();
+  }
+}
+
 /// 全站轻量悬浮提示管理器。
 abstract final class AppToast {
-  static OverlayEntry? _entry;
+  static _ToastHandle? _handle;
   static VoidCallback? _dismissCurrent;
 
   /// 展示居中悬浮轻量胶囊提示，默认 2.2s 自动淡出。
@@ -58,24 +76,25 @@ abstract final class AppToast {
     if (overlay == null) return;
     dismiss();
 
-    late final OverlayEntry entry;
-    entry = OverlayEntry(
+    late final _ToastHandle handle;
+    final entry = OverlayEntry(
       builder: (overlayContext) => _FloatingPillToast(
         message: trimmed,
         tone: tone,
         icon: icon,
         duration: duration,
         onBindDismiss: (fn) {
-          if (_entry == entry) _dismissCurrent = fn;
+          if (_handle == handle) _dismissCurrent = fn;
         },
-        onFinished: () => _removeEntry(entry),
+        onFinished: () => _removeHandle(handle),
       ),
     );
-    _entry = entry;
+    handle = _ToastHandle(entry);
+    _handle = handle;
     overlay.insert(entry);
   }
 
-  /// 展示「收工回执」温柔悬浮微卡：3.5s 自动收起，支持上滑或轻点关闭。
+  /// 展示「收工回执」悬浮微卡：3.5s 自动收起，支持下滑或轻点关闭。
   static void showWorkReceipt(
     BuildContext context, {
     required String headline,
@@ -87,31 +106,30 @@ abstract final class AppToast {
     if (overlay == null) return;
     dismiss();
 
-    late final OverlayEntry entry;
-    entry = OverlayEntry(
+    late final _ToastHandle handle;
+    final entry = OverlayEntry(
       builder: (overlayContext) => _WorkReceiptCard(
         headline: headline,
         summary: summary,
         payText: payText,
         duration: duration,
         onBindDismiss: (fn) {
-          if (_entry == entry) _dismissCurrent = fn;
+          if (_handle == handle) _dismissCurrent = fn;
         },
-        onFinished: () => _removeEntry(entry),
+        onFinished: () => _removeHandle(handle),
       ),
     );
-    _entry = entry;
+    handle = _ToastHandle(entry);
+    _handle = handle;
     overlay.insert(entry);
   }
 
   /// 立即清理当前轻提示（不影响 6 秒撤销条）。
   static void dismiss() {
-    final active = _entry;
-    _entry = null;
+    final active = _handle;
+    _handle = null;
     _dismissCurrent = null;
-    if (active != null && active.mounted) {
-      active.remove();
-    }
+    active?.removeOnce();
   }
 
   /// 带退场动画的柔和关闭（用于用户主动轻扫或超时）。
@@ -124,14 +142,12 @@ abstract final class AppToast {
     }
   }
 
-  static void _removeEntry(OverlayEntry entry) {
-    if (_entry == entry) {
-      _entry = null;
+  static void _removeHandle(_ToastHandle handle) {
+    if (_handle == handle) {
+      _handle = null;
       _dismissCurrent = null;
     }
-    if (entry.mounted) {
-      entry.remove();
-    }
+    handle.removeOnce();
   }
 }
 
@@ -160,12 +176,17 @@ class _FloatingPillToastState extends State<_FloatingPillToast>
     with SingleTickerProviderStateMixin {
   late final AnimationController _controller = AnimationController(
     vsync: this,
-    duration: Timings.fast,
+    duration: Timings.base,
     reverseDuration: Timings.micro,
   );
-  late final CurvedAnimation _curved = CurvedAnimation(
+  late final CurvedAnimation _fadeCurved = CurvedAnimation(
     parent: _controller,
     curve: Curves2.out,
+  );
+  late final CurvedAnimation _motionCurved = CurvedAnimation(
+    parent: _controller,
+    curve: LiquidSprings.snappyCurve,
+    reverseCurve: Curves2.out,
   );
   Timer? _autoHide;
   bool _closing = false;
@@ -209,7 +230,8 @@ class _FloatingPillToastState extends State<_FloatingPillToast>
   @override
   void dispose() {
     _autoHide?.cancel();
-    _curved.dispose();
+    _fadeCurved.dispose();
+    _motionCurved.dispose();
     _controller.dispose();
     super.dispose();
   }
@@ -220,7 +242,7 @@ class _FloatingPillToastState extends State<_FloatingPillToast>
     return switch (widget.tone) {
       AppToastTone.success => Icons.check_circle_rounded,
       AppToastTone.warning => Icons.error_outline_rounded,
-      AppToastTone.warm => Icons.auto_awesome_rounded,
+      AppToastTone.warm => Icons.check_circle_outline_rounded,
       AppToastTone.info => Icons.info_outline_rounded,
     };
   }
@@ -244,53 +266,43 @@ class _FloatingPillToastState extends State<_FloatingPillToast>
     final fill = highContrast
         ? colors.card
         : (isDark
-            ? const Color(0xF51D2638)
-            : const Color(0xF5FFFFFF));
+            ? Color.lerp(colors.card, Colors.white, 0.06)!
+            : const Color(0xFFFFFFFF));
     final borderColor = isDark
         ? Colors.white.withValues(alpha: 0.12)
-        : const Color(0xFF0F172A).withValues(alpha: 0.07);
+        : const Color(0xFF0F172A).withValues(alpha: 0.08);
     final textColor = isDark ? const Color(0xFFF3F6FB) : const Color(0xFF151923);
 
     final pill = Material(
       type: MaterialType.transparency,
       child: DecoratedBox(
         decoration: ShapeDecoration(
+          color: fill,
           shape: Radii.pillShape.copyWith(
             side: BorderSide(color: borderColor, width: 0.75),
           ),
           shadows: [
             BoxShadow(
-              color: Colors.black.withValues(alpha: isDark ? 0.34 : 0.08),
-              blurRadius: 20,
+              color: Colors.black.withValues(alpha: isDark ? 0.36 : 0.10),
+              blurRadius: 22,
               offset: const Offset(0, 8),
             ),
             BoxShadow(
-              color: Colors.black.withValues(alpha: isDark ? 0.18 : 0.04),
+              color: Colors.black.withValues(alpha: isDark ? 0.20 : 0.04),
               blurRadius: 4,
               offset: const Offset(0, 1),
             ),
           ],
         ),
-        child: ClipPath(
-          clipper: const ShapeBorderClipper(shape: Radii.pillShape),
-          child: _disable || highContrast
-              ? ColoredBox(
-                  color: fill,
-                  child: _pillInner(accent, textColor),
-                )
-              : BackdropFilter(
-                  filter: ImageFilter.blur(sigmaX: 14, sigmaY: 14),
-                  child: ColoredBox(
-                    color: fill,
-                    child: _pillInner(accent, textColor),
-                  ),
-                ),
-        ),
+        child: _pillInner(accent, textColor),
       ),
     );
 
+    // 停靠在底部悬浮 Dock 或软键盘上方安全区：既不挡顶栏，也不被键盘吞没。
+    final dockTop = math.max(16.0, media.padding.bottom + 8.0) + 74.0;
+    final bottomOffset = math.max(dockTop, media.viewInsets.bottom + 16.0);
     return Positioned(
-      top: media.padding.top + 12,
+      bottom: bottomOffset,
       left: 20,
       right: 20,
       child: IgnorePointer(
@@ -300,13 +312,19 @@ class _FloatingPillToastState extends State<_FloatingPillToast>
             child: _disable
                 ? pill
                 : FadeTransition(
-                    opacity: _curved,
-                    child: SlideTransition(
-                      position: Tween<Offset>(
-                        begin: const Offset(0, -0.35),
-                        end: Offset.zero,
-                      ).animate(_curved),
-                      child: pill,
+                    opacity: _fadeCurved,
+                    child: ScaleTransition(
+                      scale: Tween<double>(
+                        begin: 0.90,
+                        end: 1.0,
+                      ).animate(_motionCurved),
+                      child: SlideTransition(
+                        position: Tween<Offset>(
+                          begin: const Offset(0, 0.28),
+                          end: Offset.zero,
+                        ).animate(_motionCurved),
+                        child: pill,
+                      ),
                     ),
                   ),
           ),
@@ -376,12 +394,17 @@ class _WorkReceiptCardState extends State<_WorkReceiptCard>
     with SingleTickerProviderStateMixin {
   late final AnimationController _controller = AnimationController(
     vsync: this,
-    duration: Timings.base,
+    duration: Timings.slow,
     reverseDuration: Timings.fast,
   );
-  late final CurvedAnimation _curved = CurvedAnimation(
+  late final CurvedAnimation _fadeCurved = CurvedAnimation(
     parent: _controller,
     curve: Curves2.out,
+  );
+  late final CurvedAnimation _motionCurved = CurvedAnimation(
+    parent: _controller,
+    curve: LiquidSprings.snappyCurve,
+    reverseCurve: Curves2.out,
   );
   Timer? _autoHide;
   bool _closing = false;
@@ -425,7 +448,8 @@ class _WorkReceiptCardState extends State<_WorkReceiptCard>
   @override
   void dispose() {
     _autoHide?.cancel();
-    _curved.dispose();
+    _fadeCurved.dispose();
+    _motionCurved.dispose();
     _controller.dispose();
     super.dispose();
   }
@@ -439,7 +463,9 @@ class _WorkReceiptCardState extends State<_WorkReceiptCard>
     final shape = Radii.shape(20);
     final fill = highContrast
         ? colors.card
-        : (isDark ? const Color(0xF61B2334) : const Color(0xF8FFFFFF));
+        : (isDark
+            ? Color.lerp(colors.card, Colors.white, 0.05)!
+            : const Color(0xFFFFFFFF));
     final borderColor = isDark
         ? const Color(0xFFE5C690).withValues(alpha: 0.24)
         : colors.primary.withValues(alpha: 0.14);
@@ -534,44 +560,39 @@ class _WorkReceiptCardState extends State<_WorkReceiptCard>
       type: MaterialType.transparency,
       child: Dismissible(
         key: const ValueKey('work-receipt-dismiss'),
-        direction: DismissDirection.up,
+        direction: DismissDirection.down,
         onDismissed: (_) => widget.onFinished(),
         child: GestureDetector(
           onTap: _close,
           child: DecoratedBox(
             decoration: ShapeDecoration(
+              color: fill,
               shape: shape.copyWith(
                 side: BorderSide(color: borderColor, width: 0.8),
               ),
               shadows: [
                 BoxShadow(
-                  color: Colors.black.withValues(alpha: isDark ? 0.36 : 0.09),
+                  color: Colors.black.withValues(alpha: isDark ? 0.38 : 0.11),
                   blurRadius: 24,
                   offset: const Offset(0, 10),
                 ),
                 BoxShadow(
-                  color: Colors.black.withValues(alpha: isDark ? 0.16 : 0.04),
+                  color: Colors.black.withValues(alpha: isDark ? 0.18 : 0.04),
                   blurRadius: 5,
                   offset: const Offset(0, 2),
                 ),
               ],
             ),
-            child: ClipPath(
-              clipper: ShapeBorderClipper(shape: shape),
-              child: _disable || highContrast
-                  ? ColoredBox(color: fill, child: inner)
-                  : BackdropFilter(
-                      filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
-                      child: ColoredBox(color: fill, child: inner),
-                    ),
-            ),
+            child: inner,
           ),
         ),
       ),
     );
 
+    final dockTop = math.max(16.0, media.padding.bottom + 8.0) + 74.0;
+    final bottomOffset = math.max(dockTop, media.viewInsets.bottom + 16.0);
     return Positioned(
-      top: media.padding.top + 12,
+      bottom: bottomOffset,
       left: 16,
       right: 16,
       child: Center(
@@ -580,13 +601,19 @@ class _WorkReceiptCardState extends State<_WorkReceiptCard>
           child: _disable
               ? card
               : FadeTransition(
-                  opacity: _curved,
-                  child: SlideTransition(
-                    position: Tween<Offset>(
-                      begin: const Offset(0, -0.30),
-                      end: Offset.zero,
-                    ).animate(_curved),
-                    child: card,
+                  opacity: _fadeCurved,
+                  child: ScaleTransition(
+                    scale: Tween<double>(
+                      begin: 0.92,
+                      end: 1.0,
+                    ).animate(_motionCurved),
+                    child: SlideTransition(
+                      position: Tween<Offset>(
+                        begin: const Offset(0, 0.28),
+                        end: Offset.zero,
+                      ).animate(_motionCurved),
+                      child: card,
+                    ),
                   ),
                 ),
         ),

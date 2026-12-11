@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -10,6 +11,7 @@ import '../../core/formatters.dart';
 import '../../core/measure_unit.dart';
 import '../../core/motion.dart';
 import '../../core/theme_tokens.dart';
+import '../../data/models.dart';
 import '../../state/app_controller.dart';
 import '../../ui/entity_icon.dart';
 import '../../ui/pinned_header.dart';
@@ -58,6 +60,8 @@ class _AboutPageState extends ConsumerState<AboutPage>
     AppToast.show(context, hint, tone: AppToastTone.success);
   }
 
+  bool _imprintOpen = false;
+
   /// 图标连点 5 次触发「时光印记」彩蛋；日常点击只做一次轻弹。
   void _onIconTap() {
     final now = DateTime.now();
@@ -74,13 +78,25 @@ class _AboutPageState extends ConsumerState<AboutPage>
       return;
     }
     _tapCount = 0;
+    if (_imprintOpen) return;
+    _imprintOpen = true;
     HapticFeedback.mediumImpact();
     _rotate(_spin.value + 1.0, disable);
-    Future<void>.delayed(Timings.slow, () {
-      if (!mounted) return;
-      HapticFeedback.heavyImpact();
-      _showTimeImprint();
-    });
+    final delay = motionDuration(Timings.slow, disableAnimations: disable);
+    unawaited(
+      Future<void>.delayed(delay, () async {
+        if (!mounted) {
+          _imprintOpen = false;
+          return;
+        }
+        unawaited(HapticFeedback.heavyImpact());
+        try {
+          await _showTimeImprint();
+        } finally {
+          _imprintOpen = false;
+        }
+      }),
+    );
   }
 
   void _rotate(double target, bool disable) {
@@ -151,10 +167,10 @@ class _AboutPageState extends ConsumerState<AboutPage>
                             leading: const LineIconBadge(
                               icon: Icons.memory_rounded,
                             ),
-                            trailing: const Icon(
+                            trailing: Icon(
                               Icons.copy_rounded,
                               size: 16,
-                              color: Colors.transparent,
+                              color: colors.text3,
                             ),
                             onTap: () => _copy(_buildSummary, '已复制构建信息'),
                           ),
@@ -233,13 +249,10 @@ class _AboutPageState extends ConsumerState<AboutPage>
       context: context,
       builder: (sheetContext) => SheetScaffold(
         title: title,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(Gaps.lg, 0, Gaps.lg, Gaps.lg),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: children,
-          ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: children,
         ),
       ),
     );
@@ -290,10 +303,10 @@ class _AboutPageState extends ConsumerState<AboutPage>
     ]);
   }
 
-  /// 时光印记彩蛋：相伴天数、历史总工时与两条等价换算。
-  void _showTimeImprint() {
+  /// 时光印记彩蛋：相伴天数、历史总工时与等价换算。
+  Future<void> _showTimeImprint() {
     final records = ref.read(recordsProvider);
-    final entries = ref.read(entriesProvider);
+    final entries = kHoursOnly ? const <LedgerEntry>[] : ref.read(entriesProvider);
     DateTime? earliest;
     var totalHours = 0.0;
     for (final record in records) {
@@ -319,65 +332,64 @@ class _AboutPageState extends ConsumerState<AboutPage>
                   .inDays +
               1;
     final unit = context.unit;
-    final equivalences = totalHours <= 0
+    final equivalences = (totalHours <= 0 || unit.id != 'hours')
         ? const <String>[]
         : <String>[
             '≈ ${(totalHours / 8).toStringAsFixed(1)} 个标准工作日',
             '≈ ${(totalHours / 2).round()} 部电影的时间',
           ];
-    showAppSheet<void>(
+    return showAppSheet<void>(
       context: context,
       builder: (sheetContext) => SheetScaffold(
         title: '时光印记',
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(Gaps.lg, 0, Gaps.lg, Gaps.lg),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                earliest == null ? '时间正等你落笔。' : '我们已经相伴 $days 天。',
-                style: TextStyle(
-                  fontSize: TypeScale.title,
-                  fontWeight: FontWeight.w700,
-                  color: sheetContext.colors.text,
-                ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              earliest == null ? '时间正等你落笔。' : '我们已经相伴 $days 天。',
+              style: TextStyle(
+                fontSize: TypeScale.title,
+                fontWeight: FontWeight.w700,
+                color: sheetContext.colors.text,
               ),
-              const SizedBox(height: Gaps.sm),
-              Text(
-                totalHours <= 0
-                    ? '还没有记录——第一条记录会是最好的开始。'
-                    : '历史累计 ${formatHoursValue(totalHours)}${unit.name}。',
-                style: TextStyle(
-                  fontSize: TypeScale.label,
-                  color: sheetContext.colors.text2,
-                ),
+            ),
+            const SizedBox(height: Gaps.sm),
+            Text(
+              totalHours <= 0
+                  ? '还没有记录——第一条记录会是最好的开始。'
+                  : '历史累计 ${formatHoursValue(totalHours)}${unit.name}。',
+              style: TextStyle(
+                fontSize: TypeScale.label,
+                color: sheetContext.colors.text2,
               ),
-              if (equivalences.isNotEmpty) ...[
-                const SizedBox(height: Gaps.md),
-                for (final line in equivalences) ...[
-                  Row(
-                    children: [
-                      Icon(
-                        Icons.auto_awesome_outlined,
-                        size: 15,
-                        color: sheetContext.colors.primary,
-                      ),
-                      const SizedBox(width: 6),
-                      Text(
+            ),
+            if (equivalences.isNotEmpty) ...[
+              const SizedBox(height: Gaps.md),
+              for (final line in equivalences) ...[
+                Row(
+                  children: [
+                    Icon(
+                      Icons.tune_rounded,
+                      size: 15,
+                      color: sheetContext.colors.primary,
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
                         line,
                         style: TextStyle(
                           fontSize: TypeScale.label,
                           color: sheetContext.colors.text2,
                         ),
                       ),
-                    ],
-                  ),
-                  const SizedBox(height: 6),
-                ],
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 6),
               ],
             ],
-          ),
+          ],
         ),
       ),
     );
@@ -385,6 +397,15 @@ class _AboutPageState extends ConsumerState<AboutPage>
 }
 
 const List<(String, List<String>)> _changelog = [
+  (
+    '1.8.9',
+    [
+      '修复顶栏按钮首次点击失灵与记一笔点备注栏被卸载，补齐水滴菜单张力动效与全局按钮质感',
+      '修复日期滚轮遮挡选中项、主题二次切换快照失效、搜索栏弹簧断言、图表窄屏裁切与多处焦点双边框',
+      '精修账本页与工资结算面板排版，统一负金额显示与计量单位口径，去除冗余 AI 文案与图标',
+      '全面降功耗优化：移除闲置 BackdropLayer/BackdropFilter、后台冻结计时器与动效、合批金属纹理与图表缓存',
+    ],
+  ),
   (
     '1.8.8',
     [

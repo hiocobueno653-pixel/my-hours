@@ -269,14 +269,21 @@ class MyView extends ConsumerWidget {
                                                   fontFeatures: tabularFigures,
                                                 ),
                                               ),
-                                              const Spacer(),
-                                              Text(
-                                                '已结 ${formatAmount(settlement.settled, withSymbol: true)}'
-                                                ' · 待结 ${formatAmount(settlement.pending, withSymbol: true)}',
-                                                style: TextStyle(
-                                                  fontSize: 11.5,
-                                                  color: colors.text3,
-                                                  fontFeatures: tabularFigures,
+                                              const SizedBox(width: 8),
+                                              Expanded(
+                                                child: Text(
+                                                  '已结 ${formatAmount(settlement.settled, withSymbol: true)}'
+                                                  ' · 待结 ${formatAmount(settlement.pending, withSymbol: true)}',
+                                                  maxLines: 1,
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                  textAlign: TextAlign.right,
+                                                  style: TextStyle(
+                                                    fontSize: 11.5,
+                                                    color: colors.text3,
+                                                    fontFeatures:
+                                                        tabularFigures,
+                                                  ),
                                                 ),
                                               ),
                                             ],
@@ -337,14 +344,27 @@ class MyView extends ConsumerWidget {
                                 title: '工资结算明细',
                                 subtitle: settlement.pending > 0
                                     ? '待结 ${formatAmount(settlement.pending, withSymbol: true)}'
-                                    : '全部工资已结清',
-                                badge: settlement.pending > 0 ? '待结' : '已清',
+                                    : settlement.total > 0
+                                    ? '全部工资已结清'
+                                    : (defaultWork == null ||
+                                            defaultWork.hourlyRate <= 0)
+                                    ? '配置${context.unit.rateName}后自动核算'
+                                    : '本月暂无应得工资',
+                                badge: settlement.pending > 0
+                                    ? '待结'
+                                    : settlement.total > 0
+                                    ? '已清'
+                                    : '暂无',
                                 badgeColor: settlement.pending > 0
                                     ? colors.warning
-                                    : colors.income,
+                                    : settlement.total > 0
+                                    ? colors.income
+                                    : null,
                                 badgeBg: settlement.pending > 0
                                     ? colors.warningSoft
-                                    : colors.incomeSoft,
+                                    : settlement.total > 0
+                                    ? colors.incomeSoft
+                                    : null,
                                 icon: Icons.payments_outlined,
                                 accent: colors.income,
                                 onTap: () => showWagePanel(context, month),
@@ -363,18 +383,23 @@ class MyView extends ConsumerWidget {
                                 title: '预算与月目标',
                                 subtitle: budget.monthlyExpenseBudget > 0
                                     ? '上限 ${formatAmount(budget.monthlyExpenseBudget, withSymbol: true)}'
+                                    : budget.monthlyIncomeGoal > 0
+                                    ? '目标 ${formatAmount(budget.monthlyIncomeGoal, withSymbol: true)}'
                                     : budget.hasWish
                                     ? '心愿 · ${budget.wishName}'
                                     : '设置支出上限与本月心愿',
                                 badge: budget.monthlyExpenseBudget > 0 ||
+                                        budget.monthlyIncomeGoal > 0 ||
                                         budget.hasWish
                                     ? '已启用'
                                     : '未设',
                                 badgeColor: budget.monthlyExpenseBudget > 0 ||
+                                        budget.monthlyIncomeGoal > 0 ||
                                         budget.hasWish
                                     ? colors.primary
                                     : null,
                                 badgeBg: budget.monthlyExpenseBudget > 0 ||
+                                        budget.monthlyIncomeGoal > 0 ||
                                         budget.hasWish
                                     ? colors.primaryContainer
                                     : null,

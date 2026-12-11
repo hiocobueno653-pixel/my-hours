@@ -15,6 +15,7 @@ import '../../data/persistence.dart';
 import '../../data/records.dart';
 import '../../platform/export_service.dart';
 import '../../state/app_controller.dart';
+import '../../state/timer_controller.dart';
 import '../../ui/entity_icon.dart';
 import '../../ui/pinned_header.dart';
 import '../../ui/widgets.dart';
@@ -34,6 +35,7 @@ class _BackupPageState extends ConsumerState<BackupPage> {
   String? _status;
   MigrationReport? _report;
   List<LocalSnapshot> _snapshots = const [];
+  bool _busy = false;
 
   @override
   void initState() {
@@ -50,6 +52,8 @@ class _BackupPageState extends ConsumerState<BackupPage> {
   }
 
   Future<void> _exportJson() async {
+    if (_busy) return;
+    _busy = true;
     try {
       final state = ref.read(appControllerProvider);
       final payload = createBackupPayload(
@@ -68,10 +72,14 @@ class _BackupPageState extends ConsumerState<BackupPage> {
       if (mounted) setState(() => _status = '已生成备份文件并打开分享面板');
     } on Object {
       if (mounted) setState(() => _status = '导出失败，请稍后重试');
+    } finally {
+      _busy = false;
     }
   }
 
   Future<void> _exportCsv(String kind) async {
+    if (_busy) return;
+    _busy = true;
     try {
       final state = ref.read(appControllerProvider);
       final csv = switch (kind) {
@@ -107,121 +115,142 @@ class _BackupPageState extends ConsumerState<BackupPage> {
       if (mounted) setState(() => _status = '已导出 $name');
     } on Object {
       if (mounted) setState(() => _status = '导出失败，请稍后重试');
+    } finally {
+      _busy = false;
     }
   }
 
   Future<void> _import() async {
-    PickedBackup? picked;
+    if (_busy) return;
+    _busy = true;
     try {
-      picked = await ExportService.pickBackupText();
-    } on BackupParseException catch (error) {
-      // 大小/编码在读取阶段就可能被拒，不能只在 parse 时捕获
-      if (mounted) setState(() => _status = '导入失败：${error.message}');
-      return;
-    } on Object {
-      if (mounted) setState(() => _status = '无法读取备份文件，请重试');
-      return;
-    }
-    if (picked == null) return;
+      PickedBackup? picked;
+      try {
+        picked = await ExportService.pickBackupText();
+      } on BackupParseException catch (error) {
+        // 大小/编码在读取阶段就可能被拒，不能只在 parse 时捕获
+        if (mounted) setState(() => _status = '导入失败：${error.message}');
+        return;
+      } on Object {
+        if (mounted) setState(() => _status = '无法读取备份文件，请重试');
+        return;
+      }
+      if (picked == null) return;
 
-    ParsedBackupData parsed;
-    try {
-      parsed = parseBackupText(picked.text, byteLength: picked.byteLength);
-    } on BackupParseException catch (error) {
-      if (mounted) setState(() => _status = '导入失败：${error.message}');
-      return;
-    } on Object {
-      if (mounted) setState(() => _status = '导入失败：文件格式无法识别');
-      return;
-    }
+      ParsedBackupData parsed;
+      try {
+        parsed = parseBackupText(picked.text, byteLength: picked.byteLength);
+      } on BackupParseException catch (error) {
+        if (mounted) setState(() => _status = '导入失败：${error.message}');
+        return;
+      } on Object {
+        if (mounted) setState(() => _status = '导入失败：文件格式无法识别');
+        return;
+      }
 
-    if (!mounted) return;
-    final confirmed = await showConfirmDialog(
-      context,
-      title: '导入会替换当前全部数据',
-      description:
-          '备份包含 ${parsed.records.length} 条${context.unit.quantity}、'
-          '${parsed.entries.length} 条账目。'
-          '${parsed.droppedItems > 0 ? '其中 ${parsed.droppedItems} 条无法识别的数据将被跳过。' : ''}'
-          '导入后会在下方给出对账结果；不一致会明确标红。',
-      confirmLabel: '导入',
-      danger: true,
-    );
-    if (confirmed != true) return;
-
-    try {
-      final controller = ref.read(appControllerProvider.notifier);
-      // 对账基准必须是「预期终态」而不是备份原文：replaceAll 会顺手对账
-      // （补/删工资账目），拿原文比对必然把正确结果判成不一致。
-      final expected = resolveImportedState(parsed);
-      final written = controller.replaceAll(parsed);
       if (!mounted) return;
-
-      final report = MigrationReport.compare(
-        expected: expected,
-        actual: ref.read(appControllerProvider),
+      final confirmed = await showConfirmDialog(
+        context,
+        title: '导入会替换当前全部数据',
+        description:
+            '备份包含 ${parsed.records.length} 条${context.unit.quantity}'
+            '${kHoursOnly ? '。' : '、${parsed.entries.length} 条账目。'}'
+            '${parsed.droppedItems > 0 ? '其中 ${parsed.droppedItems} 条无法识别的数据将被跳过。' : ''}'
+            '导入后会在下方给出对账结果；不一致会明确标红。',
+        confirmLabel: '导入',
+        danger: true,
       );
-      setState(() {
-        _report = report;
-        _status = written
-            ? '${parsed.droppedItems > 0 ? '已跳过 ${parsed.droppedItems} 条不合法数据；' : ''}'
-                  '${MigrationReport.summaryOf(report)}'
-            : '数据已载入但写入本地失败（仅本次运行有效），请检查存储空间后重试';
-      });
-      _refreshSnapshots();
-    } on Object {
-      if (mounted) setState(() => _status = '导入失败，数据未替换，请重试');
+      if (confirmed != true || !mounted) return;
+
+      try {
+        ref.read(timerProvider.notifier).discard();
+        final controller = ref.read(appControllerProvider.notifier);
+        // 对账基准必须是「预期终态」而不是备份原文：replaceAll 会顺手对账
+        // （补/删工资账目），拿原文比对必然把正确结果判成不一致。
+        final expected = resolveImportedState(parsed);
+        final written = controller.replaceAll(parsed);
+        if (!mounted) return;
+
+        final report = MigrationReport.compare(
+          expected: expected,
+          actual: ref.read(appControllerProvider),
+          hoursOnly: kHoursOnly,
+          quantityLabel: context.unit.quantity,
+        );
+        setState(() {
+          _report = report;
+          _status = written
+              ? '${parsed.droppedItems > 0 ? '已跳过 ${parsed.droppedItems} 条不合法数据；' : ''}'
+                    '${MigrationReport.summaryOf(report)}'
+              : '数据已载入但写入本地失败（仅本次运行有效），请检查存储空间后重试';
+        });
+        _refreshSnapshots();
+      } on Object {
+        if (mounted) setState(() => _status = '导入失败，数据未替换，请重试');
+      }
+    } finally {
+      _busy = false;
     }
   }
 
   Future<void> _restoreSnapshot(LocalSnapshot snapshot) async {
-    ParsedBackupData parsed;
+    if (_busy) return;
+    _busy = true;
     try {
-      parsed = parseBackupText(
-        snapshot.file.readAsStringSync(),
-        byteLength: snapshot.bytes,
-      );
-    } on BackupParseException catch (error) {
-      if (mounted) setState(() => _status = '快照不可用：${error.message}');
-      return;
-    } on Object {
-      if (mounted) setState(() => _status = '快照读取失败，请稍后重试');
-      return;
-    }
+      ParsedBackupData parsed;
+      try {
+        final rawText = await snapshot.file.readAsString();
+        parsed = parseBackupText(
+          rawText,
+          byteLength: snapshot.bytes,
+        );
+      } on BackupParseException catch (error) {
+        if (mounted) setState(() => _status = '快照不可用：${error.message}');
+        return;
+      } on Object {
+        if (mounted) setState(() => _status = '快照读取失败，请稍后重试');
+        return;
+      }
 
-    if (!mounted) return;
-    final confirmed = await showConfirmDialog(
-      context,
-      title: '恢复本机快照？',
-      description:
-          '快照包含 ${parsed.records.length} 条${context.unit.quantity}、'
-          '${parsed.entries.length} 条账目。'
-          '${parsed.droppedItems > 0 ? '其中 ${parsed.droppedItems} 条无法识别的数据将被跳过。' : ''}'
-          '恢复前会先为当前数据再留一份现场，然后替换为这份快照。',
-      confirmLabel: '恢复',
-      danger: true,
-    );
-    if (confirmed != true) return;
-
-    try {
-      final controller = ref.read(appControllerProvider.notifier);
-      final expected = resolveImportedState(parsed);
-      final written = controller.replaceAll(parsed);
       if (!mounted) return;
-      final report = MigrationReport.compare(
-        expected: expected,
-        actual: ref.read(appControllerProvider),
+      final confirmed = await showConfirmDialog(
+        context,
+        title: '恢复本机快照？',
+        description:
+            '快照包含 ${parsed.records.length} 条${context.unit.quantity}'
+            '${kHoursOnly ? '。' : '、${parsed.entries.length} 条账目。'}'
+            '${parsed.droppedItems > 0 ? '其中 ${parsed.droppedItems} 条无法识别的数据将被跳过。' : ''}'
+            '恢复前会先为当前数据再留一份现场，然后替换为这份快照。',
+        confirmLabel: '恢复',
+        danger: true,
       );
-      setState(() {
-        _report = report;
-        _status = written
-            ? '${parsed.droppedItems > 0 ? '已跳过 ${parsed.droppedItems} 条不合法数据；' : ''}'
-                  '已恢复本机快照；${MigrationReport.summaryOf(report)}'
-            : '快照已载入但写入本地失败（仅本次运行有效）';
-      });
-      _refreshSnapshots();
-    } on Object {
-      if (mounted) setState(() => _status = '恢复失败，当前数据未替换');
+      if (confirmed != true || !mounted) return;
+
+      try {
+        ref.read(timerProvider.notifier).discard();
+        final controller = ref.read(appControllerProvider.notifier);
+        final expected = resolveImportedState(parsed);
+        final written = controller.replaceAll(parsed);
+        if (!mounted) return;
+        final report = MigrationReport.compare(
+          expected: expected,
+          actual: ref.read(appControllerProvider),
+          hoursOnly: kHoursOnly,
+          quantityLabel: context.unit.quantity,
+        );
+        setState(() {
+          _report = report;
+          _status = written
+              ? '${parsed.droppedItems > 0 ? '已跳过 ${parsed.droppedItems} 条不合法数据；' : ''}'
+                    '已恢复本机快照；${MigrationReport.summaryOf(report)}'
+              : '快照已载入但写入本地失败（仅本次运行有效）';
+        });
+        _refreshSnapshots();
+      } on Object {
+        if (mounted) setState(() => _status = '恢复失败，当前数据未替换');
+      }
+    } finally {
+      _busy = false;
     }
   }
 
@@ -288,15 +317,17 @@ class _BackupPageState extends ConsumerState<BackupPage> {
                                 label: '${context.unit.quantity}记录',
                                 value: recordCount,
                               ),
-                              _Count(label: '账目', value: entryCount),
+                              if (!kHoursOnly)
+                                _Count(label: '账目', value: entryCount),
                               _Count(
                                 label: '工作',
                                 value: workCount,
                               ),
-                              _Count(
-                                label: '自定义分类',
-                                value: categoryCount,
-                              ),
+                              if (!kHoursOnly)
+                                _Count(
+                                  label: '自定义分类',
+                                  value: categoryCount,
+                                ),
                             ],
                           ),
                         ],
@@ -440,7 +471,7 @@ class _BackupPageState extends ConsumerState<BackupPage> {
                             endIndent: 16,
                           ),
                           ListRow(
-                            title: '导出本月${context.unit.quantity}表（CSV）',
+                            title: '导出 ${formatMonthLabel(ref.watch(selectedMonthProvider))} ${context.unit.quantity}表（CSV）',
                             subtitle: '含星期、${context.unit.name}、备注与月总计',
                             leading: LineIconBadge(
                               icon: Icons.table_rows_rounded,
@@ -448,36 +479,38 @@ class _BackupPageState extends ConsumerState<BackupPage> {
                             showChevron: true,
                             onTap: () => _exportCsv('hours'),
                           ),
-                          Divider(
-                            height: 1,
-                            color: colors.divider,
-                            indent: 64,
-                            endIndent: 16,
-                          ),
-                          ListRow(
-                            title: '导出本月账本（CSV）',
-                            subtitle: '含类型、分类、金额与月结余',
-                            leading: const LineIconBadge(
-                              icon: Icons.receipt_long_rounded,
+                          if (!kHoursOnly) ...[
+                            Divider(
+                              height: 1,
+                              color: colors.divider,
+                              indent: 64,
+                              endIndent: 16,
                             ),
-                            showChevron: true,
-                            onTap: () => _exportCsv('ledger'),
-                          ),
-                          Divider(
-                            height: 1,
-                            color: colors.divider,
-                            indent: 64,
-                            endIndent: 16,
-                          ),
-                          ListRow(
-                            title: '导出月中概览（CSV）',
-                            subtitle: '${context.unit.quantity} + 收支 + 分类小计',
-                            leading: const LineIconBadge(
-                              icon: Icons.assessment_outlined,
+                            ListRow(
+                              title: '导出 ${formatMonthLabel(ref.watch(selectedMonthProvider))} 账本（CSV）',
+                              subtitle: '含类型、分类、金额与月结余',
+                              leading: const LineIconBadge(
+                                icon: Icons.receipt_long_rounded,
+                              ),
+                              showChevron: true,
+                              onTap: () => _exportCsv('ledger'),
                             ),
-                            showChevron: true,
-                            onTap: () => _exportCsv('overview'),
-                          ),
+                            Divider(
+                              height: 1,
+                              color: colors.divider,
+                              indent: 64,
+                              endIndent: 16,
+                            ),
+                            ListRow(
+                              title: '导出月度概览（CSV）',
+                              subtitle: '${context.unit.quantity} + 收支 + 分类小计',
+                              leading: const LineIconBadge(
+                                icon: Icons.assessment_outlined,
+                              ),
+                              showChevron: true,
+                              onTap: () => _exportCsv('overview'),
+                            ),
+                          ],
                           Divider(
                             height: 1,
                             color: colors.divider,
@@ -719,6 +752,8 @@ class MigrationReport {
   static MigrationReport compare({
     required AppState expected,
     required AppState actual,
+    bool hoursOnly = false,
+    String quantityLabel = '工时',
   }) {
     String money(double value) => formatAmount(value);
 
@@ -730,20 +765,22 @@ class MigrationReport {
     for (final month in months) {
       final rows = <MigrationRow>[
         row(
-          '工时',
+          quantityLabel,
           formatHoursValue(getMonthSummary(expected.records, month).totalHours),
           formatHoursValue(getMonthSummary(actual.records, month).totalHours),
         ),
-        row(
-          '工资',
-          money(getMonthPay(expected.records, month, expected.workProfiles)),
-          money(getMonthPay(actual.records, month, actual.workProfiles)),
-        ),
-        row(
-          '结余',
-          money(getLedgerMonthSummary(expected.entries, month).balance),
-          money(getLedgerMonthSummary(actual.entries, month).balance),
-        ),
+        if (!hoursOnly) ...[
+          row(
+            '工资',
+            money(getMonthPay(expected.records, month, expected.workProfiles)),
+            money(getMonthPay(actual.records, month, actual.workProfiles)),
+          ),
+          row(
+            '结余',
+            money(getLedgerMonthSummary(expected.entries, month).balance),
+            money(getLedgerMonthSummary(actual.entries, month).balance),
+          ),
+        ],
       ];
       if (rows.any((item) => !item.ok)) {
         diffs.add(MonthDiff(month: month, rows: rows));
@@ -752,14 +789,20 @@ class MigrationReport {
 
     return MigrationReport(
       rows: [
-        row('工时记录数', '${expected.records.length}', '${actual.records.length}'),
-        row('账目条数', '${expected.entries.length}', '${actual.entries.length}'),
-        // 跨源校验：账本里的工资收入合计，应与记录按结算价算出的合计相等。
         row(
-          '工资账目 vs 已结算',
-          money(_wageEntriesSum(actual)),
-          money(_settledPaySum(actual)),
+          '$quantityLabel记录数',
+          '${expected.records.length}',
+          '${actual.records.length}',
         ),
+        if (!hoursOnly) ...[
+          row('账目条数', '${expected.entries.length}', '${actual.entries.length}'),
+          // 跨源校验：账本里的工资收入合计，应与记录按结算价算出的合计相等。
+          row(
+            '工资账目 vs 已结算',
+            money(_wageEntriesSum(actual)),
+            money(_settledPaySum(actual)),
+          ),
+        ],
       ],
       monthDiffs: diffs,
       monthsChecked: months.length,

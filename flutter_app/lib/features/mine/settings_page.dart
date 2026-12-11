@@ -181,8 +181,9 @@ class _SettingsPageState extends ConsumerState<SettingsPage>
                           padding: const EdgeInsets.symmetric(vertical: 4),
                           child: ListRow(
                             title: '清空全部数据',
-                            subtitle:
-                                '删除全部${context.unit.quantity}、账目、分类、工作与预算，不可恢复',
+                            subtitle: kHoursOnly
+                                ? '删除全部${context.unit.quantity}与工作记录，不可恢复'
+                                : '删除全部${context.unit.quantity}、账目、分类、工作与预算，不可恢复',
                             leading: LineIconBadge(
                               icon: Icons.delete_outline_rounded,
                               danger: true,
@@ -192,9 +193,9 @@ class _SettingsPageState extends ConsumerState<SettingsPage>
                               final confirmed = await showConfirmDialog(
                                 context,
                                 title: '清空全部数据？',
-                                description:
-                                    '将删除全部${context.unit.quantity}与账目，'
-                                    '并结束进行中的计时。\n建议先导出备份。',
+                                description: kHoursOnly
+                                    ? '将删除全部${context.unit.quantity}记录，并结束进行中的计时。\n建议先导出备份。'
+                                    : '将删除全部${context.unit.quantity}与账目，并结束进行中的计时。\n建议先导出备份。',
                                 confirmLabel: '清空',
                                 danger: true,
                               );
@@ -259,16 +260,15 @@ class _SettingsPageState extends ConsumerState<SettingsPage>
       context: context,
       builder: (sheetContext) => SheetScaffold(
         title: '计量单位',
-        child: ListView(
-          shrinkWrap: true,
-          padding: const EdgeInsets.fromLTRB(Gaps.lg, 0, Gaps.lg, Gaps.xl),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
           children: [
             for (final unit in MeasureUnit.presets)
               ListRow(
                 title: unit.name,
                 subtitle: '本月${unit.quantity} · 数字旁的短单位「${unit.short}」',
                 trailing: unit.id == current.id
-                    ? Icon(Icons.check_rounded, color: context.colors.primary)
+                    ? Icon(Icons.check_rounded, color: sheetContext.colors.primary)
                     : null,
                 onTap: () => Navigator.of(sheetContext).pop(unit),
               ),

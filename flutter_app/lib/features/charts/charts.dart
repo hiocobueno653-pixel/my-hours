@@ -78,12 +78,20 @@ class _BarPairChartState extends State<BarPairChart>
   late final AnimationController _dataController = AnimationController(
     vsync: this,
     duration: Timings.slow,
-  );
+  )..addStatusListener(_onAnimStatus);
   late final AnimationController _selectController = AnimationController(
     vsync: this,
     duration: Timings.fast,
     value: 1,
-  );
+  )..addStatusListener(_onAnimStatus);
+
+  void _onAnimStatus(AnimationStatus status) {
+    if ((status == AnimationStatus.completed ||
+            status == AnimationStatus.dismissed) &&
+        mounted) {
+      setState(() {});
+    }
+  }
   late final Listenable _repaint = Listenable.merge([
     _dataController,
     _selectController,
@@ -273,7 +281,8 @@ class _BarPairChartState extends State<BarPairChart>
           );
           return GestureDetector(
             behavior: HitTestBehavior.opaque,
-            onTapDown: widget.onSelected == null || widget.labels.isEmpty
+            // 改用 onTapUp 避免竖向滑动统计页时误触切换月份。
+            onTapUp: widget.onSelected == null || widget.labels.isEmpty
                 ? null
                 : (details) {
                     final slot = constraints.maxWidth / widget.labels.length;
@@ -546,7 +555,10 @@ class _BarPairPainter extends CustomPainter {
       if (i < xLabelPainters.length) {
         final tp = xLabelPainters[i];
         const edgePadding = 2.0;
-        final maxLeft = math.max(0.0, size.width - tp.width - edgePadding);
+        final maxLeft = math.max(
+          edgePadding,
+          size.width - tp.width - edgePadding,
+        );
         final x = (cx - tp.width / 2).clamp(edgePadding, maxLeft).toDouble();
         tp.paint(canvas, Offset(x, chartHeight + 6));
       }
@@ -602,7 +614,15 @@ class _DonutChartState extends State<DonutChart>
   late final AnimationController _controller = AnimationController(
     vsync: this,
     duration: Timings.slow,
-  );
+  )..addStatusListener(_onAnimStatus);
+
+  void _onAnimStatus(AnimationStatus status) {
+    if ((status == AnimationStatus.completed ||
+            status == AnimationStatus.dismissed) &&
+        mounted) {
+      setState(() {});
+    }
+  }
   late List<double> _fromValues = List<double>.filled(widget.values.length, 0);
   bool _started = false;
 
@@ -686,38 +706,46 @@ class _DonutChartState extends State<DonutChart>
               trackColor: tokens.inset,
             ),
             child: Center(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (widget.centerValue != null)
-                    AnimatedSwitcher(
-                      duration: motionDuration(
-                        Timings.fast,
-                        disableAnimations: disable,
-                      ),
-                      switchInCurve: LiquidSprings.snappyCurve,
-                      switchOutCurve: Curves2.out,
-                      child: Text(
-                        widget.centerValue!,
-                        key: ValueKey(widget.centerValue),
-                        style: TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w700,
-                          color: tokens.text,
-                          letterSpacing: 0,
-                          fontFeatures: tabularFigures,
+              child: Padding(
+                padding: EdgeInsets.all(widget.size * 0.17),
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (widget.centerValue != null)
+                        AnimatedSwitcher(
+                          duration: motionDuration(
+                            Timings.fast,
+                            disableAnimations: disable,
+                          ),
+                          switchInCurve: Curves2.out,
+                          switchOutCurve: Curves2.out,
+                          child: Text(
+                            widget.centerValue!,
+                            key: ValueKey(widget.centerValue),
+                            maxLines: 1,
+                            style: TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w700,
+                              color: tokens.text,
+                              letterSpacing: 0,
+                              fontFeatures: tabularFigures,
+                            ),
+                          ),
                         ),
-                      ),
-                    ),
-                  if (widget.centerLabel != null)
-                    Text(
-                      widget.centerLabel!,
-                      style: TextStyle(
-                        fontSize: TypeScale.micro,
-                        color: tokens.text3,
-                      ),
-                    ),
-                ],
+                      if (widget.centerLabel != null)
+                        Text(
+                          widget.centerLabel!,
+                          maxLines: 1,
+                          style: TextStyle(
+                            fontSize: TypeScale.micro,
+                            color: tokens.text3,
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
               ),
             ),
           ),
@@ -764,7 +792,7 @@ class _DonutPainter extends CustomPainter {
       ..strokeWidth = stroke
       ..color = trackColor;
     canvas.drawArc(rect, 0, math.pi * 2, false, track);
-    if (total <= 0 || sweepProgress <= 0) return;
+    if (total <= 0 || sweepProgress <= 0 || colors.isEmpty) return;
 
     var start = -math.pi / 2;
     final maxArc = math.pi * 2 * sweepProgress.clamp(0.0, 1.0);
@@ -884,7 +912,15 @@ class _TrendChartState extends State<TrendChart>
   late final AnimationController _controller = AnimationController(
     vsync: this,
     duration: Timings.slow,
-  );
+  )..addStatusListener(_onAnimStatus);
+
+  void _onAnimStatus(AnimationStatus status) {
+    if ((status == AnimationStatus.completed ||
+            status == AnimationStatus.dismissed) &&
+        mounted) {
+      setState(() {});
+    }
+  }
   late List<double> _fromValues = List<double>.filled(widget.values.length, 0);
   bool _started = false;
   int? _xCacheKey;
@@ -895,12 +931,17 @@ class _TrendChartState extends State<TrendChart>
   TextPainter? _peakLabelPainter;
   int? _scrubIndex;
 
-  void _updateScrub(double localX, double width) {
+  void _updateScrub(double localX, double width, {bool toggleSame = false}) {
     if (widget.values.isEmpty || width <= 0) return;
     final count = widget.values.length;
     final index = count == 1
         ? 0
         : ((localX / width) * (count - 1)).round().clamp(0, count - 1).toInt();
+    if (toggleSame && _scrubIndex == index) {
+      HapticFeedback.selectionClick();
+      setState(() => _scrubIndex = null);
+      return;
+    }
     if (_scrubIndex != index) {
       HapticFeedback.selectionClick();
       setState(() => _scrubIndex = index);
@@ -1051,11 +1092,14 @@ class _TrendChartState extends State<TrendChart>
         child: LayoutBuilder(
           builder: (context, constraints) => GestureDetector(
             behavior: HitTestBehavior.opaque,
-            onTapDown: widget.values.isEmpty
+            // 改用 onTapUp 而非 onTapDown：竖向滑动统计页时不会误触锁死在某个月份，
+            // 且再次轻点同一月份即可取消气泡、恢复峰值展示。
+            onTapUp: widget.values.isEmpty
                 ? null
                 : (details) => _updateScrub(
                     details.localPosition.dx,
                     constraints.maxWidth,
+                    toggleSame: true,
                   ),
             onHorizontalDragStart: widget.values.isEmpty
                 ? null
@@ -1323,7 +1367,10 @@ class _TrendPainter extends CustomPainter {
       final pillH = peakTp.height + 5;
       // 左右各留 4px：气泡文字与圆角必须 100% 完整露出，绝不贴边裁剪。
       const edgePadding = 4.0;
-      final maxLeft = math.max(0.0, size.width - pillW - edgePadding);
+      final maxLeft = math.max(
+        edgePadding,
+        size.width - pillW - edgePadding,
+      );
       final px = (peak.dx - pillW / 2).clamp(edgePadding, maxLeft);
       final py = math.max(0.0, peak.dy - pillH - 9);
       canvas.drawRRect(

@@ -90,7 +90,6 @@ class LiquidBackdropScaffold extends StatefulWidget {
 }
 
 class _LiquidBackdropScaffoldState extends State<LiquidBackdropScaffold> {
-  final LayerBackdrop _backdrop = LayerBackdrop();
   final ValueNotifier<double> _scrollOffset = ValueNotifier<double>(0);
 
   @override
@@ -118,36 +117,34 @@ class _LiquidBackdropScaffoldState extends State<LiquidBackdropScaffold> {
 
   @override
   Widget build(BuildContext context) {
+    // 顶栏已由 HeaderGlassScope 统一采用纯雾面/瓷面材质，不再读取下层 BackdropLayer；
+    // 省去每页一套全屏离屏 BackdropLayer 采集通道，大幅降低滚动 GPU 功耗与内存带宽，
+    // 底部悬浮 Dock 的液态折射仍由 AppShell 顶层单一 BackdropLayer 完整提供。
     return Stack(
       clipBehavior: Clip.none,
       children: [
         Positioned.fill(
-          child: BackdropLayer(
-            backdrop: _backdrop,
-            motionPixelRatio: AppGlassTokens.backdropMotionPixelRatio,
-            changeMargin: 24.0,
-            child: NotificationListener<ScrollMetricsNotification>(
+          child: NotificationListener<ScrollMetricsNotification>(
+            onNotification: (notification) {
+              if (notification.depth == 0) {
+                _recordScrollMetrics(notification.metrics);
+              }
+              return false;
+            },
+            child: NotificationListener<ScrollNotification>(
               onNotification: (notification) {
                 if (notification.depth == 0) {
                   _recordScrollMetrics(notification.metrics);
                 }
                 return false;
               },
-              child: NotificationListener<ScrollNotification>(
-                onNotification: (notification) {
-                  if (notification.depth == 0) {
-                    _recordScrollMetrics(notification.metrics);
-                  }
-                  return false;
-                },
-                child: widget.body,
-              ),
+              child: widget.body,
             ),
           ),
         ),
         Positioned.fill(
           child: AppBackdropScope(
-            backdrop: _backdrop,
+            backdrop: nativeBackdrop,
             child: PageScrollOffsetScope(
               offset: _scrollOffset,
               child: Stack(clipBehavior: Clip.none, children: widget.overlays),
@@ -204,16 +201,11 @@ class HeaderChrome extends StatelessWidget {
   Widget build(BuildContext context) {
     if (chromeExtent <= 0) return const SizedBox.shrink();
     final colors = context.colors;
-    final media = MediaQuery.maybeOf(context);
-    final highContrast = media?.highContrast ?? false;
-    final disable = media?.disableAnimations ?? false;
-    final quality =
-        GlassQualityScope.maybeOf(context) ?? GlassDeviceTier.instance.quality;
-    final blurAllowed =
-        quality == GlassQuality.liquid && !highContrast && !disable;
 
     // 状态栏与标题带 100% 实底，底部尾段平滑过渡到 0% 透明：
-    // 上滑时彻底杜绝卡片文字透进标题或撞进状态栏时间背后。
+    // 上滑时彻底杜绝卡片文字透进标题或撞进状态栏时间背后；
+    // 因标题带已由 100% 实底完全覆盖，省去被完全遮挡的 BackdropFilter/ShaderMask，
+    // 显著降低列表滚动时的 GPU 功耗且视觉完全一致。
     final total = chromeExtent + (tail < 8 ? 8.0 : tail);
     final solidEnd = chromeExtent / total;
     final tailSpan = 1 - solidEnd;
@@ -225,70 +217,24 @@ class HeaderChrome extends StatelessWidget {
           colors: <Color>[
             colors.page,
             colors.page,
-            colors.page.withValues(alpha: 0.86),
-            colors.page.withValues(alpha: 0.50),
+            colors.page.withValues(alpha: 0.92),
+            colors.page.withValues(alpha: 0.56),
             colors.page.withValues(alpha: 0.14),
             colors.page.withValues(alpha: 0),
           ],
           stops: _monotonicStops(<double>[
             0.0,
             solidEnd,
-            solidEnd + tailSpan * 0.28,
-            solidEnd + tailSpan * 0.58,
-            solidEnd + tailSpan * 0.84,
+            solidEnd + tailSpan * 0.24,
+            solidEnd + tailSpan * 0.54,
+            solidEnd + tailSpan * 0.82,
             1.0,
           ]),
         ),
       ),
     );
 
-    if (!blurAllowed) {
-      return SizedBox(height: total, width: double.infinity, child: mask);
-    }
-
-    // 模糊层在标题行底部之前就开始羽化，避免底边出现水平硬切线。
-    final featherStart = (1 - (tail / chromeExtent)).clamp(0.0, 0.86);
-    return SizedBox(
-      height: total,
-      width: double.infinity,
-      child: Stack(
-        fit: StackFit.expand,
-        children: <Widget>[
-          Align(
-            alignment: Alignment.topCenter,
-            child: SizedBox(
-              height: chromeExtent,
-              width: double.infinity,
-              child: ShaderMask(
-                blendMode: BlendMode.dstIn,
-                shaderCallback: (bounds) => LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: const <Color>[
-                    Colors.white,
-                    Colors.white,
-                    Colors.transparent,
-                  ],
-                  stops: _monotonicStops(<double>[0.0, featherStart, 1.0]),
-                ).createShader(bounds),
-                child: RepaintBoundary(
-                  child: ClipRect(
-                    child: BackdropFilter(
-                      filter: ImageFilter.blur(
-                        sigmaX: blurSigma,
-                        sigmaY: blurSigma,
-                      ),
-                      child: const SizedBox.expand(),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
-          mask,
-        ],
-      ),
-    );
+    return SizedBox(height: total, width: double.infinity, child: mask);
   }
 }
 
@@ -654,7 +600,11 @@ class _LiquidGlassSurfaceState extends State<LiquidGlassSurface>
       );
     }
 
-    final sigma = (highContrast || reduceEffects) ? 0.0 : widget.blurSigma;
+    // 顶栏按钮位于纯实底 HeaderChrome 之上，跳过无意义的 BackdropFilter 模糊，
+    // 兼顾高质感陶瓷玻璃光泽与零额外 GPU 模糊开销。
+    final sigma = (highContrast || reduceEffects || inHeader)
+        ? 0.0
+        : widget.blurSigma;
     Widget surfaceContent = inner;
     if (highlight != null) {
       surfaceContent = highlight.wrapOverlay(
@@ -722,29 +672,36 @@ class _InteractiveLiquidTransform extends StatelessWidget {
   final InteractiveHighlight highlight;
   final Widget child;
 
+  static final Matrix4 _identity = Matrix4.identity();
+
   @override
   Widget build(BuildContext context) {
+    // 始终保持 Transform 节点在树中（静止时传单位矩阵），绝不切回裸 child：
+    // 否则首次按下 progress 刚大于 0 时 Flutter 会因类型变化卸载重建子树，
+    // 直接销毁内部 Pressable 的 TapGestureRecognizer，导致首次点击无响应。
     return ListenableBuilder(
       listenable: highlight,
       child: child,
       builder: (context, child) {
         final progress = highlight.pressProgress;
         final offset = highlight.offset;
+        final Matrix4 matrix;
         if (progress <= 0.0005 && offset.distanceSquared <= 0.01) {
-          return child!;
+          matrix = _identity;
+        } else {
+          final box = context.findRenderObject() as RenderBox?;
+          final size = (box != null && box.hasSize)
+              ? box.size
+              : const Size(44, 44);
+          matrix = LiquidPressDeformation.resolve(
+            size,
+            offset: offset,
+            pressProgress: progress,
+          ).transform;
         }
-        final box = context.findRenderObject() as RenderBox?;
-        final size = (box != null && box.hasSize)
-            ? box.size
-            : const Size(44, 44);
-        final press = LiquidPressDeformation.resolve(
-          size,
-          offset: offset,
-          pressProgress: progress,
-        );
         return Transform(
           alignment: Alignment.center,
-          transform: press.transform,
+          transform: matrix,
           child: child,
         );
       },
@@ -951,7 +908,13 @@ class _PressableState extends State<Pressable>
   @override
   void didUpdateWidget(covariant Pressable oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.pressedScale != widget.pressedScale) {
+    if ((oldWidget.pressedScale != 1) != (widget.pressedScale != 1)) {
+      _curved?.dispose();
+      _curved = null;
+      _controller?.dispose();
+      _controller = null;
+      _scaleAnimation = null;
+    } else if (oldWidget.pressedScale != widget.pressedScale) {
       _rebuildCurves();
     }
     if (widget.onTap == null && _pressed) {
@@ -1028,8 +991,8 @@ class _PressableState extends State<Pressable>
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTapDown: widget.onTap == null ? null : _handleTapDown,
-        onTapCancel: _handleTapCancel,
-        onTapUp: _handleTapUp,
+        onTapCancel: widget.onTap == null ? null : _handleTapCancel,
+        onTapUp: widget.onTap == null ? null : _handleTapUp,
         onTap: widget.onTap == null
             ? null
             : () {
@@ -1155,8 +1118,8 @@ class _AnimatedNumericTextState extends State<AnimatedNumericText>
     final toIntegral = _to == _to.roundToDouble();
     if (fromIntegral && toIntegral) return value.roundToDouble();
     final text = widget.formatter(_to);
-    final dot = text.indexOf('.');
-    final decimals = dot < 0 ? 0 : text.length - dot - 1;
+    final match = RegExp(r'\.(\d+)').firstMatch(text);
+    final decimals = (match?.group(1)?.length ?? 0).clamp(0, 6);
     if (decimals <= 0) return value.roundToDouble();
     var factor = 1.0;
     for (var i = 0; i < decimals; i++) {
@@ -1332,13 +1295,13 @@ class PrimaryButton extends StatelessWidget {
       child: Pressable(
         onTap: onPressed,
         shape: shape,
-        pressedScale: 0.965,
+        pressedScale: 0.96,
         child: CustomPaint(
           foregroundPainter: LiquidSpecularRimPainter(
             shape: shape,
             isDark: true,
-            strokeWidth: 0.7,
-            intensity: 0.32,
+            strokeWidth: 0.75,
+            intensity: 0.36,
           ),
           child: Container(
             height: 48,
@@ -1348,9 +1311,11 @@ class PrimaryButton extends StatelessWidget {
                 begin: Alignment.topCenter,
                 end: Alignment.bottomCenter,
                 colors: [
-                  Color.lerp(bg, Colors.white, colors.isDark ? 0.07 : 0.08)!,
+                  Color.lerp(bg, Colors.white, colors.isDark ? 0.09 : 0.11)!,
                   bg,
+                  Color.lerp(bg, Colors.black, colors.isDark ? 0.06 : 0.04)!,
                 ],
+                stops: const [0.0, 0.55, 1.0],
               ),
               shape: shape,
               shadows: onPressed == null
@@ -1358,10 +1323,17 @@ class PrimaryButton extends StatelessWidget {
                   : [
                       BoxShadow(
                         color: bg.withValues(
-                          alpha: colors.isDark ? 0.20 : 0.14,
+                          alpha: colors.isDark ? 0.22 : 0.16,
                         ),
-                        blurRadius: 8,
+                        blurRadius: 10,
                         offset: const Offset(0, 3),
+                      ),
+                      BoxShadow(
+                        color: Colors.black.withValues(
+                          alpha: colors.isDark ? 0.24 : 0.05,
+                        ),
+                        blurRadius: 3,
+                        offset: const Offset(0, 1),
                       ),
                     ],
             ),
@@ -1436,16 +1408,23 @@ class GhostButton extends StatelessWidget {
       child: Pressable(
         onTap: onPressed,
         shape: shape,
-        pressedScale: 0.97,
+        pressedScale: 0.965,
         child: Container(
           height: 46,
           padding: const EdgeInsets.symmetric(horizontal: Gaps.lg),
           decoration: ShapeDecoration(
-            color: bg,
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [
+                Color.lerp(bg, Colors.white, colors.isDark ? 0.03 : 0.35)!,
+                bg,
+              ],
+            ),
             shape: shape.copyWith(
               side: BorderSide(
                 color: danger
-                    ? colors.expense.withValues(alpha: 0.18)
+                    ? colors.expense.withValues(alpha: 0.20)
                     : colors.cardBorder,
                 width: 0.75,
               ),
@@ -1873,14 +1852,7 @@ class _UndoBarState extends State<UndoBar> with SingleTickerProviderStateMixin {
                     isDark: colors.isDark,
                     strokeWidth: 1.0,
                   ),
-            child: (highContrast || disable)
-                ? undoBody
-                : BackdropFilter(
-                    filter: LiquidGlassSurface._blurFilter(
-                      AppGlassTokens.overlaySigma,
-                    ),
-                    child: undoBody,
-                  ),
+            child: undoBody,
           ),
         ),
       ),
@@ -2208,16 +2180,20 @@ class SectionHeading extends StatelessWidget {
       padding: const EdgeInsets.only(left: 4, bottom: 7),
       child: Row(
         children: [
-          Text(
-            title,
-            style: TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w500,
-              color: colors.text3,
-              letterSpacing: 0,
+          Expanded(
+            child: Text(
+              title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w500,
+                color: colors.text3,
+                letterSpacing: 0,
+              ),
             ),
           ),
-          if (trailing != null) ...[const Spacer(), trailing!],
+          if (trailing != null) ...[const SizedBox(width: Gaps.sm), trailing!],
         ],
       ),
     );
@@ -2258,7 +2234,10 @@ class MonthSwitchPill extends StatelessWidget {
         _MonthArrowButton(
           icon: Icons.chevron_left_rounded,
           label: '上个月',
-          onTap: () => onChanged(shiftMonth(month, -1)),
+          onTap: () {
+            final next = shiftMonth(month, -1);
+            if (parseMonthKey(next) != null) onChanged(next);
+          },
         ),
         Pressable(
           onTap: onPick,
@@ -2285,7 +2264,10 @@ class MonthSwitchPill extends StatelessWidget {
         _MonthArrowButton(
           icon: Icons.chevron_right_rounded,
           label: '下个月',
-          onTap: () => onChanged(shiftMonth(month, 1)),
+          onTap: () {
+            final next = shiftMonth(month, 1);
+            if (parseMonthKey(next) != null) onChanged(next);
+          },
         ),
       ],
     );
@@ -2418,6 +2400,8 @@ class _AnimatedMonthLabelState extends State<AnimatedMonthLabel>
             child: Text(
               text,
               key: ValueKey(showingPrevious ? 'prev-$text' : 'cur-$text'),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
               textAlign: widget.textAlign,
               style: widget.style,
             ),
@@ -2633,6 +2617,8 @@ class _NumberFieldState extends State<NumberField> {
     final shape = Radii.shape(Radii.md);
     final disable = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
     return Focus(
+      canRequestFocus: false,
+      skipTraversal: true,
       onFocusChange: (focused) => setState(() => _focused = focused),
       child: Stack(
         children: [

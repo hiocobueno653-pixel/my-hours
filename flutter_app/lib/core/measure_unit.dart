@@ -96,8 +96,8 @@ class MeasureUnit {
     'school_hours' => const [0, 1, 2, 4, 6, 8],
     'sessions' => const [0, 1, 2, 3, 4, 6],
     'chapters' => const [0, 1, 2, 3, 5, 8],
-    'pages' => const [0, 1, 5, 10, 20, 50, 100],
-    'kilometers' => const [0, 1, 3, 5, 10, 20, 42],
+    'pages' => const [0, 1, 5, 10, 15, 20, 24],
+    'kilometers' => const [0, 1, 3, 5, 10, 15, 20],
     _ => const [0, 4, 6, 8, 8.5, 10, 12],
   };
 

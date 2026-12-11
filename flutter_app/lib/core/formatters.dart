@@ -25,7 +25,9 @@ String formatAmount(double value, {bool withSymbol = false}) {
   if (decPart != '00') {
     text = '$text.${decPart.endsWith('0') ? decPart[0] : decPart}';
   }
-  if (negative) text = '-$text';
+  if (negative) {
+    return withSymbol ? '-¥$text' : '-$text';
+  }
   return withSymbol ? '¥$text' : text;
 }
 

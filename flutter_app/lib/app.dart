@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:math' as math;
-import 'dart:ui' show ImageFilter;
 
 import 'package:fluid_glass/fluid_glass.dart';
 import 'package:flutter/material.dart';
@@ -48,10 +47,9 @@ class AppShell extends StatefulWidget {
 
 class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   final LayerBackdrop _backdrop = LayerBackdrop();
+  final GlobalKey _tabContentKey = GlobalKey();
   AppTab _tab = AppTab.work;
-  String? _exitHint;
   DateTime? _lastBackAt;
-  Timer? _exitTimer;
   bool _ledgerOpening = false;
   final Map<AppTab, Widget> _pageCache = {};
   final Map<AppTab, ScrollController> _tabScrolls = {
@@ -80,7 +78,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    _exitTimer?.cancel();
+    _backdrop.dispose();
     for (final controller in _tabScrolls.values) {
       controller.dispose();
     }
@@ -107,6 +105,9 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     if (oldWidget.largeText != widget.largeText ||
         oldWidget.hoursOnly != widget.hoursOnly) {
       _pageCache.clear();
+      if (widget.hoursOnly && _tab == AppTab.ledger) {
+        _tab = AppTab.work;
+      }
     }
   }
 
@@ -181,11 +182,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
       return;
     }
     _lastBackAt = now;
-    setState(() => _exitHint = '再按一次返回键退出应用');
-    _exitTimer?.cancel();
-    _exitTimer = Timer(const Duration(seconds: 2), () {
-      if (mounted) setState(() => _exitHint = null);
-    });
+    AppToast.show(context, '再按一次返回键退出应用');
   }
 
   Widget _pageFor(AppTab tab) {
@@ -239,21 +236,32 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
               builder: _pageFor,
             );
 
+            final needsDockBackdrop =
+                !showSidebar &&
+                floatingDock &&
+                glassPolicy.dockQuality == GlassQuality.liquid;
+            final tabContent = KeyedSubtree(
+              key: _tabContentKey,
+              child: AppBackdropScope(
+                backdrop: nativeBackdrop,
+                child: AppPageBackground(child: tabView),
+              ),
+            );
             final mainArea = AppBackdropScope(
-              backdrop: _backdrop,
+              backdrop: needsDockBackdrop ? _backdrop : nativeBackdrop,
               child: Stack(
                 fit: StackFit.expand,
                 clipBehavior: Clip.none,
                 children: [
-                  BackdropLayer(
-                    backdrop: _backdrop,
-                    motionPixelRatio: AppGlassTokens.backdropMotionPixelRatio,
-                    changeMargin: 24.0,
-                    child: AppBackdropScope(
-                      backdrop: nativeBackdrop,
-                      child: AppPageBackground(child: tabView),
-                    ),
-                  ),
+                  if (needsDockBackdrop)
+                    BackdropLayer(
+                      backdrop: _backdrop,
+                      motionPixelRatio: AppGlassTokens.backdropMotionPixelRatio,
+                      changeMargin: 24.0,
+                      child: tabContent,
+                    )
+                  else
+                    tabContent,
                   if (!showSidebar)
                     Positioned(
                       left: 0,
@@ -263,7 +271,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
                         key: const ValueKey('app-dock'),
                         tabs: _tabs,
                         active: _tab,
-                        backdrop: _backdrop,
+                        backdrop: needsDockBackdrop ? _backdrop : nativeBackdrop,
                         glassQuality: glassPolicy.dockQuality,
                         floating: floatingDock,
                         onSelect: _selectTab,
@@ -276,94 +284,6 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
                     right: 0,
                     bottom: showSidebar ? 16 : dockClearance,
                     child: const _SaveStatusBanner(),
-                  ),
-                  Positioned(
-                    top: 0,
-                    left: 0,
-                    right: 0,
-                    child: SafeArea(
-                      bottom: false,
-                      child: AnimatedSlide(
-                        duration: motionDuration(
-                          Timings.fast,
-                          disableAnimations: disable,
-                        ),
-                        offset: _exitHint == null
-                            ? const Offset(0, -1.4)
-                            : Offset.zero,
-                        curve: Curves2.out,
-                        child: AnimatedOpacity(
-                          duration: motionDuration(
-                            Timings.fast,
-                            disableAnimations: disable,
-                          ),
-                          opacity: _exitHint == null ? 0 : 1,
-                          child: Padding(
-                            padding: const EdgeInsets.only(top: Gaps.sm),
-                            child: IgnorePointer(
-                              child: Center(
-                                child: DecoratedBox(
-                                  decoration: ShapeDecoration(
-                                    shape: Radii.pillShape.copyWith(
-                                      side: BorderSide(
-                                        color: AppGlassTokens.outerStroke(
-                                          colors,
-                                          highContrast:
-                                              MediaQuery.maybeOf(context)
-                                                  ?.highContrast ??
-                                              false,
-                                        ),
-                                        width: 0.8,
-                                      ),
-                                    ),
-                                    shadows: context.floatingShadows,
-                                  ),
-                                  child: ClipPath(
-                                    clipper: const ShapeBorderClipper(
-                                      shape: Radii.pillShape,
-                                    ),
-                                    child: BackdropFilter(
-                                      filter: ImageFilter.blur(
-                                        sigmaX: disable
-                                            ? 0
-                                            : AppGlassTokens.overlaySigma,
-                                        sigmaY: disable
-                                            ? 0
-                                            : AppGlassTokens.overlaySigma,
-                                      ),
-                                      child: ColoredBox(
-                                        color: AppGlassTokens.overlayFill(
-                                          colors,
-                                          highContrast:
-                                              MediaQuery.maybeOf(context)
-                                                  ?.highContrast ??
-                                              false,
-                                        ),
-                                        child: Padding(
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: Gaps.lg,
-                                            vertical: 9,
-                                          ),
-                                          child: Text(
-                                            _exitHint ?? '',
-                                            textAlign: TextAlign.center,
-                                            style: TextStyle(
-                                              fontSize: 12.5,
-                                              fontWeight: FontWeight.w500,
-                                              color: colors.text,
-                                            ),
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
                   ),
                 ],
               ),
@@ -429,6 +349,7 @@ class _FlClashTabViewState extends State<_FlClashTabView> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.tabs.length != widget.tabs.length ||
         !_sameTabs(oldWidget.tabs, widget.tabs)) {
+      _transitionToken++;
       _order = null;
       final target = _indexOf(widget.active);
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -802,9 +723,11 @@ class _BottomNavBar extends StatelessWidget {
     final bottomPad = MediaQuery.paddingOf(context).bottom;
     final bottomOffset = math.max(14.0, bottomPad + 8.0);
     // 胶囊宽度只由屏幕宽度决定，与滚动位置、账目数量无关，杜绝横向挤压跳动。
-    final available =
-        MediaQuery.sizeOf(context).width - 32 - dockHeight - _orbGap;
-    final dockWidth = math.max(180.0, math.min(_maxWidth, available));
+    final available = math.max(
+      0.0,
+      MediaQuery.sizeOf(context).width - 32 - dockHeight - _orbGap,
+    );
+    final dockWidth = math.min(_maxWidth, available);
     final resolvedDockQuality = highContrast
         ? GlassQuality.plain
         : glassQuality;

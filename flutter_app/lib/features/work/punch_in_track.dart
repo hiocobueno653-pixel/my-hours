@@ -33,13 +33,28 @@ class LiveStatusDot extends StatefulWidget {
 }
 
 class _LiveStatusDotState extends State<LiveStatusDot>
-    with SingleTickerProviderStateMixin {
+    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   late final AnimationController _pulse = AnimationController(
     vsync: this,
     duration: Timings.toast * 4,
   );
   bool _tickerEnabled = true;
   bool _disableAnimations = false;
+  bool _appResumed = true;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final resumed = state == AppLifecycleState.resumed;
+    if (_appResumed == resumed) return;
+    _appResumed = resumed;
+    _syncPulse();
+  }
 
   @override
   void didChangeDependencies() {
@@ -58,7 +73,8 @@ class _LiveStatusDotState extends State<LiveStatusDot>
   }
 
   void _syncPulse() {
-    final shouldRun = widget.pulsing && _tickerEnabled && !_disableAnimations;
+    final shouldRun =
+        widget.pulsing && _tickerEnabled && !_disableAnimations && _appResumed;
     if (shouldRun) {
       if (!_pulse.isAnimating) {
         unawaited(_pulse.repeat());
@@ -72,6 +88,7 @@ class _LiveStatusDotState extends State<LiveStatusDot>
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _pulse.dispose();
     super.dispose();
   }
@@ -145,13 +162,28 @@ class FocusEdgeGlow extends StatefulWidget {
 }
 
 class _FocusEdgeGlowState extends State<FocusEdgeGlow>
-    with SingleTickerProviderStateMixin {
+    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   late final AnimationController _breath = AnimationController(
     vsync: this,
     duration: Timings.toast * 6,
   );
   bool _tickerEnabled = true;
   bool _disableAnimations = false;
+  bool _appResumed = true;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final resumed = state == AppLifecycleState.resumed;
+    if (_appResumed == resumed) return;
+    _appResumed = resumed;
+    _syncBreath();
+  }
 
   @override
   void didChangeDependencies() {
@@ -175,7 +207,8 @@ class _FocusEdgeGlowState extends State<FocusEdgeGlow>
         widget.active &&
         widget.running &&
         _tickerEnabled &&
-        !_disableAnimations;
+        !_disableAnimations &&
+        _appResumed;
     if (shouldRun) {
       if (!_breath.isAnimating) {
         unawaited(_breath.repeat(reverse: true));
@@ -189,6 +222,7 @@ class _FocusEdgeGlowState extends State<FocusEdgeGlow>
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _breath.dispose();
     super.dispose();
   }
@@ -487,9 +521,11 @@ class FocusTimerHeroReadout extends StatefulWidget {
   State<FocusTimerHeroReadout> createState() => _FocusTimerHeroReadoutState();
 }
 
-class _FocusTimerHeroReadoutState extends State<FocusTimerHeroReadout> {
+class _FocusTimerHeroReadoutState extends State<FocusTimerHeroReadout>
+    with WidgetsBindingObserver {
   Timer? _ticker;
   bool _tickerEnabled = true;
+  bool _appResumed = true;
   bool _hidePay = false;
   late final ValueNotifier<Duration> _elapsed = ValueNotifier(
     widget.timer.elapsed,
@@ -498,6 +534,18 @@ class _FocusTimerHeroReadoutState extends State<FocusTimerHeroReadout> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _syncTicker();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final resumed = state == AppLifecycleState.resumed;
+    if (_appResumed == resumed) return;
+    _appResumed = resumed;
+    if (resumed) {
+      _elapsed.value = widget.timer.elapsed;
+    }
     _syncTicker();
   }
 
@@ -507,6 +555,9 @@ class _FocusTimerHeroReadoutState extends State<FocusTimerHeroReadout> {
     final enabled = TickerMode.valuesOf(context).enabled;
     if (_tickerEnabled == enabled) return;
     _tickerEnabled = enabled;
+    if (enabled) {
+      _elapsed.value = widget.timer.elapsed;
+    }
     _syncTicker();
   }
 
@@ -518,7 +569,7 @@ class _FocusTimerHeroReadoutState extends State<FocusTimerHeroReadout> {
   }
 
   void _syncTicker() {
-    final needed = widget.timer.running && _tickerEnabled;
+    final needed = widget.timer.running && _tickerEnabled && _appResumed;
     if (needed && _ticker == null) {
       _ticker = Timer.periodic(const Duration(seconds: 1), (_) {
         _elapsed.value = widget.timer.elapsed;
@@ -531,6 +582,7 @@ class _FocusTimerHeroReadoutState extends State<FocusTimerHeroReadout> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _ticker?.cancel();
     _elapsed.dispose();
     super.dispose();
@@ -563,8 +615,8 @@ class _FocusTimerHeroReadoutState extends State<FocusTimerHeroReadout> {
               : '+${formatAmount(livePay, withSymbol: true)}';
           final subText = widget.whisper ??
               (widget.crossDay
-                  ? '归属 ${formatDateLabel(widget.timer.date)} · ${running ? '持续专注中' : '已暂停'}'
-                  : (running ? '沉浸专注中 · 保持节奏' : '计时已暂停 · 随时继续'));
+                  ? '归属 ${formatDateLabel(widget.timer.date)} · ${running ? '计时中' : '已暂停'}'
+                  : (running ? '专注计时中' : '计时已暂停'));
 
           return Column(
             crossAxisAlignment: CrossAxisAlignment.center,
@@ -706,7 +758,7 @@ class PunchInTrack extends StatefulWidget {
 }
 
 class _PunchInTrackState extends State<PunchInTrack>
-    with TickerProviderStateMixin {
+    with TickerProviderStateMixin, WidgetsBindingObserver {
   static const double _trackHeight = 52.0;
   static const double _puckInset = 4.0;
   static const double _puckSize = _trackHeight - _puckInset * 2;
@@ -739,10 +791,31 @@ class _PunchInTrackState extends State<PunchInTrack>
   bool _locked = false;
   bool _tickerEnabled = true;
   bool _disableAnimations = false;
+  bool _appResumed = true;
+  // 缓存最近一次激活态按钮外观：收工退场动画期间保持原「暂停 + 完成」造型，
+  // 杜绝 timer 置空瞬间闪现红色「× 放弃」与「▶ 继续」按钮的穿帮。
+  late bool _cachedRunning = widget.running;
+  late String _cachedFinishLabel = widget.finishLabel;
+  late bool _cachedFinishPositive = widget.finishPositive;
   Timer? _chevronPause;
   Timer? _hourWatch;
   Timer? _hapticTimer;
   int _lastWholeHours = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final resumed = state == AppLifecycleState.resumed;
+    if (_appResumed == resumed) return;
+    _appResumed = resumed;
+    _syncChevron();
+    _syncHourWatch();
+  }
 
   @override
   void didChangeDependencies() {
@@ -756,6 +829,11 @@ class _PunchInTrackState extends State<PunchInTrack>
   @override
   void didUpdateWidget(covariant PunchInTrack oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (widget.active) {
+      _cachedRunning = widget.running;
+      _cachedFinishLabel = widget.finishLabel;
+      _cachedFinishPositive = widget.finishPositive;
+    }
     if (oldWidget.active != widget.active) {
       if (_disableAnimations) {
         _mode.value = widget.active ? 1.0 : 0.0;
@@ -783,14 +861,15 @@ class _PunchInTrackState extends State<PunchInTrack>
       !widget.active &&
       !widget.disabled &&
       _tickerEnabled &&
-      !_disableAnimations;
+      !_disableAnimations &&
+      _appResumed;
 
   void _onChevronStatus(AnimationStatus status) {
     if (status != AnimationStatus.completed) return;
     _chevronPause?.cancel();
     _chevronPause = null;
     if (!mounted || !_shouldAnimateChevron) return;
-    _chevronPause = Timer(Timings.sheet * 7, () {
+    _chevronPause = Timer(Timings.sheet * 11, () {
       _chevronPause = null;
       if (mounted && _shouldAnimateChevron) {
         unawaited(_chevron.forward(from: 0));
@@ -813,20 +892,32 @@ class _PunchInTrackState extends State<PunchInTrack>
   }
 
   void _syncHourWatch() {
-    final needed = widget.running && widget.timer != null;
-    if (needed && _hourWatch == null) {
-      _lastWholeHours = widget.timer!.hours.floor();
-      _hourWatch = Timer.periodic(const Duration(seconds: 1), (_) {
-        final hours = widget.timer?.hours.floor() ?? 0;
-        if (hours > _lastWholeHours) {
-          _lastWholeHours = hours;
-          _celebrateHour();
-        }
-      });
-    } else if (!needed) {
-      _hourWatch?.cancel();
+    _hourWatch?.cancel();
+    _hourWatch = null;
+    final timer = widget.timer;
+    final needed =
+        widget.running && timer != null && _tickerEnabled && _appResumed;
+    if (!needed) return;
+    final elapsedMs = timer.elapsed.inMilliseconds;
+    _lastWholeHours = elapsedMs ~/ 3600000;
+    final remainingMs = ((_lastWholeHours + 1) * 3600000 - elapsedMs).clamp(
+      1000,
+      3600000,
+    );
+    _hourWatch = Timer(Duration(milliseconds: remainingMs), () {
       _hourWatch = null;
-    }
+      if (!mounted) return;
+      final active = widget.timer;
+      if (active == null || !widget.running || !_tickerEnabled || !_appResumed) {
+        return;
+      }
+      final nextWhole = active.elapsed.inMilliseconds ~/ 3600000;
+      if (nextWhole > _lastWholeHours) {
+        _lastWholeHours = nextWhole;
+        _celebrateHour();
+      }
+      _syncHourWatch();
+    });
   }
 
   void _celebrateHour() {
@@ -932,6 +1023,7 @@ class _PunchInTrackState extends State<PunchInTrack>
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _chevronPause?.cancel();
     _chevronPause = null;
     _hourWatch?.cancel();
@@ -1031,7 +1123,6 @@ class _PunchInTrackState extends State<PunchInTrack>
                 builder: (context, _) {
                   final progress = _slide.value.clamp(0.0, 1.0);
                   final puckLeft = _puckInset + travel * progress;
-                  final trailWidth = puckLeft + _puckSize * 0.65;
                   final guideAlpha = (1.0 - progress * 2.4).clamp(0.0, 1.0);
                   final puckGradStart = disabled
                       ? colors.inset
@@ -1056,22 +1147,26 @@ class _PunchInTrackState extends State<PunchInTrack>
                           ),
                         ),
                       ),
-                      // 滑块拖过时铺开的动态主题色柔光轨迹。
+                      // 滑块拖过时铺开的同心内缩胶囊轨迹（与 44dp 拨块严丝合缝）。
                       if (!disabled && progress > 0.005)
                         Positioned(
-                          left: 0,
-                          top: 0,
-                          bottom: 0,
-                          width: trailWidth.clamp(0.0, width),
+                          left: _puckInset,
+                          top: _puckInset,
+                          bottom: _puckInset,
+                          width: (puckLeft + _puckSize - _puckInset).clamp(
+                            _puckSize,
+                            math.max(_puckSize, width - _puckInset * 2),
+                          ),
                           child: DecoratedBox(
-                            decoration: BoxDecoration(
+                            decoration: ShapeDecoration(
+                              shape: Radii.pillShape,
                               gradient: LinearGradient(
                                 begin: Alignment.centerLeft,
                                 end: Alignment.centerRight,
                                 colors: [
-                                  primary.withValues(alpha: isDark ? 0.24 : 0.14),
+                                  primary.withValues(alpha: isDark ? 0.22 : 0.14),
                                   primary.withValues(
-                                    alpha: (isDark ? 0.44 : 0.28) +
+                                    alpha: (isDark ? 0.42 : 0.28) +
                                         progress * 0.16,
                                   ),
                                 ],
@@ -1225,16 +1320,20 @@ class _PunchInTrackState extends State<PunchInTrack>
   }
 
   Widget _buildActiveControls(AppColors colors) {
-    final running = widget.running;
-    final paused = widget.active && !running;
+    final running = widget.active ? widget.running : _cachedRunning;
+    final finishLabel = widget.active ? widget.finishLabel : _cachedFinishLabel;
+    final finishPositive = widget.active
+        ? widget.finishPositive
+        : _cachedFinishPositive;
+    final paused = !running;
     final hero = widget.hero;
-    final primaryFinishStart = widget.finishPositive
+    final primaryFinishStart = finishPositive
         ? Color.lerp(colors.primary, Colors.white, 0.12)!
         : colors.expense;
-    final primaryFinishEnd = widget.finishPositive
+    final primaryFinishEnd = finishPositive
         ? Color.lerp(colors.primary, Colors.black, 0.14)!
         : Color.lerp(colors.expense, Colors.black, 0.16)!;
-    final finishFg = widget.finishPositive ? colors.onPrimary : Colors.white;
+    final finishFg = finishPositive ? colors.onPrimary : Colors.white;
 
     return ClipPath(
       clipper: const ShapeBorderClipper(shape: Radii.pillShape),
@@ -1327,7 +1426,7 @@ class _PunchInTrackState extends State<PunchInTrack>
                 Expanded(
                   child: Semantics(
                     button: true,
-                    label: widget.finishPositive ? '收工完成' : widget.finishLabel,
+                    label: finishPositive ? '收工完成' : finishLabel,
                     onTap: widget.onFinish,
                     child: Pressable(
                       onTap: widget.onFinish == null
@@ -1365,7 +1464,7 @@ class _PunchInTrackState extends State<PunchInTrack>
                           mainAxisAlignment: MainAxisAlignment.center,
                           children: [
                             Icon(
-                              widget.finishPositive
+                              finishPositive
                                   ? Icons.check_rounded
                                   : Icons.close_rounded,
                               size: 17,
@@ -1373,7 +1472,7 @@ class _PunchInTrackState extends State<PunchInTrack>
                             ),
                             const SizedBox(width: 5),
                             Text(
-                              widget.finishLabel,
+                              finishLabel,
                               maxLines: 1,
                               style: TextStyle(
                                 color: finishFg,

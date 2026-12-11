@@ -115,6 +115,7 @@ class _CategoryManagerSheetState extends ConsumerState<CategoryManagerSheet> {
                 onChanged: (type) => setState(() {
                   _type = type;
                   _pendingIcon = null;
+                  _message = null;
                 }),
               ),
               const SizedBox(height: Gaps.lg),

@@ -346,6 +346,55 @@ void main() {
     );
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('顶栏胶囊菜单按钮按住超过一帧后抬手，首次点击即可立刻展开水滴菜单', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(390, 844));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+
+    var picked = false;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildAppTheme(AppColors.light, AppTokens.lightTokens),
+        home: Scaffold(
+          body: PinnedHeader(
+            title: '账本',
+            actions: [
+              GlassActionGroup(
+                height: 44,
+                children: [
+                  GlassMenuButton(
+                    clustered: true,
+                    tooltip: '更多操作',
+                    items: [
+                      GlassMenuAction(
+                        label: '预算设置',
+                        onSelected: () => picked = true,
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // 模拟真机正常按压（按下停留 40ms 让交互形变推进后再抬手）：
+    // 绝不能因 Transform 切树卸载 Pressable 导致首次点击失效。
+    final center = tester.getCenter(find.byTooltip('更多操作'));
+    final gesture = await tester.startGesture(center);
+    await tester.pump(const Duration(milliseconds: 40));
+    await gesture.up();
+    await tester.pumpAndSettle();
+
+    expect(find.text('预算设置'), findsOneWidget);
+    await tester.tap(find.text('预算设置'));
+    await tester.pumpAndSettle();
+    expect(picked, isTrue);
+    expect(tester.takeException(), isNull);
+  });
 }
 
 void _noop() {}

@@ -117,13 +117,18 @@ class MonthDetailSheet extends ConsumerWidget {
                           children: [
                             SizedBox(
                               width: 58,
-                              child: Text(
-                                formatDateLabel(records[i].date),
-                                style: TextStyle(
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w500,
-                                  color: colors.text2,
-                                  fontFeatures: tabularFigures,
+                              child: FittedBox(
+                                fit: BoxFit.scaleDown,
+                                alignment: Alignment.centerLeft,
+                                child: Text(
+                                  formatDateLabel(records[i].date),
+                                  maxLines: 1,
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w500,
+                                    color: colors.text2,
+                                    fontFeatures: tabularFigures,
+                                  ),
                                 ),
                               ),
                             ),
@@ -181,7 +186,7 @@ class MonthDetailSheet extends ConsumerWidget {
                                   ),
                                 ),
                               ),
-                            if (records[i].settled) ...[
+                            if (!kHoursOnly && records[i].settled) ...[
                               const SizedBox(width: 6),
                               Icon(
                                 Icons.check_circle_rounded,
@@ -218,14 +223,19 @@ class _Metric extends StatelessWidget {
         children: [
           Text(label, style: TextStyle(fontSize: 11.5, color: colors.text2)),
           const SizedBox(height: 4),
-          Text(
-            value,
-            style: TextStyle(
-              fontSize: 17,
-              fontWeight: FontWeight.w700,
-              color: colors.text,
-              letterSpacing: 0,
-              fontFeatures: tabularFigures,
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Text(
+              value,
+              maxLines: 1,
+              style: TextStyle(
+                fontSize: 17,
+                fontWeight: FontWeight.w700,
+                color: colors.text,
+                letterSpacing: 0,
+                fontFeatures: tabularFigures,
+              ),
             ),
           ),
         ],

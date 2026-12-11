@@ -332,7 +332,9 @@ class ThemePage extends ConsumerWidget {
                                   ],
                                 ),
                                 Text(
-                                  '应用内文字会放大到 ${(settings.customTextScale * 100).round()}%',
+                                  settings.largeText
+                                      ? '大字模式已覆盖当前缩放（112%），拖动滑块可切回自定义'
+                                      : '应用内文字缩放比例为 ${(settings.customTextScale * 100).round()}%',
                                   style: TextStyle(
                                     fontSize: 11.5,
                                     color: colors.text3,
@@ -586,7 +588,7 @@ class _ThemePreviewState extends State<_ThemePreview> {
         curve: Curves2.out,
         height: 226,
         decoration: ShapeDecoration(
-          color: colors.isDark ? colors.card : const Color(0xFFF8FAFC),
+          color: colors.isDark ? colors.page : const Color(0xFFF8FAFC),
           shape: Radii.shape(Radii.xl),
           shadows: colors.isDark ? null : context.shadows.take(2).toList(),
         ),
@@ -1083,7 +1085,9 @@ class _ColorDot extends StatelessWidget {
                 color: color,
                 shape: BoxShape.circle,
                 border: Border.all(
-                  color: Colors.white.withValues(alpha: selected ? .9 : .55),
+                  color: color.computeLuminance() > 0.82
+                      ? const Color(0xFF0F172A).withValues(alpha: 0.18)
+                      : Colors.white.withValues(alpha: selected ? .9 : .55),
                   width: 1.5,
                 ),
               ),

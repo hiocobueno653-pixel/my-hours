@@ -721,7 +721,11 @@ class _StartButton extends StatelessWidget {
       width: double.infinity,
       child: AnimatedOpacity(
         opacity: onPressed == null ? 0.62 : 1.0,
-        duration: Timings.press,
+        duration: motionDuration(
+          Timings.press,
+          disableAnimations:
+              MediaQuery.maybeDisableAnimationsOf(context) ?? false,
+        ),
         child: Pressable(
           onTap: onPressed,
           shape: baseShape,

@@ -139,4 +139,75 @@ void main() {
     expect(entries, hasLength(1));
     expect(entries.single.amount, closeTo(20, 0.001));
   });
+
+  testWidgets('点击备注栏收起数字键盘但保留备注输入框，可正常录入备注并保存', (tester) async {
+    tester.view.physicalSize = const Size(420, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    SharedPreferences.setMockInitialValues({});
+    final settings = await AppSettings.load();
+    final dir = Directory.systemTemp.createTempSync('my_hours_keypad_remark_');
+    final container = ProviderContainer(
+      overrides: [
+        storeProvider.overrideWithValue(LocalStore(dir)),
+        settingsProvider.overrideWithValue(settings),
+      ],
+    );
+    addTearDown(container.dispose);
+    addTearDown(() {
+      settings.dispose();
+      if (dir.existsSync()) dir.deleteSync(recursive: true);
+    });
+
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          theme: buildAppTheme(AppColors.light, AppTokens.lightTokens),
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => Center(
+                child: ElevatedButton(
+                  onPressed: () => showLedgerEditor(context),
+                  child: const Text('打开'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('打开'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('ledger-key-5')));
+    await tester.tap(find.byKey(const ValueKey('ledger-key-0')));
+    await tester.pump();
+
+    // 聚焦备注输入框：内置数字键盘收起，但备注框必须保留在树中可输入。
+    final remarkFinder = find.byKey(const ValueKey('ledger-remark-field'));
+    await tester.tap(remarkFinder);
+    await tester.pumpAndSettle();
+    expect(remarkFinder, findsOneWidget);
+    expect(find.byKey(const ValueKey('ledger-key-ok')), findsNothing);
+    expect(find.text('完成'), findsOneWidget);
+
+    await tester.enterText(remarkFinder, '午饭便当');
+    await tester.pump();
+
+    await tester.tap(find.text('完成'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('ledger-key-ok')), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('ledger-key-ok')));
+    await tester.pumpAndSettle();
+
+    final entries = container.read(appControllerProvider).entries;
+    expect(entries, hasLength(1));
+    expect(entries.single.amount, closeTo(50, 0.001));
+    expect(entries.single.remark, '午饭便当');
+    expect(tester.takeException(), isNull);
+  });
 }

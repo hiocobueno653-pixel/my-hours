@@ -218,33 +218,52 @@ class _DualBrightnessPreview extends StatelessWidget {
         color: colors.block,
         shape: Radii.shape(Radii.xl),
       ),
-      child: Row(
-        children: [
-          _MiniPhonePreview(palette: lightPalette, floatingDock: floatingDock),
-          const SizedBox(width: 10),
-          _MiniPhonePreview(palette: darkPalette, floatingDock: floatingDock),
-          const SizedBox(width: 12),
-          Expanded(
-            child: _HexColorInput(color: color, onChanged: onColorChanged),
-          ),
-        ],
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final narrow = constraints.maxWidth < 292;
+          final previewWidth = narrow ? 56.0 : 70.0;
+          return Row(
+            children: [
+              _MiniPhonePreview(
+                palette: lightPalette,
+                floatingDock: floatingDock,
+                width: previewWidth,
+              ),
+              SizedBox(width: narrow ? 6 : 10),
+              _MiniPhonePreview(
+                palette: darkPalette,
+                floatingDock: floatingDock,
+                width: previewWidth,
+              ),
+              SizedBox(width: narrow ? 8 : 12),
+              Expanded(
+                child: _HexColorInput(color: color, onChanged: onColorChanged),
+              ),
+            ],
+          );
+        },
       ),
     );
   }
 }
 
 class _MiniPhonePreview extends StatelessWidget {
-  const _MiniPhonePreview({required this.palette, required this.floatingDock});
+  const _MiniPhonePreview({
+    required this.palette,
+    required this.floatingDock,
+    this.width = 70,
+  });
 
   final AppColors palette;
   final bool floatingDock;
+  final double width;
 
   @override
   Widget build(BuildContext context) {
     final shape = Radii.shape(Radii.md);
     return ExcludeSemantics(
       child: Container(
-        width: 70,
+        width: width,
         height: 94,
         padding: const EdgeInsets.all(6),
         decoration: ShapeDecoration(
@@ -510,8 +529,11 @@ class _HexColorInputState extends State<_HexColorInput> {
                   ),
                   decoration: const InputDecoration(
                     isDense: true,
+                    filled: false,
                     counterText: '',
                     border: InputBorder.none,
+                    enabledBorder: InputBorder.none,
+                    focusedBorder: InputBorder.none,
                     contentPadding: EdgeInsets.zero,
                   ),
                 ),
@@ -588,6 +610,7 @@ class _ColorGridPad extends StatelessWidget {
       aspectRatio: columns / rows,
       child: _ImmediatePickArea(
         onPicked: (pos, size) {
+          if (size.width <= 0 || size.height <= 0) return;
           final col = (pos.dx / size.width * columns).floor().clamp(
             0,
             columns - 1,
@@ -680,6 +703,7 @@ class _SpectrumPadState extends State<_SpectrumPad> {
   }
 
   void _handlePicked(Offset pos, Size size) {
+    if (size.width <= 0 || size.height <= 0) return;
     final frac = Offset(pos.dx / size.width, pos.dy / size.height);
     final next = HSLColor.fromAHSL(
       1,
@@ -982,13 +1006,17 @@ class _ImmediatePickArea extends StatelessWidget {
     return LayoutBuilder(
       builder: (_, constraints) {
         final size = constraints.biggest;
-        void pick(Offset local) => onPicked(
-          Offset(
-            clampDouble(local.dx, 0, size.width),
-            clampDouble(local.dy, 0, size.height),
-          ),
-          size,
-        );
+        void pick(Offset local) {
+          // 取色区域点按时失焦 HEX 输入框，确保 HEX 文本同步刷新。
+          FocusManager.instance.primaryFocus?.unfocus();
+          onPicked(
+            Offset(
+              clampDouble(local.dx, 0, size.width),
+              clampDouble(local.dy, 0, size.height),
+            ),
+            size,
+          );
+        }
         return RawGestureDetector(
           behavior: HitTestBehavior.opaque,
           gestures: {

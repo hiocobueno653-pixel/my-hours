@@ -165,6 +165,13 @@ class AppColors {
     if (isDark) {
       adjusted = Color.lerp(adjusted, Colors.white, 0.24)!;
     }
+    // 防止极端自定义纯白/纯黑主题色在卡片表面上对比度塌陷。
+    final hsl = HSLColor.fromColor(adjusted);
+    if (isDark && hsl.lightness < 0.42) {
+      adjusted = hsl.withLightness(0.46).toColor();
+    } else if (!isDark && hsl.lightness > 0.72) {
+      adjusted = hsl.withLightness(0.46).toColor();
+    }
     final container = isDark
         ? Color.lerp(adjusted, base.inset, 0.72)!
         : Color.lerp(adjusted, Colors.white, 0.88)!;
@@ -351,9 +358,11 @@ abstract final class AppGlassTokens {
 
   static Color overlayFill(AppColors colors, {bool highContrast = false}) {
     final base = colors.isDark
-        ? Color.lerp(colors.card, Colors.white, 0.04)!
+        ? Color.lerp(colors.card, Colors.white, 0.03)!
         : Color.lerp(Colors.white, colors.card, 0.25)!;
-    return base.withValues(alpha: highContrast ? 1.0 : 0.84);
+    return base.withValues(
+      alpha: highContrast ? 1.0 : (colors.isDark ? 0.97 : 0.985),
+    );
   }
 
   static Color outerStroke(
@@ -565,12 +574,12 @@ HeroSurface focusHeroSurface(
             ? const Color(0xFFD8E0EC)
             : Color.lerp(primary, Colors.white, 0.24)!);
   final deepTop = paused
-      ? const Color(0xFF1D1A19)
+      ? const Color(0xFF161C27)
       : (isMono
             ? const Color(0xFF171A21)
             : Color.lerp(const Color(0xFF0D1526), primary, 0.24)!);
   final deepBottom = paused
-      ? const Color(0xFF121012)
+      ? const Color(0xFF0D1119)
       : (isMono
             ? const Color(0xFF0B0D12)
             : Color.lerp(const Color(0xFF070B14), primary, 0.10)!);
@@ -579,14 +588,12 @@ HeroSurface focusHeroSurface(
     foreground: const Color(0xFFF8FAFC),
     foreground2: const Color(0xFFD0DAE8),
     foreground3: const Color(0xFF93A3BC),
-    stroke: focusAccent.withValues(alpha: paused ? 0.30 : 0.34),
+    stroke: focusAccent.withValues(alpha: paused ? 0.28 : 0.34),
     well: Colors.white.withValues(alpha: 0.10),
     accent: focusAccent,
     glow: focusAccent,
-    glowAlpha: paused ? 0.18 : 0.28,
-    shadow: (paused ? const Color(0xFF0F0D0B) : deepTop).withValues(
-      alpha: colors.isDark ? 0.52 : 0.28,
-    ),
+    glowAlpha: paused ? 0.14 : 0.28,
+    shadow: deepTop.withValues(alpha: colors.isDark ? 0.52 : 0.28),
     onSaturated: true,
   );
 }

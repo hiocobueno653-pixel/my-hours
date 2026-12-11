@@ -18,10 +18,18 @@ Future<void> showExportSheet(
   required List<LedgerEntry> entries,
   bool includeLedger = true,
 }) {
+  var exporting = false;
   return showAppSheet<void>(
     context: context,
     builder: (sheetContext) {
       final colors = sheetContext.colors;
+      final unit = sheetContext.unit;
+      void triggerExport({required String content, required String name}) {
+        if (exporting) return;
+        exporting = true;
+        _export(context, sheetContext, content: content, name: name);
+      }
+
       return SheetScaffold(
         title: '导出 CSV',
         child: Container(
@@ -32,20 +40,18 @@ Future<void> showExportSheet(
           child: Column(
             children: [
               ListRow(
-                title: '本月${context.unit.quantity}表',
-                subtitle: '日期、星期、${context.unit.name}、备注与月总计',
-                leading: LineIconBadge(icon: Icons.table_rows_rounded),
+                title: '本月${unit.quantity}表',
+                subtitle: '日期、星期、${unit.name}、备注与月总计',
+                leading: const LineIconBadge(icon: Icons.table_rows_rounded),
                 showChevron: true,
-                onTap: () => _export(
-                  context,
-                  sheetContext,
+                onTap: () => triggerExport(
                   content: buildMonthCsv(
                     month,
                     records,
-                    quantity: context.unit.quantity,
+                    quantity: unit.quantity,
                   ),
                   name: ExportService.stampedName(
-                    '时页-${context.unit.quantity}-$month',
+                    '时页-${unit.quantity}-$month',
                     'csv',
                   ),
                 ),
@@ -54,36 +60,32 @@ Future<void> showExportSheet(
                 Divider(height: 1, indent: 58, color: colors.divider),
                 ListRow(
                   title: '本月账本',
-                  subtitle: '类型、分类、金额、关联${context.unit.name}与结余',
-                  leading: LineIconBadge(icon: Icons.receipt_long_rounded),
+                  subtitle: '类型、分类、金额、关联${unit.name}与结余',
+                  leading: const LineIconBadge(icon: Icons.receipt_long_rounded),
                   showChevron: true,
-                  onTap: () => _export(
-                    context,
-                    sheetContext,
+                  onTap: () => triggerExport(
                     content: buildLedgerCsv(
                       month,
                       entries,
                       records: records,
-                      quantity: context.unit.quantity,
-                      unitName: context.unit.name,
+                      quantity: unit.quantity,
+                      unitName: unit.name,
                     ),
                     name: ExportService.stampedName('时页-账本-$month', 'csv'),
                   ),
                 ),
                 Divider(height: 1, indent: 58, color: colors.divider),
                 ListRow(
-                  title: '月中概览',
-                  subtitle: '${context.unit.quantity} + 收支 + 分类小计',
+                  title: '月度概览',
+                  subtitle: '${unit.quantity} + 收支 + 分类小计',
                   leading: const LineIconBadge(icon: Icons.assessment_rounded),
                   showChevron: true,
-                  onTap: () => _export(
-                    context,
-                    sheetContext,
+                  onTap: () => triggerExport(
                     content: buildMonthOverviewCsv(
                       month,
                       records,
                       entries,
-                      quantity: context.unit.quantity,
+                      quantity: unit.quantity,
                     ),
                     name: ExportService.stampedName('时页-概览-$month', 'csv'),
                   ),

@@ -284,7 +284,7 @@ class _MyHoursAppState extends State<MyHoursApp> {
       builder: (context, _) {
         _ensureThemes();
         return MaterialApp(
-          title: kHoursOnly ? '时页·工时' : '时页',
+          title: kHoursOnly ? '时页·${settings.measureUnit.quantity}' : '时页',
           debugShowCheckedModeBanner: false,
           theme: _lightTheme,
           darkTheme: _darkTheme,
@@ -313,10 +313,14 @@ class _MyHoursAppState extends State<MyHoursApp> {
               unit: settings.measureUnit,
               child: MediaQuery(
                 data: media.copyWith(
-                  textScaler: AppTextScaler(
-                    media.textScaler,
-                    settings.textScale,
-                  ).clamp(maxScaleFactor: 1.30),
+                  textScaler: (!settings.followSystemText && !settings.largeText)
+                      ? TextScaler.linear(
+                          settings.customTextScale,
+                        ).clamp(maxScaleFactor: 1.30)
+                      : AppTextScaler(
+                          media.textScaler,
+                          settings.textScale,
+                        ).clamp(maxScaleFactor: 1.30),
                   disableAnimations: reduceEffects,
                   // 内容延伸到系统栏下方后，三页的吸顶栏自己消费 padding.top；
                   // 这里保留原始 padding，不做二次扣减。
@@ -395,7 +399,7 @@ class _LiquidScrollBehavior extends MaterialScrollBehavior {
 
   @override
   ScrollPhysics getScrollPhysics(BuildContext context) =>
-      const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics());
+      const BouncingScrollPhysics();
 
   @override
   Widget buildOverscrollIndicator(
@@ -532,6 +536,15 @@ class _StartupCorruptionGuardState extends State<_StartupCorruptionGuard> {
   Future<void> _showNotice() async {
     if (!mounted || _shown) return;
     _shown = true;
+    if (widget.droppedItems > 0 && widget.recovered) {
+      AppToast.show(
+        context,
+        '已从备份恢复，并跳过 ${widget.droppedItems} 条无法识别的记录',
+        tone: AppToastTone.warning,
+        duration: const Duration(seconds: 4),
+      );
+      return;
+    }
     if (widget.droppedItems > 0) {
       AppToast.show(
         context,

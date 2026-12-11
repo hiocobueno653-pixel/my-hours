@@ -191,9 +191,9 @@ class _LedgerViewState extends ConsumerState<LedgerView> {
   Widget _entryRow(
     LedgerEntry entry,
     Map<String, WorkDayRecord> recordsByDate,
+    AppSettings settings,
   ) {
     final managed = _isManagedEntry(entry);
-    final settings = ref.read(settingsProvider);
     return _EntryRow(
       entry: entry,
       iconKey: settings.entityIconKey(
@@ -229,13 +229,15 @@ class _LedgerViewState extends ConsumerState<LedgerView> {
     final allEntries = ref.watch(entriesProvider);
     final recordsByDate = ref.watch(recordsByDateProvider);
     final monthLedger = ref.watch(currentMonthLedgerViewDataProvider);
+    final settings = ref.watch(settingsProvider);
     ref.listen<String>(selectedMonthProvider, (previous, next) {
       if (previous != next && _categoryFilter.isNotEmpty) {
         setState(() => _categoryFilter = '');
       }
     });
     final summary = monthLedger.summary;
-    final budget = ref.watch(budgetTargetsProvider).monthlyExpenseBudget;
+    final budgetTargets = ref.watch(budgetTargetsProvider);
+    final budget = budgetTargets.monthlyExpenseBudget;
     final keyword = _searchQuery;
     final baseEntries = getLedgerMonthEntries(allEntries, month);
     final filteredByCategory = baseEntries.where((entry) {
@@ -321,7 +323,9 @@ class _LedgerViewState extends ConsumerState<LedgerView> {
     // 撤销条停在悬浮 Dock 之上；Dock 圆钮已承担新增入口，页面内不再有第二个加号。
     final dockClearance = math.max(14.0, bottomPad + 8.0) + 60 + 16;
 
-    return LiquidBackdropScaffold(
+    return ListenableBuilder(
+      listenable: settings,
+      builder: (context, _) => LiquidBackdropScaffold(
       body: CustomScrollView(
         physics: const BouncingScrollPhysics(
           parent: AlwaysScrollableScrollPhysics(),
@@ -362,10 +366,26 @@ class _LedgerViewState extends ConsumerState<LedgerView> {
                           month: month,
                           summary: summary,
                           budget: budget,
+                          budgetTargets: budgetTargets,
+                          activeTypeFilter: _categoryFilter == 'type:income'
+                              ? LedgerType.income
+                              : _categoryFilter == 'type:expense'
+                              ? LedgerType.expense
+                              : null,
                           entryCount: baseEntries.length,
                           todayCount: todayEntries.length,
                           todayIncome: todayIncome,
                           todayExpense: todayExpense,
+                          onSelectTypeFilter: (type) {
+                            HapticFeedback.selectionClick();
+                            final target = type == LedgerType.income
+                                ? 'type:income'
+                                : 'type:expense';
+                            setState(() {
+                              _categoryFilter =
+                                  _categoryFilter == target ? '' : target;
+                            });
+                          },
                           onOpenBudget: () => showBudgetPanel(context),
                         ),
                       ),
@@ -455,20 +475,24 @@ class _LedgerViewState extends ConsumerState<LedgerView> {
                 child: RevealOnMount(
                   delay: Timings.micro,
                   child: GlassCard(
-                    child: EmptyState(
-                      title: baseEntries.isEmpty
-                          ? '${formatMonthLabel(month)} 还没有账目'
-                          : '没有匹配的账目',
-                      description: baseEntries.isEmpty
-                          ? '记录日常开销、外快或从${context.unit.quantity}页结算工资。'
-                          : '换个关键词或筛选条件试试。',
-                      action: baseEntries.isEmpty
-                          ? PrimaryButton(
-                              label: '记一笔',
-                              icon: Icons.add_rounded,
-                              onPressed: () => showLedgerEditor(context),
-                            )
-                          : GhostButton(
+                    padding: const EdgeInsets.fromLTRB(18, 22, 18, 20),
+                    child: baseEntries.isEmpty
+                        ? _LedgerQuickStartEmpty(
+                            monthLabel: formatMonthLabel(month),
+                            unitQuantity: context.unit.quantity,
+                            settings: settings,
+                            onAdd: () => showLedgerEditor(context),
+                            onQuickCategory: (type, category) =>
+                                showLedgerEditor(
+                                  context,
+                                  presetType: type,
+                                  presetCategory: category,
+                                ),
+                          )
+                        : EmptyState(
+                            title: '没有匹配的账目',
+                            description: '换个关键词或筛选条件试试',
+                            action: GhostButton(
                               label: '清除筛选',
                               onPressed: () {
                                 _searchTimer?.cancel();
@@ -480,7 +504,7 @@ class _LedgerViewState extends ConsumerState<LedgerView> {
                                 });
                               },
                             ),
-                    ),
+                          ),
                   ),
                 ),
               ),
@@ -504,7 +528,8 @@ class _LedgerViewState extends ConsumerState<LedgerView> {
                     entries: entriesByDate[date]!,
                     isFirst: index == 0,
                     isLast: index == groupedDates.length - 1,
-                    buildRow: (entry) => _entryRow(entry, recordsByDate),
+                    buildRow: (entry) =>
+                        _entryRow(entry, recordsByDate, settings),
                   );
                 },
               ),
@@ -651,6 +676,7 @@ class _LedgerViewState extends ConsumerState<LedgerView> {
           ),
         ),
       ],
+    ),
     );
   }
 }
@@ -660,20 +686,26 @@ class _BalanceSummaryCard extends StatelessWidget {
     required this.month,
     required this.summary,
     required this.budget,
+    required this.budgetTargets,
+    required this.activeTypeFilter,
     required this.entryCount,
     required this.todayCount,
     required this.todayIncome,
     required this.todayExpense,
+    required this.onSelectTypeFilter,
     required this.onOpenBudget,
   });
 
   final String month;
   final LedgerMonthSummary summary;
   final double budget;
+  final BudgetTargets budgetTargets;
+  final LedgerType? activeTypeFilter;
   final int entryCount;
   final int todayCount;
   final double todayIncome;
   final double todayExpense;
+  final ValueChanged<LedgerType> onSelectTypeFilter;
   final VoidCallback onOpenBudget;
 
   @override
@@ -687,6 +719,11 @@ class _BalanceSummaryCard extends StatelessWidget {
         : ratio >= 0.8
         ? colors.warning
         : colors.primary;
+    final glowTone = summary.balance > 0
+        ? colors.income
+        : summary.balance < 0
+        ? colors.expense
+        : colors.primary;
 
     final statusText = isCurrent
         ? (todayCount == 0
@@ -698,190 +735,278 @@ class _BalanceSummaryCard extends StatelessWidget {
 
     final heroShape = Radii.shape(Radii.hero);
     return Container(
-      decoration: studioHeroDecoration(colors, radius: Radii.hero),
+      decoration: ShapeDecoration(
+        shape: heroShape.copyWith(
+          side: BorderSide(
+            color: colors.isDark
+                ? Colors.white.withValues(alpha: 0.08)
+                : glowTone.withValues(alpha: 0.12),
+            width: 0.75,
+          ),
+        ),
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: colors.isDark
+              ? [
+                  Color.lerp(colors.card, Colors.white, 0.03)!,
+                  colors.card,
+                ]
+              : [
+                  Colors.white,
+                  Color.lerp(Colors.white, glowTone, 0.03)!,
+                ],
+        ),
+        shadows: context.shadows,
+      ),
       child: ClipPath(
         clipper: ShapeBorderClipper(shape: heroShape),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
+        child: Stack(
           children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(18, 16, 18, 14),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
+            Positioned(
+              top: -64,
+              right: -40,
+              child: IgnorePointer(
+                child: Container(
+                  width: 170,
+                  height: 170,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    gradient: RadialGradient(
+                      colors: [
+                        glowTone.withValues(alpha: colors.isDark ? 0.14 : 0.09),
+                        glowTone.withValues(alpha: 0),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(18, 16, 18, 14),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        isCurrent ? '本月结余' : '当月结余',
-                        style: TextStyle(
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w500,
-                          color: colors.text2,
+                      Row(
+                        children: [
+                          Text(
+                            isCurrent ? '本月结余' : '当月结余',
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w500,
+                              color: colors.text2,
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              statusText,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              textAlign: TextAlign.right,
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w400,
+                                color: colors.text3,
+                                fontFeatures: tabularFigures,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerLeft,
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.baseline,
+                          textBaseline: TextBaseline.alphabetic,
+                          children: [
+                            Text(
+                              summary.balance < 0 ? '-¥' : '¥',
+                              style: TextStyle(
+                                fontSize: 22,
+                                height: 1.0,
+                                fontWeight: FontWeight.w600,
+                                color: summary.balance < 0
+                                    ? colors.expense
+                                    : colors.text2,
+                              ),
+                            ),
+                            const SizedBox(width: 2),
+                            AnimatedNumericText(
+                              value: summary.balance.abs(),
+                              formatter: (value) => formatAmount(
+                                value.toDouble(),
+                                withSymbol: false,
+                              ),
+                              style: TextStyle(
+                                fontSize: 42,
+                                height: 1.0,
+                                fontWeight: FontWeight.w700,
+                                letterSpacing: -0.6,
+                                color: summary.balance >= 0
+                                    ? colors.text
+                                    : colors.expense,
+                              ),
+                            ),
+                          ],
                         ),
                       ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          statusText,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          textAlign: TextAlign.right,
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w400,
-                            color: colors.text3,
-                            fontFeatures: tabularFigures,
+                      const SizedBox(height: 12),
+                      _CashflowRatioBar(
+                        income: summary.income,
+                        expense: summary.expense,
+                      ),
+                      const SizedBox(height: 10),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: _SideMetric(
+                              label: '本月收入',
+                              value: summary.income,
+                              color: colors.income,
+                              selected: activeTypeFilter == LedgerType.income,
+                              onTap: () =>
+                                  onSelectTypeFilter(LedgerType.income),
+                            ),
                           ),
-                        ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: _SideMetric(
+                              label: '本月支出',
+                              value: summary.expense,
+                              color: colors.expense,
+                              selected: activeTypeFilter == LedgerType.expense,
+                              onTap: () =>
+                                  onSelectTypeFilter(LedgerType.expense),
+                            ),
+                          ),
+                        ],
                       ),
                     ],
                   ),
-                  const SizedBox(height: 8),
-                  FittedBox(
-                    fit: BoxFit.scaleDown,
-                    alignment: Alignment.centerLeft,
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.baseline,
-                      textBaseline: TextBaseline.alphabetic,
-                      children: [
-                        Text(
-                          summary.balance < 0 ? '-¥' : '¥',
-                          style: TextStyle(
-                            fontSize: 22,
-                            height: 1.0,
-                            fontWeight: FontWeight.w600,
-                            color: summary.balance < 0
-                                ? colors.expense
-                                : colors.text2,
-                          ),
-                        ),
-                        const SizedBox(width: 2),
-                        AnimatedNumericText(
-                          value: summary.balance.abs(),
-                          formatter: (value) =>
-                              formatAmount(value.toDouble(), withSymbol: false),
-                          style: TextStyle(
-                            fontSize: 42,
-                            height: 1.0,
-                            fontWeight: FontWeight.w700,
-                            letterSpacing: 0,
-                            color: summary.balance >= 0
-                                ? colors.text
-                                : colors.expense,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  _CashflowRatioBar(
-                    income: summary.income,
-                    expense: summary.expense,
-                  ),
-                  const SizedBox(height: 12),
-                  IntrinsicHeight(
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: _SideMetric(
-                            label: '本月收入',
-                            value: summary.income,
-                            color: colors.income,
-                          ),
-                        ),
-                        Container(
-                          width: 0.7,
-                          margin: const EdgeInsets.symmetric(
-                            horizontal: 14,
-                            vertical: 2,
-                          ),
-                          color: colors.divider,
-                        ),
-                        Expanded(
-                          child: _SideMetric(
-                            label: '本月支出',
-                            value: summary.expense,
-                            color: colors.expense,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            Divider(height: 1, thickness: 0.7, color: colors.divider),
-            ColoredBox(
-              color: colors.heroWell,
-              child: Pressable(
-                onTap: onOpenBudget,
-                shape: const RoundedRectangleBorder(),
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(18, 11, 18, 12),
-                  child: budget > 0
-                      ? Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
+                ),
+                Divider(height: 1, thickness: 0.7, color: colors.divider),
+                ColoredBox(
+                  color: colors.heroWell,
+                  child: Pressable(
+                    onTap: onOpenBudget,
+                    shape: const RoundedRectangleBorder(),
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(18, 11, 18, 12),
+                      child: budget > 0
+                          ? Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Text(
-                                  overBudget
-                                      ? '已超预算 ${formatAmount(summary.expense - budget, withSymbol: true)}'
-                                      : '支出预算已用 ${((summary.expense / budget) * 100).round()}%',
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w500,
-                                    color: overBudget
-                                        ? colors.expense
-                                        : colors.text2,
-                                    fontFeatures: tabularFigures,
+                                Row(
+                                  children: [
+                                    Expanded(
+                                      child: Text(
+                                        overBudget
+                                            ? '已超预算 ${formatAmount(summary.expense - budget, withSymbol: true)}'
+                                            : '支出预算已用 ${((summary.expense / budget) * 100).round()}%',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w500,
+                                          color: overBudget
+                                              ? colors.expense
+                                              : colors.text2,
+                                          fontFeatures: tabularFigures,
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Flexible(
+                                      child: FittedBox(
+                                        fit: BoxFit.scaleDown,
+                                        alignment: Alignment.centerRight,
+                                        child: Text(
+                                          '${formatAmount(summary.expense, withSymbol: true)} / ${formatAmount(budget, withSymbol: true)}',
+                                          maxLines: 1,
+                                          style: TextStyle(
+                                            fontSize: 11.5,
+                                            color: colors.text3,
+                                            fontFeatures: tabularFigures,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 6),
+                                ProgressBar(
+                                  ratio: ratio,
+                                  color: budgetColor,
+                                  height: 4,
+                                ),
+                              ],
+                            )
+                          : budgetTargets.hasWish
+                          ? Row(
+                              children: [
+                                Icon(
+                                  Icons.flag_outlined,
+                                  size: 15,
+                                  color: colors.primary,
+                                ),
+                                const SizedBox(width: 6),
+                                Expanded(
+                                  child: Text(
+                                    '本月心愿 · ${budgetTargets.wishName}（${formatAmount(budgetTargets.wishAmount ?? 0, withSymbol: true)}）',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w500,
+                                      color: colors.text2,
+                                      fontFeatures: tabularFigures,
+                                    ),
                                   ),
                                 ),
-                                const Spacer(),
-                                Text(
-                                  '${formatAmount(summary.expense, withSymbol: true)} / ${formatAmount(budget, withSymbol: true)}',
-                                  style: TextStyle(
-                                    fontSize: 11.5,
-                                    color: colors.text3,
-                                    fontFeatures: tabularFigures,
+                                Icon(
+                                  Icons.chevron_right_rounded,
+                                  size: 16,
+                                  color: colors.text3,
+                                ),
+                              ],
+                            )
+                          : Row(
+                              children: [
+                                Icon(
+                                  Icons.track_changes_rounded,
+                                  size: 15,
+                                  color: colors.primary,
+                                ),
+                                const SizedBox(width: 6),
+                                Expanded(
+                                  child: Text(
+                                    '设置本月预算与心愿目标',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w500,
+                                      color: colors.primary,
+                                    ),
                                   ),
+                                ),
+                                Icon(
+                                  Icons.chevron_right_rounded,
+                                  size: 16,
+                                  color: colors.primary,
                                 ),
                               ],
                             ),
-                            const SizedBox(height: 6),
-                            ProgressBar(
-                              ratio: ratio,
-                              color: budgetColor,
-                              height: 3.5,
-                            ),
-                          ],
-                        )
-                      : Row(
-                          children: [
-                            Icon(
-                              Icons.track_changes_rounded,
-                              size: 15,
-                              color: colors.primary,
-                            ),
-                            const SizedBox(width: 6),
-                            Text(
-                              '设置本月支出预算与收入目标',
-                              style: TextStyle(
-                                fontSize: 12.5,
-                                fontWeight: FontWeight.w500,
-                                color: colors.primary,
-                              ),
-                            ),
-                            const Spacer(),
-                            Icon(
-                              Icons.chevron_right_rounded,
-                              size: 16,
-                              color: colors.primary,
-                            ),
-                          ],
-                        ),
+                    ),
+                  ),
                 ),
-              ),
+              ],
             ),
           ],
         ),
@@ -910,8 +1035,12 @@ class _CashflowRatioBar extends StatelessWidget {
         ),
       );
     }
-    final incomeFlex = (income / total * 1000).round().clamp(0, 1000);
-    final expenseFlex = (expense / total * 1000).round().clamp(0, 1000);
+    final incomeFlex = income <= 0
+        ? 0
+        : math.max(1, (income / total * 1000).round().clamp(1, 1000));
+    final expenseFlex = expense <= 0
+        ? 0
+        : math.max(1, (expense / total * 1000).round().clamp(1, 1000));
     return SizedBox(
       height: 5.5,
       child: Row(
@@ -948,52 +1077,210 @@ class _SideMetric extends StatelessWidget {
     required this.label,
     required this.value,
     required this.color,
+    this.selected = false,
+    this.onTap,
   });
 
   final String label;
   final double value;
   final Color color;
+  final bool selected;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
+    final disable = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
     final valueColor = value == 0 ? colors.text3 : colors.text;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          children: [
-            Container(
-              width: 5.5,
-              height: 5.5,
-              decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+    final shape = Radii.shape(Radii.md);
+    return Pressable(
+      onTap: onTap,
+      haptic: false,
+      shape: shape,
+      pressedScale: 0.965,
+      child: AnimatedContainer(
+        duration: motionDuration(Timings.micro, disableAnimations: disable),
+        curve: Curves2.out,
+        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 9),
+        decoration: ShapeDecoration(
+          color: selected
+              ? color.withValues(alpha: colors.isDark ? 0.16 : 0.10)
+              : colors.block.withValues(alpha: colors.isDark ? 0.56 : 0.62),
+          shape: shape.copyWith(
+            side: BorderSide(
+              color: selected
+                  ? color.withValues(alpha: 0.36)
+                  : Colors.transparent,
+              width: 0.75,
             ),
-            const SizedBox(width: 6),
-            Text(
-              label,
-              style: TextStyle(
-                fontSize: 11.5,
-                fontWeight: FontWeight.w500,
-                color: colors.text3,
+          ),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Container(
+                  width: 5.5,
+                  height: 5.5,
+                  decoration: BoxDecoration(
+                    color: color,
+                    shape: BoxShape.circle,
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Text(
+                  label,
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w500,
+                    color: selected ? color : colors.text3,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 4),
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: AnimatedNumericText(
+                value: value,
+                formatter: (v) => formatAmount(v.toDouble(), withSymbol: true),
+                style: TextStyle(
+                  fontSize: 17,
+                  height: 1.15,
+                  fontWeight: FontWeight.w600,
+                  letterSpacing: 0,
+                  color: valueColor,
+                ),
               ),
             ),
           ],
         ),
-        const SizedBox(height: 4),
-        FittedBox(
-          fit: BoxFit.scaleDown,
-          alignment: Alignment.centerLeft,
-          child: AnimatedNumericText(
-            value: value,
-            formatter: (v) => formatAmount(v.toDouble(), withSymbol: true),
-            style: TextStyle(
-              fontSize: 17.5,
-              height: 1.15,
-              fontWeight: FontWeight.w600,
-              letterSpacing: 0,
-              color: valueColor,
-            ),
+      ),
+    );
+  }
+}
+
+/// 账本空态快捷卡：提供 4 枚常用分类一键起笔，避免空洞占位与孤字断行。
+class _LedgerQuickStartEmpty extends StatelessWidget {
+  const _LedgerQuickStartEmpty({
+    required this.monthLabel,
+    required this.unitQuantity,
+    required this.settings,
+    required this.onAdd,
+    required this.onQuickCategory,
+  });
+
+  final String monthLabel;
+  final String unitQuantity;
+  final AppSettings settings;
+  final VoidCallback onAdd;
+  final void Function(LedgerType type, String category) onQuickCategory;
+
+  static const _quickPresets = [
+    (label: '餐饮', type: LedgerType.expense),
+    (label: '交通', type: LedgerType.expense),
+    (label: '购物', type: LedgerType.expense),
+    (label: '兼职', type: LedgerType.income),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          width: 44,
+          height: 44,
+          decoration: ShapeDecoration(
+            color: colors.primaryContainer,
+            shape: Radii.shape(14),
           ),
+          child: Icon(
+            Icons.account_balance_wallet_outlined,
+            size: 22,
+            color: colors.primary,
+          ),
+        ),
+        const SizedBox(height: 12),
+        Text(
+          '$monthLabel 还没有账目',
+          style: TextStyle(
+            fontSize: 15.5,
+            fontWeight: FontWeight.w600,
+            color: colors.text,
+          ),
+        ),
+        const SizedBox(height: 5),
+        Text(
+          '记录日常收支，或从$unitQuantity页结算工资',
+          textAlign: TextAlign.center,
+          style: TextStyle(
+            fontSize: 12.5,
+            height: 1.45,
+            color: colors.text3,
+          ),
+        ),
+        const SizedBox(height: 16),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          alignment: WrapAlignment.center,
+          children: [
+            for (final preset in _quickPresets)
+              Pressable(
+                onTap: () => onQuickCategory(preset.type, preset.label),
+                shape: Radii.pillShape,
+                pressedScale: 0.94,
+                child: Container(
+                  padding: const EdgeInsets.fromLTRB(7, 6, 11, 6),
+                  decoration: ShapeDecoration(
+                    color: colors.block.withValues(
+                      alpha: colors.isDark ? 0.72 : 0.78,
+                    ),
+                    shape: Radii.pillShape.copyWith(
+                      side: BorderSide(
+                        color: colors.cardBorder.withValues(alpha: 0.7),
+                        width: 0.65,
+                      ),
+                    ),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      EntityIcon(
+                        iconKey:
+                            settings.entityIconKey(
+                              categoryEntityId(preset.type, preset.label),
+                            ) ??
+                            resolveCategoryIconKey(
+                              preset.label,
+                              isIncome: preset.type == LedgerType.income,
+                            ),
+                        size: 20,
+                      ),
+                      const SizedBox(width: 6),
+                      Text(
+                        preset.label,
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w500,
+                          color: colors.text,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+          ],
+        ),
+        const SizedBox(height: 16),
+        PrimaryButton(
+          label: '记一笔',
+          icon: Icons.add_rounded,
+          onPressed: onAdd,
         ),
       ],
     );
@@ -1289,23 +1576,32 @@ class _DateGroupSection extends StatelessWidget {
                     ),
                     const SizedBox(width: 6),
                   ],
-                  Text(
-                    '${formatDateLabel(date)} · $weekday',
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                      color: colors.text2,
-                      letterSpacing: 0,
+                  Flexible(
+                    child: Text(
+                      '${formatDateLabel(date)} · $weekday',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: colors.text2,
+                        letterSpacing: 0,
+                      ),
                     ),
                   ),
-                  const Spacer(),
-                  Text(
-                    summaryParts.join(' · '),
-                    style: TextStyle(
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.w500,
-                      color: colors.text3,
-                      fontFeatures: tabularFigures,
+                  const SizedBox(width: 8),
+                  Flexible(
+                    child: Text(
+                      summaryParts.join(' · '),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.right,
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w500,
+                        color: colors.text3,
+                        fontFeatures: tabularFigures,
+                      ),
                     ),
                   ),
                 ],
@@ -1741,6 +2037,11 @@ class _LedgerEditorSheetState extends ConsumerState<LedgerEditorSheet> {
     HapticFeedback.selectionClick();
     setState(() {
       _error = null;
+      if ((_operand.isEmpty || _operand == '0') &&
+          (digit == '0' || digit == '00')) {
+        _operand = '0';
+        return;
+      }
       final next = (_operand.isEmpty || _operand == '0')
           ? digit
           : '$_operand$digit';
@@ -1782,11 +2083,11 @@ class _LedgerEditorSheetState extends ConsumerState<LedgerEditorSheet> {
         return;
       }
       if (_op != null) {
-        // 先撤销运算符，把左操作数放回输入位。
+        // 先撤销运算符，把左操作数放回输入位；负值不带入纯正数输入态。
         final accum = _accum;
         _op = null;
         _accum = null;
-        _operand = accum == null ? '' : formatAmountInput(accum);
+        _operand = (accum == null || accum <= 0) ? '' : formatAmountInput(accum);
       }
     });
   }
@@ -1844,7 +2145,7 @@ class _LedgerEditorSheetState extends ConsumerState<LedgerEditorSheet> {
       initialDate: _date,
       maxDate: todayISO(),
     );
-    if (picked != null) {
+    if (picked != null && mounted) {
       setState(() => _date = picked);
     }
   }
@@ -1858,91 +2159,96 @@ class _LedgerEditorSheetState extends ConsumerState<LedgerEditorSheet> {
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    final settings = ref.read(settingsProvider);
+    final settings = ref.watch(settingsProvider);
     final customCategories = ref.watch(
       appControllerProvider.select((state) => state.customCategories),
     );
     final categories = getAvailableLedgerCategories(
       _type,
       customCategories,
-      extraCategory: widget.entry?.category,
+      extraCategory: widget.entry?.type == _type ? widget.entry?.category : null,
     );
     final expression = _op == null
         ? ''
         : '${formatAmountInput(_accum ?? 0)} $_op';
 
-    return SheetScaffold(
-      title: widget.entry == null ? '记一笔' : '编辑账目',
-      guard: () => _isDirty && !_submitted,
-      // 固定头部：分段 + 大号金额 + 单行快捷金额，永远不被列表滚动挤压。
-      header: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Segmented<LedgerType>(
-            values: const [LedgerType.expense, LedgerType.income],
-            selected: _type,
-            labelOf: (type) => type == LedgerType.expense ? '支出' : '收入',
-            onChanged: (type) => setState(() {
-              _type = type;
-              _category = defaultCategoriesOf(type).first;
-              if (type == LedgerType.income) _mood = null;
-            }),
-          ),
-          const SizedBox(height: Gaps.md),
-          _AmountDisplay(operand: _operand, expression: expression),
-          if (_error != null) ...[
-            const SizedBox(height: Gaps.xs),
-            Text(
-              _error!,
-              textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 12.5, color: colors.expense),
+    return ListenableBuilder(
+      listenable: settings,
+      builder: (context, _) => SheetScaffold(
+        title: widget.entry == null ? '记一笔' : '编辑账目',
+        guard: () => _isDirty && !_submitted,
+        // 固定头部：分段 + 大号金额 + 单行快捷金额，永远不被列表滚动挤压。
+        header: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Segmented<LedgerType>(
+              values: const [LedgerType.expense, LedgerType.income],
+              selected: _type,
+              labelOf: (type) => type == LedgerType.expense ? '支出' : '收入',
+              onChanged: (type) => setState(() {
+                _type = type;
+                _category = defaultCategoriesOf(type).first;
+                if (type == LedgerType.income) _mood = null;
+              }),
+            ),
+            const SizedBox(height: Gaps.md),
+            _AmountDisplay(operand: _operand, expression: expression),
+            if (_error != null) ...[
+              const SizedBox(height: Gaps.xs),
+              Text(
+                _error!,
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 12.5, color: colors.expense),
+              ),
+            ],
+            const SizedBox(height: Gaps.sm),
+            QuickChipStrip(
+              values: const [10, 20, 50, 100, 200, 500],
+              onSelect: _applyQuickAmount,
             ),
           ],
-          const SizedBox(height: Gaps.sm),
-          QuickChipStrip(
-            values: const [10, 20, 50, 100, 200, 500],
-            onSelect: _applyQuickAmount,
-          ),
-        ],
-      ),
-      // 键盘正上方的轻工具条：日期胶囊 + 一键备注；点备注时切系统键盘。
-      footer: _remarkFocused
-          ? null
-          : Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                _EditorToolbar(
-                  date: _date,
-                  remarkController: _remark,
-                  remarkFocus: _remarkFocus,
-                  onPickDate: _pickDate,
-                  isExpense: _type == LedgerType.expense,
-                  mood: _mood,
-                  onMoodChanged: (next) {
-                    HapticFeedback.selectionClick();
-                    setState(() => _mood = _mood == next ? null : next);
-                  },
-                ),
-                const SizedBox(height: Gaps.sm),
-                _AmountKeypad(
-                  onDigit: _pressDigit,
-                  onDot: _pressDot,
-                  onOperator: _pressOperator,
-                  onBackspace: _pressBackspace,
-                  onConfirm: _save,
-                ),
-              ],
+        ),
+        // 始终保留 _EditorToolbar 在 footer 中，备注聚焦时只收起内置数字键盘，
+        // 绝不卸载备注输入框本身。
+        footer: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            _EditorToolbar(
+              date: _date,
+              remarkController: _remark,
+              remarkFocus: _remarkFocus,
+              remarkFocused: _remarkFocused,
+              onPickDate: _pickDate,
+              isExpense: _type == LedgerType.expense,
+              mood: _mood,
+              onMoodChanged: (next) {
+                HapticFeedback.selectionClick();
+                setState(() => _mood = _mood == next ? null : next);
+              },
             ),
-      child: _CategoryGrid(
-        categories: categories,
-        selected: _category,
-        iconKeyOf: (category) => _iconKeyOf(settings, category),
-        onSelect: (category) {
-          HapticFeedback.selectionClick();
-          setState(() => _category = category);
-        },
-        onManage: () => showCategoryManager(context),
+            if (!_remarkFocused) ...[
+              const SizedBox(height: Gaps.sm),
+              _AmountKeypad(
+                onDigit: _pressDigit,
+                onDot: _pressDot,
+                onOperator: _pressOperator,
+                onBackspace: _pressBackspace,
+                onConfirm: _save,
+              ),
+            ],
+          ],
+        ),
+        child: _CategoryGrid(
+          categories: categories,
+          selected: _category,
+          iconKeyOf: (category) => _iconKeyOf(settings, category),
+          onSelect: (category) {
+            HapticFeedback.selectionClick();
+            setState(() => _category = category);
+          },
+          onManage: () => showCategoryManager(context),
+        ),
       ),
     );
   }
@@ -1954,6 +2260,7 @@ class _EditorToolbar extends StatelessWidget {
     required this.date,
     required this.remarkController,
     required this.remarkFocus,
+    required this.remarkFocused,
     required this.onPickDate,
     required this.isExpense,
     required this.mood,
@@ -1963,6 +2270,7 @@ class _EditorToolbar extends StatelessWidget {
   final String date;
   final TextEditingController remarkController;
   final FocusNode remarkFocus;
+  final bool remarkFocused;
   final VoidCallback onPickDate;
   final bool isExpense;
   final ExpenseMood? mood;
@@ -1975,7 +2283,10 @@ class _EditorToolbar extends StatelessWidget {
     return LayoutBuilder(
       builder: (context, constraints) {
         final inlineMood =
-            isExpense && constraints.maxWidth >= 336 && textScale <= 1.12;
+            !remarkFocused &&
+            isExpense &&
+            constraints.maxWidth >= 336 &&
+            textScale <= 1.12;
         final datePill = Pressable(
           onTap: onPickDate,
           shape: Radii.pillShape,
@@ -2011,10 +2322,14 @@ class _EditorToolbar extends StatelessWidget {
         final remarkBox = Expanded(
           child: Container(
             height: 38,
-            padding: const EdgeInsets.symmetric(horizontal: 10),
+            padding: const EdgeInsets.symmetric(horizontal: 12),
             decoration: ShapeDecoration(
               color: colors.block,
-              shape: Radii.pillShape,
+              shape: Radii.pillShape.copyWith(
+                side: remarkFocused
+                    ? BorderSide(color: colors.primary, width: 1.4)
+                    : BorderSide.none,
+              ),
             ),
             child: Center(
               child: TextField(
@@ -2023,10 +2338,16 @@ class _EditorToolbar extends StatelessWidget {
                 focusNode: remarkFocus,
                 maxLength: maxLedgerRemarkLength,
                 maxLines: 1,
+                textInputAction: TextInputAction.done,
+                onSubmitted: (_) => remarkFocus.unfocus(),
                 style: TextStyle(fontSize: 13, color: colors.text),
                 decoration: InputDecoration(
                   isDense: true,
+                  filled: false,
                   border: InputBorder.none,
+                  enabledBorder: InputBorder.none,
+                  focusedBorder: InputBorder.none,
+                  contentPadding: EdgeInsets.zero,
                   counterText: '',
                   hintText: inlineMood ? '备注' : '备注（选填）',
                   hintStyle: TextStyle(fontSize: 13, color: colors.text3),
@@ -2035,10 +2356,42 @@ class _EditorToolbar extends StatelessWidget {
             ),
           ),
         );
+        final donePill = Pressable(
+          onTap: () => remarkFocus.unfocus(),
+          shape: Radii.pillShape,
+          pressedScale: 0.94,
+          child: Container(
+            height: 38,
+            padding: const EdgeInsets.symmetric(horizontal: 14),
+            alignment: Alignment.center,
+            decoration: ShapeDecoration(
+              color: colors.primary,
+              shape: Radii.pillShape,
+            ),
+            child: Text(
+              '完成',
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                color: colors.onPrimary,
+              ),
+            ),
+          ),
+        );
         final moodStrip = _MoodSelectorStrip(
           selected: mood,
           onSelect: onMoodChanged,
         );
+
+        if (remarkFocused) {
+          return Row(
+            children: [
+              remarkBox,
+              const SizedBox(width: 8),
+              donePill,
+            ],
+          );
+        }
 
         if (!isExpense || inlineMood) {
           return Row(

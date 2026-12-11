@@ -109,7 +109,7 @@ class _DropletGlassMenuRoute extends PopupRoute<void> {
 
   @override
   Duration get reverseTransitionDuration =>
-      motionDuration(Timings.fast, disableAnimations: disableAnimations);
+      motionDuration(Timings.micro, disableAnimations: disableAnimations);
 
   @override
   AnimationController createAnimationController() {
@@ -120,19 +120,16 @@ class _DropletGlassMenuRoute extends PopupRoute<void> {
         reverseDuration: Duration.zero,
       );
     }
-    // 标准苹果/Fluent 风格：200ms 锚点缩放淡入，150ms 收起，无形变、无裁切。
+    // 水滴物理弹簧绽放：360ms 带表面张力微弹展开，180ms 干脆收拢回锚点。
     return AnimationController(
       vsync: navigator!,
-      duration: const Duration(milliseconds: 200),
-      reverseDuration: const Duration(milliseconds: 150),
+      duration: Timings.panel,
+      reverseDuration: Timings.micro,
     );
   }
 
   @override
-  Simulation? createSimulation({required bool forward}) {
-    // 不再用弹簧形变：曲线在 overlay 里用 easeOutCubic 统一处理。
-    return null;
-  }
+  Simulation? createSimulation({required bool forward}) => null;
 
   @override
   Widget buildPage(
@@ -175,8 +172,17 @@ class _DropletGlassMenuOverlay extends StatefulWidget {
 
 class _DropletGlassMenuOverlayState extends State<_DropletGlassMenuOverlay> {
   int? _expandedSubmenuIndex;
+  bool _closing = false;
+
+  void _closeMenu() {
+    if (_closing) return;
+    _closing = true;
+    Navigator.of(context).pop();
+  }
 
   void _selectAction(GlassMenuAction action) {
+    if (_closing) return;
+    _closing = true;
     HapticFeedback.selectionClick();
     final route = ModalRoute.of(context);
     final callback = action.onSelected;
@@ -195,14 +201,15 @@ class _DropletGlassMenuOverlayState extends State<_DropletGlassMenuOverlay> {
     final media = MediaQuery.of(context);
     final screen = media.size;
     final safeTop = media.padding.top + 12;
-    final safeBottom = screen.height - media.padding.bottom - 20;
-    // 首帧视口可能为 0：宽度必须是 0 以上的值，否则会抛出负约束断言。
+    final safeBottom = math.max(safeTop, screen.height - media.padding.bottom - 20);
+    // 首帧视口可能为 0：宽度与高度约束均做安全下界，避免 clamp 抛 ArgumentError。
     final width = math.min(
       widget.panelWidth,
       math.max(0.0, screen.width - 40),
     );
+    final maxPanelH = math.max(0.0, math.min(screen.height * 0.68, safeBottom - safeTop));
     final estimatedHeight = _estimateMenuHeight(widget.items)
-        .clamp(80.0, screen.height * 0.68);
+        .clamp(math.min(80.0, maxPanelH), maxPanelH);
 
     final openBelow =
         widget.anchorRect.bottom + 8 + estimatedHeight <= safeBottom ||
@@ -213,10 +220,17 @@ class _DropletGlassMenuOverlayState extends State<_DropletGlassMenuOverlay> {
         : widget.anchorRect.left;
     left = left.clamp(14.0, math.max(14.0, screen.width - width - 14.0));
 
-    double top = openBelow
-        ? widget.anchorRect.bottom + 6
-        : widget.anchorRect.top - 6 - estimatedHeight;
-    top = top.clamp(safeTop, math.max(safeTop, safeBottom - estimatedHeight));
+    final double top = (widget.anchorRect.bottom + 6).clamp(
+      safeTop,
+      math.max(safeTop, safeBottom - estimatedHeight),
+    );
+    final double bottom = (screen.height - (widget.anchorRect.top - 6)).clamp(
+      media.padding.bottom + 20,
+      math.max(media.padding.bottom + 20, screen.height - safeTop - estimatedHeight),
+    );
+    final availableHeight = openBelow
+        ? math.min(maxPanelH, math.max(0.0, safeBottom - top))
+        : math.min(maxPanelH, math.max(0.0, screen.height - bottom - safeTop));
 
     final anchorOnTop = openBelow;
     final anchorOnRight = widget.anchorRect.center.dx >= (left + width * 0.5);
@@ -229,41 +243,66 @@ class _DropletGlassMenuOverlayState extends State<_DropletGlassMenuOverlay> {
           Positioned.fill(
             child: GestureDetector(
               behavior: HitTestBehavior.translucent,
-              onTap: () => Navigator.of(context).pop(),
+              onTap: _closeMenu,
               child: const SizedBox.expand(),
             ),
           ),
           Positioned(
             left: left,
-            top: top,
+            top: openBelow ? top : null,
+            bottom: openBelow ? null : bottom,
             width: width,
             child: AnimatedBuilder(
               animation: widget.animation,
               builder: (context, child) {
                 final raw = widget.disableAnimations
                     ? 1.0
-                    : widget.animation.value;
-                final eased = Curves.easeOutCubic.transform(
-                  raw.clamp(0.0, 1.0),
-                );
-                final scale = widget.disableAnimations
-                    ? 1.0
-                    : lerpDouble(0.90, 1.0, eased)!;
-                return Opacity(
-                  opacity: widget.disableAnimations ? 1.0 : eased,
-                  child: Transform.scale(
-                    alignment: Alignment(
-                      anchorOnRight ? 1.0 : -1.0,
-                      anchorOnTop ? -1.0 : 1.0,
+                    : widget.animation.value.clamp(0.0, 1.0);
+                final reversing =
+                    widget.animation.status == AnimationStatus.reverse;
+                final double scaleX;
+                final double scaleY;
+                final double opacity;
+                if (widget.disableAnimations) {
+                  scaleX = 1.0;
+                  scaleY = 1.0;
+                  opacity = 1.0;
+                } else if (reversing) {
+                  final eased = Curves2.out.transform(raw);
+                  final s = lerpDouble(0.76, 1.0, eased)!;
+                  scaleX = s;
+                  scaleY = s;
+                  opacity = eased.clamp(0.0, 1.0);
+                } else {
+                  // 水滴张力绽放：主缩放走 dropletCurve（轻弹落定），
+                  // X/Y 轴在中段带极克制 3.5% 液滴伸展差，随后自然收圆。
+                  final springT = LiquidSprings.dropletCurve.transform(raw);
+                  final baseScale = lerpDouble(0.58, 1.0, springT)!;
+                  final stretch = math.sin(raw * math.pi) * 0.032;
+                  scaleX = (baseScale - stretch).clamp(0.5, 1.08);
+                  scaleY = (baseScale + stretch).clamp(0.5, 1.08);
+                  // 前 26% 迅速达到 100% 不透明，彻底避免半透明期透出底层文字。
+                  opacity = Curves2.out.transform((raw / 0.26).clamp(0.0, 1.0));
+                }
+                final matrix = Matrix4.diagonal3Values(scaleX, scaleY, 1.0);
+                return IgnorePointer(
+                  ignoring: reversing || _closing,
+                  child: Opacity(
+                    opacity: opacity,
+                    child: Transform(
+                      alignment: Alignment(
+                        anchorOnRight ? 0.92 : -0.92,
+                        anchorOnTop ? -0.96 : 0.96,
+                      ),
+                      transform: matrix,
+                      child: _DropletMenuSurface(child: child!),
                     ),
-                    scale: scale,
-                    child: _DropletMenuSurface(child: child!),
                   ),
                 );
               },
               child: RepaintBoundary(
                 child: ConstrainedBox(
-                  constraints: BoxConstraints(maxHeight: screen.height * 0.68),
+                  constraints: BoxConstraints(maxHeight: availableHeight),
                   child: SingleChildScrollView(
                     padding: const EdgeInsets.symmetric(vertical: 5),
                     child: _buildMenuBody(context),
@@ -298,7 +337,7 @@ class _DropletGlassMenuOverlayState extends State<_DropletGlassMenuOverlay> {
                 Timings.micro,
                 disableAnimations: disable,
               ),
-              opacity: hasExpanded && _expandedSubmenuIndex != i ? 0.42 : 1.0,
+              opacity: hasExpanded && _expandedSubmenuIndex != i ? 0.72 : 1.0,
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(14, 5, 14, 3),
                 child: Text(
@@ -331,18 +370,10 @@ class _DropletGlassMenuOverlayState extends State<_DropletGlassMenuOverlay> {
                 Timings.micro,
                 disableAnimations: disable,
               ),
-              opacity: hasExpanded ? 0.42 : 1.0,
-              child: AnimatedScale(
-                duration: motionDuration(
-                  Timings.fast,
-                  disableAnimations: disable,
-                ),
-                curve: Curves2.out,
-                scale: hasExpanded ? 0.96 : 1.0,
-                child: _GlassMenuRow(
-                  action: widget.items[i],
-                  onTap: () => _selectAction(widget.items[i]),
-                ),
+              opacity: hasExpanded ? 0.72 : 1.0,
+              child: _GlassMenuRow(
+                action: widget.items[i],
+                onTap: () => _selectAction(widget.items[i]),
               ),
             ),
         ],
@@ -370,8 +401,10 @@ class _DropletMenuSurface extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = context.colors;
     final isDark = colors.isDark;
-    // 高不透明度纯净表面，彻底隔绝底层页面文字（如「淡入」）透出。
-    final fill = isDark ? const Color(0xFA1B2436) : const Color(0xFAFFFFFF);
+    // 100% 纯净不透明卡片面：彻底零透底，且跟随 pureBlack / monochrome 主题表面色。
+    final fill = isDark
+        ? Color.lerp(colors.card, Colors.white, 0.04)!
+        : const Color(0xFFFFFFFF);
     final border = isDark
         ? Colors.white.withValues(alpha: 0.10)
         : const Color(0xFF111827).withValues(alpha: 0.08);
@@ -515,15 +548,15 @@ class _AccordionSubmenuItem extends StatelessWidget {
         margin: expanded
             ? const EdgeInsets.symmetric(horizontal: 6, vertical: 4)
             : EdgeInsets.zero,
-        decoration: expanded
-            ? ShapeDecoration(
-                // 内嵌浅底块自然分隔：不再套一层带描边的外框卡片。
-                color: colors.isDark
-                    ? const Color(0xFF232E44)
-                    : const Color(0xFFF4F6FA),
-                shape: Radii.shape(12),
-              )
-            : null,
+        decoration: ShapeDecoration(
+          // 展开态内嵌浅底块、收起态透明同形，确保过渡平滑不硬切。
+          color: expanded
+              ? (colors.isDark
+                    ? colors.block
+                    : const Color(0xFFF4F6FA))
+              : Colors.transparent,
+          shape: Radii.shape(12),
+        ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -544,7 +577,7 @@ class _AccordionSubmenuItem extends StatelessWidget {
             ),
             AnimatedSize(
               duration: duration,
-              curve: Curves2.out,
+              curve: LiquidSprings.snappyCurve,
               alignment: Alignment.topCenter,
               child: expanded
                   ? Padding(
@@ -651,14 +684,14 @@ class GlassSelectMenu<T> extends StatelessWidget {
           child: Pressable(
             onTap: () => _open(anchorContext),
             shape: Radii.pillShape,
-            pressedScale: 0.98,
+            pressedScale: 0.955,
             child: Container(
               constraints: const BoxConstraints(minHeight: 36),
               padding: const EdgeInsets.fromLTRB(14, 6, 10, 6),
               decoration: ShapeDecoration(
                 // 原生弹出菜单按钮质感：高不透明纯表面 + 0.6px 清晰淡边 + 极轻底影。
                 color: colors.isDark
-                    ? const Color(0xFF1B2436)
+                    ? Color.lerp(colors.card, Colors.white, 0.04)!
                     : Colors.white,
                 shape: Radii.pillShape.copyWith(
                   side: BorderSide(

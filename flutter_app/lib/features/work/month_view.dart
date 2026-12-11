@@ -48,6 +48,7 @@ class _MonthViewState extends ConsumerState<MonthView> {
   bool _editingLayout = false;
 
   void _changeMonth(String next) {
+    if (parseMonthKey(next) == null) return;
     final current = ref.read(selectedMonthProvider);
     if (next == current) return;
     setState(() {
@@ -57,10 +58,14 @@ class _MonthViewState extends ConsumerState<MonthView> {
   }
 
   void _quickSaveToday(double value, {bool replace = false}) {
+    if (ref.read(archiveReadOnlyProvider)) {
+      showArchiveReadOnlyMessage(context);
+      return;
+    }
     final state = ref.read(appControllerProvider);
     final date = todayISO();
     final record = getRecordByDate(state.records, date);
-    if (record?.settled == true) return;
+    if (!kHoursOnly && record?.settled == true) return;
     final nextHours = replace ? value : (record?.hours ?? 0) + value;
     ref
         .read(appControllerProvider.notifier)
@@ -184,6 +189,17 @@ class _MonthViewState extends ConsumerState<MonthView> {
     final activeRecord = recordsByDate[activeDate];
     final activeEntries = entriesByDate[activeDate] ?? const <LedgerEntry>[];
 
+    final visibleDashboardCards = [
+      for (final id in dashboardCards)
+        if (!kHoursOnly ||
+            (id != DashboardCardIds.ledgerBalance &&
+                id != DashboardCardIds.todayLedger))
+          id,
+    ];
+    final effectiveDashboardCards = visibleDashboardCards.isEmpty
+        ? const [DashboardCardIds.monthQuantity, DashboardCardIds.monthSalary]
+        : visibleDashboardCards;
+
     return LiquidBackdropScaffold(
       body: ListView(
         physics: const BouncingScrollPhysics(
@@ -208,7 +224,7 @@ class _MonthViewState extends ConsumerState<MonthView> {
                 ],
                 if (_editingLayout && settings != null)
                   _DashboardLayoutEditor(
-                    cards: dashboardCards,
+                    cards: effectiveDashboardCards,
                     labelOf: (id) => _dashboardCardLabel(context, id),
                     onChanged: (next) {
                       unawaited(settings.setDashboardCards(next));
@@ -228,7 +244,7 @@ class _MonthViewState extends ConsumerState<MonthView> {
                       entryCount: todayEntries.length,
                       summary: summary,
                       ledgerSummary: ledgerSummary,
-                      cards: dashboardCards,
+                      cards: effectiveDashboardCards,
                       todayEntries: todayEntries,
                       monthPay: monthPay,
                       settlement: settlement,
@@ -239,7 +255,9 @@ class _MonthViewState extends ConsumerState<MonthView> {
                       onOpenToday: () => _openDay(today),
                       onQuickAmount: _quickSaveToday,
                       onOpenMonthDetail: () => showMonthDetail(context, month),
-                      onOpenWage: () => showWagePanel(context, month),
+                      onOpenWage: kHoursOnly
+                          ? () => showMonthDetail(context, month)
+                          : () => showWagePanel(context, month),
                       onOpenWorkManager: () => showWorkManager(context),
                       deltaText: deltaText,
                       deltaColor: monthDelta != null && monthDelta.delta >= 0
@@ -284,18 +302,32 @@ class _MonthViewState extends ConsumerState<MonthView> {
                     disableAnimations:
                         MediaQuery.maybeDisableAnimationsOf(context) ?? false,
                   ),
-                  switchInCurve: LiquidSprings.snappyCurve,
-                  switchOutCurve: Curves2.out,
-                  transitionBuilder: (child, animation) => FadeTransition(
-                    opacity: animation,
-                    child: SlideTransition(
-                      position: Tween<Offset>(
-                        begin: const Offset(0, 0.04),
-                        end: Offset.zero,
-                      ).animate(animation),
-                      child: child,
-                    ),
+                  switchInCurve: Curves2.linear,
+                  switchOutCurve: Curves2.linear,
+                  layoutBuilder: (currentChild, previousChildren) => Stack(
+                    alignment: Alignment.topCenter,
+                    children: [
+                      ...previousChildren,
+                      ?currentChild,
+                    ],
                   ),
+                  transitionBuilder: (child, animation) {
+                    final fade = animation.drive(
+                      CurveTween(curve: Curves2.out),
+                    );
+                    final slide = Tween<Offset>(
+                      begin: const Offset(0, 0.04),
+                      end: Offset.zero,
+                    ).animate(
+                      animation.drive(
+                        CurveTween(curve: LiquidSprings.snappyCurve),
+                      ),
+                    );
+                    return FadeTransition(
+                      opacity: fade,
+                      child: SlideTransition(position: slide, child: child),
+                    );
+                  },
                   child: _SelectedDayCard(
                     key: ValueKey('selected-day-$activeDate'),
                     date: activeDate,
@@ -397,7 +429,9 @@ class _MonthViewState extends ConsumerState<MonthView> {
                             ),
                           ),
                         GlassMenuAction(
-                          label: '工作与${context.unit.rateName}',
+                          label: kHoursOnly
+                              ? '工作类型管理'
+                              : '工作与${context.unit.rateName}',
                           icon: Icons.work_outline_rounded,
                           dividerBefore: true,
                           sectionTitle: '快捷管理',
@@ -418,7 +452,7 @@ class _MonthViewState extends ConsumerState<MonthView> {
                         if (settings != null)
                           GlassMenuAction(
                             label: '首页指标卡',
-                            subtitle: '已启用 ${dashboardCards.length} 项',
+                            subtitle: '已启用 ${effectiveDashboardCards.length} 项',
                             icon: Icons.dashboard_customize_outlined,
                             dividerBefore: true,
                             children: [
@@ -434,10 +468,12 @@ class _MonthViewState extends ConsumerState<MonthView> {
                                         cardId != DashboardCardIds.todayLedger))
                                   GlassMenuAction(
                                     label: _dashboardCardLabel(context, cardId),
-                                    selected: dashboardCards.contains(cardId),
+                                    selected: effectiveDashboardCards.contains(
+                                      cardId,
+                                    ),
                                     onSelected: () {
                                       final next = List<String>.of(
-                                        dashboardCards,
+                                        effectiveDashboardCards,
                                       );
                                       if (next.contains(cardId)) {
                                         if (next.length > 1) {
@@ -496,7 +532,7 @@ class _MonthViewState extends ConsumerState<MonthView> {
   String _dashboardCardLabel(BuildContext context, String cardId) {
     return switch (cardId) {
       DashboardCardIds.monthQuantity => '本月${context.unit.quantity}',
-      DashboardCardIds.monthSalary => '本月工资',
+      DashboardCardIds.monthSalary => kHoursOnly ? '本月出勤' : '本月工资',
       DashboardCardIds.ledgerBalance => '本月结余',
       DashboardCardIds.todayLedger => '今日账目',
       _ => cardId,
@@ -512,14 +548,19 @@ class _MonthViewState extends ConsumerState<MonthView> {
     if (date.compareTo(todayISO()) > 0) return;
     HapticFeedback.mediumImpact();
     setState(() => _selectedDate = date);
-    final settled = record?.settled == true;
+    final settled = !kHoursOnly && record?.settled == true;
+    final quickFull = context.unit.quickSteps.last;
     final items = <GlassMenuAction>[
       if (record == null)
         GlassMenuAction(
-          label: '一键记 8${context.unit.short}',
+          label: '一键记 ${formatHoursValue(quickFull)}${context.unit.short}',
           icon: Icons.bolt_rounded,
           onSelected: () {
-            ref.read(appControllerProvider.notifier).saveDay(date, 8, '');
+            if (ref.read(archiveReadOnlyProvider)) {
+              showArchiveReadOnlyMessage(context);
+              return;
+            }
+            ref.read(appControllerProvider.notifier).saveDay(date, quickFull, '');
           },
         ),
       if (record != null)
@@ -540,6 +581,10 @@ class _MonthViewState extends ConsumerState<MonthView> {
               ? Icons.undo_rounded
               : Icons.check_circle_outline_rounded,
           onSelected: () {
+            if (ref.read(archiveReadOnlyProvider)) {
+              showArchiveReadOnlyMessage(context);
+              return;
+            }
             HapticFeedback.selectionClick();
             ref
                 .read(appControllerProvider.notifier)
@@ -559,10 +604,16 @@ class _MonthViewState extends ConsumerState<MonthView> {
           danger: true,
           dividerBefore: true,
           onSelected: () async {
+            if (ref.read(archiveReadOnlyProvider)) {
+              showArchiveReadOnlyMessage(context);
+              return;
+            }
             final confirmed = await showConfirmDialog(
               context,
               title: '删除 ${formatDateLabel(date)} 的记录？',
-              description: '已结算的工资账目也会一并移除。',
+              description: kHoursOnly
+                  ? '删除后可随时重新补录。'
+                  : '已结算的工资账目也会一并移除。',
               confirmLabel: '删除',
               danger: true,
             );
@@ -667,7 +718,7 @@ class _SelectedDayCard extends StatelessWidget {
     final parsed = DateTime.tryParse(date);
     final weekday = parsed == null ? '' : '周${weekdayName(parsed.weekday % 7)}';
     final pay = record == null ? 0.0 : recordPay(record!, profiles);
-    final settled = record?.settled == true;
+    final settled = !kHoursOnly && record?.settled == true;
     final workName = record == null ? '' : workNameOf(record!, profiles);
     final isFuture = date.compareTo(todayISO()) > 0;
 
@@ -686,47 +737,58 @@ class _SelectedDayCard extends StatelessWidget {
         children: [
           Row(
             children: [
-              Text(
-                '${formatDateLabel(date)} $weekday',
-                style: TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w700,
-                  color: colors.text,
+              Expanded(
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Flexible(
+                      child: Text(
+                        '${formatDateLabel(date)} $weekday',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w700,
+                          color: colors.text,
+                        ),
+                      ),
+                    ),
+                    if (isToday) ...[
+                      const SizedBox(width: 6),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 7,
+                          vertical: 2,
+                        ),
+                        decoration: ShapeDecoration(
+                          color: colors.primaryContainer,
+                          shape: Radii.pillShape,
+                        ),
+                        child: Text(
+                          '今天',
+                          style: TextStyle(
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w600,
+                            color: colors.onPrimaryContainer,
+                          ),
+                        ),
+                      ),
+                    ],
+                    if (settled) ...[
+                      const SizedBox(width: 6),
+                      Text(
+                        '已结算',
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                          color: colors.income,
+                        ),
+                      ),
+                    ],
+                  ],
                 ),
               ),
-              if (isToday) ...[
-                const SizedBox(width: 6),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 7,
-                    vertical: 2,
-                  ),
-                  decoration: ShapeDecoration(
-                    color: colors.primaryContainer,
-                    shape: Radii.pillShape,
-                  ),
-                  child: Text(
-                    '今天',
-                    style: TextStyle(
-                      fontSize: 10.5,
-                      fontWeight: FontWeight.w600,
-                      color: colors.onPrimaryContainer,
-                    ),
-                  ),
-                ),
-              ],
-              if (settled) ...[
-                const SizedBox(width: 6),
-                Text(
-                  '已结算',
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w600,
-                    color: colors.income,
-                  ),
-                ),
-              ],
-              const Spacer(),
+              const SizedBox(width: 6),
               if (!isFuture) ...[
                 if (onAddLedger != null)
                   _InlineAction(
@@ -752,9 +814,11 @@ class _SelectedDayCard extends StatelessWidget {
               '未来日期暂不可录入${context.unit.quantity}',
               style: TextStyle(fontSize: 12.5, color: colors.text3),
             )
-          else if (record == null && entries.isEmpty)
+          else if (record == null && (kHoursOnly || entries.isEmpty))
             Text(
-              '暂无${context.unit.quantity}或账目，点右上角或再点日历快速录入。',
+              kHoursOnly
+                  ? '暂无${context.unit.quantity}记录，点右上角或再点日历快速录入。'
+                  : '暂无${context.unit.quantity}或账目，点右上角或再点日历快速录入。',
               style: TextStyle(fontSize: 12.5, color: colors.text3),
             )
           else ...[
@@ -785,7 +849,7 @@ class _SelectedDayCard extends StatelessWidget {
                       style: TextStyle(fontSize: 12.5, color: colors.text3),
                     ),
                   ),
-                if (entries.isNotEmpty)
+                if (!kHoursOnly && entries.isNotEmpty)
                   Text(
                     '账目 ${entries.length} 笔 (${netLedger >= 0 ? '+' : ''}${formatAmount(netLedger, withSymbol: true)})',
                     style: TextStyle(
@@ -1250,25 +1314,30 @@ class _SwipeableCalendarState extends State<_SwipeableCalendar> {
             children: [
               if (!kHoursOnly) ...[
                 _CalendarLegendDot(color: colors.income, label: '收入'),
-                const SizedBox(width: 10),
+                const SizedBox(width: 8),
                 _CalendarLegendDot(color: colors.expense, label: '支出'),
-                const SizedBox(width: 10),
+                const SizedBox(width: 8),
+                _CalendarLegendDot(
+                  color: colors.income,
+                  label: '已结算',
+                  pill: true,
+                ),
+                const SizedBox(width: 8),
               ],
               _CalendarLegendDot(
-                color: colors.income,
-                label: '已结算',
-                pill: true,
-              ),
-              const SizedBox(width: 10),
-              _CalendarLegendDot(
                 color: colors.warning,
-                label: '加班',
+                label: context.unit.id == 'hours' ? '加班' : '超额',
                 pill: true,
               ),
-              const Spacer(),
-              Text(
-                '左右滑动切月 · 长按快记',
-                style: TextStyle(fontSize: 10.5, color: colors.text3),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  '左右滑动切月 · 长按快记',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.right,
+                  style: TextStyle(fontSize: 10.5, color: colors.text3),
+                ),
               ),
             ],
           ),
@@ -1351,8 +1420,9 @@ class _CalendarCell extends StatelessWidget {
     final hasRecord = record != null;
     final hours = record?.hours ?? 0;
     final isRest = hasRecord && hours == 0;
-    final isSettled = record?.settled == true;
-    final isOvertime = hours > 8;
+    final isSettled = !kHoursOnly && record?.settled == true;
+    final dailyThreshold = context.unit.quickSteps.last;
+    final isOvertime = hours > dailyThreshold;
 
     var income = 0.0;
     var expense = 0.0;
@@ -1371,9 +1441,9 @@ class _CalendarCell extends StatelessWidget {
     final hasWorkHours = hasRecord && hours > 0;
     final heatLevel = !hasWorkHours
         ? 0
-        : hours >= 8.0
+        : hours >= dailyThreshold
         ? 3
-        : hours > 4.0
+        : hours > dailyThreshold * 0.5
         ? 2
         : 1;
     final heatAlpha = switch (heatLevel) {
@@ -1401,27 +1471,36 @@ class _CalendarCell extends StatelessWidget {
     }
     final showAccentBar = isToday || isSelected;
 
-    // 高档微光底上保证数字与工时高对比可读。
+    // 高档微光底上保证数字与工时高对比可读（兼顾浅色与深色高亮自定义色）。
+    final cellLum = cellBg.computeLuminance();
     final highHeat = heatLevel == 3;
-    final highHeatOnLight = highHeat && !colors.isDark && cellBg.computeLuminance() < 0.42;
+    final highHeatNeedsWhite = highHeat && !colors.isDark && cellLum < 0.42;
+    final highHeatNeedsDark = highHeat && colors.isDark && cellLum > 0.52;
     final dayColor = isFuture
         ? colors.text3.withValues(alpha: 0.55)
-        : highHeatOnLight
+        : highHeatNeedsWhite
         ? Colors.white
+        : highHeatNeedsDark
+        ? const Color(0xFF0F172A)
         : (isToday || isSelected)
         ? colors.primary
         : isWeekend
         ? colors.text2
         : colors.text;
 
+    final overtimeHighContrast = colors.isDark
+        ? const Color(0xFFFFB340)
+        : const Color(0xFFB45309);
     final hoursColor = isRest
         ? colors.text3
-        : highHeatOnLight
+        : highHeatNeedsWhite
         ? Colors.white.withValues(alpha: 0.90)
+        : highHeatNeedsDark
+        ? const Color(0xFF0F172A).withValues(alpha: 0.85)
         : isSettled
         ? colors.income
         : isOvertime
-        ? colors.warning
+        ? (heatLevel >= 2 ? overtimeHighContrast : colors.warning)
         : heatLevel >= 2
         ? (colors.isDark ? colors.text : colors.primary)
         : colors.text2;
@@ -1509,7 +1588,12 @@ class _CalendarCell extends StatelessWidget {
                   ),
                 Center(
                   child: Padding(
-                    padding: const EdgeInsets.fromLTRB(2, 0, 2, 4),
+                    padding: EdgeInsets.fromLTRB(
+                      2,
+                      showAccentBar ? 0 : 1,
+                      2,
+                      showAccentBar ? 6 : 4,
+                    ),
                     child: Column(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
@@ -1566,7 +1650,7 @@ class _CalendarCell extends StatelessWidget {
                       ),
                     ),
                   )
-                else if (income > 0 || expense > 0)
+                else if (!kHoursOnly && (income > 0 || expense > 0))
                   Positioned(
                     left: 0,
                     right: 0,
@@ -1609,7 +1693,7 @@ class _DashboardLayoutEditor extends StatefulWidget {
 }
 
 class _DashboardLayoutEditorState extends State<_DashboardLayoutEditor>
-    with SingleTickerProviderStateMixin {
+    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   static const _swaysPerLoop = [6, 7, 5];
   static const _swayPhaseStep = 1.7;
   static const _swayTurn = 0.7 * math.pi / 180;
@@ -1622,13 +1706,24 @@ class _DashboardLayoutEditorState extends State<_DashboardLayoutEditor>
   );
   bool _tickerEnabled = true;
   bool _disable = false;
+  bool _appResumed = true;
 
   @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    _tickerEnabled = TickerMode.valuesOf(context).enabled;
-    _disable = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
-    if (_disable || !_tickerEnabled) {
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final resumed = state == AppLifecycleState.resumed;
+    if (_appResumed == resumed) return;
+    _appResumed = resumed;
+    _syncSway();
+  }
+
+  void _syncSway() {
+    if (_disable || !_tickerEnabled || !_appResumed) {
       _sway.stop();
     } else if (!_sway.isAnimating) {
       _sway.repeat();
@@ -1636,13 +1731,23 @@ class _DashboardLayoutEditorState extends State<_DashboardLayoutEditor>
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _tickerEnabled = TickerMode.valuesOf(context).enabled;
+    _disable = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    _syncSway();
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _sway.dispose();
     super.dispose();
   }
 
   IconData _iconOf(String cardId) => switch (cardId) {
-    DashboardCardIds.monthSalary => Icons.payments_outlined,
+    DashboardCardIds.monthSalary =>
+      kHoursOnly ? Icons.calendar_today_outlined : Icons.payments_outlined,
     DashboardCardIds.ledgerBalance => Icons.account_balance_wallet_outlined,
     DashboardCardIds.todayLedger => Icons.receipt_long_outlined,
     _ => Icons.schedule_rounded,
@@ -2092,7 +2197,7 @@ class _DayEditorSheetState extends ConsumerState<DayEditorSheet> {
 
   Future<void> _switchDay(int delta) async {
     final target = shiftDate(_date, delta);
-    if (target.compareTo(todayISO()) > 0) return;
+    if (!isValidDateISO(target) || target.compareTo(todayISO()) > 0) return;
     if (_isDirty && !_submitted) {
       final discard = await showConfirmDialog(
         context,
@@ -2270,23 +2375,15 @@ class _DayEditorSheetState extends ConsumerState<DayEditorSheet> {
           ],
           FormRow(
             label: '备注',
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: Gaps.md),
-              decoration: ShapeDecoration(
-                color: colors.block,
-                shape: Radii.shape(Radii.md),
-              ),
-              child: TextField(
-                controller: _remark,
-                focusNode: _remarkFocus,
-                maxLength: maxRemarkLength,
-                maxLines: 2,
-                minLines: 1,
-                decoration: const InputDecoration(
-                  border: InputBorder.none,
-                  counterText: '',
-                  hintText: '做了什么',
-                ),
+            child: TextField(
+              controller: _remark,
+              focusNode: _remarkFocus,
+              maxLength: maxRemarkLength,
+              maxLines: 2,
+              minLines: 1,
+              decoration: const InputDecoration(
+                counterText: '',
+                hintText: '做了什么',
               ),
             ),
           ),
@@ -2633,6 +2730,10 @@ class DayDetailSheet extends ConsumerWidget {
                     expand: true,
                     onPressed: pay > 0 || record.settled
                         ? () {
+                            if (ref.read(archiveReadOnlyProvider)) {
+                              showArchiveReadOnlyMessage(context);
+                              return;
+                            }
                             controller.setRecordSettled(
                               record.date,
                               !record.settled,
@@ -2661,10 +2762,16 @@ class DayDetailSheet extends ConsumerWidget {
                 label: '删除记录',
                 child: Pressable(
                   onTap: () async {
+                    if (ref.read(archiveReadOnlyProvider)) {
+                      showArchiveReadOnlyMessage(context);
+                      return;
+                    }
                     final confirmed = await showConfirmDialog(
                       context,
                       title: '删除这天的记录？',
-                      description: '删除后 6 秒内可撤销；已结算的工资账目会一并移除。',
+                      description: kHoursOnly
+                          ? '删除后 6 秒内可撤销。'
+                          : '删除后 6 秒内可撤销；已结算的工资账目会一并移除。',
                       confirmLabel: '删除',
                       danger: true,
                     );

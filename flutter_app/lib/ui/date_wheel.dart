@@ -46,20 +46,30 @@ class _DateWheelSheetState extends State<_DateWheelSheet> {
   late FixedExtentScrollController _monthCtrl;
   late FixedExtentScrollController _dayCtrl;
 
+  bool _programmaticJump = false;
+  bool _closing = false;
+
+  static (int, int, int)? _parseParts(String raw) {
+    final parts = raw.split('-');
+    if (parts.length != 3) return null;
+    final y = int.tryParse(parts[0]);
+    final m = int.tryParse(parts[1]);
+    final d = int.tryParse(parts[2]);
+    if (y == null || m == null || d == null) return null;
+    return (y, m, d);
+  }
+
   @override
   void initState() {
     super.initState();
-    final maxParts = widget.maxDate?.split('-');
-    _maxYear = maxParts != null && maxParts.length == 3
-        ? (int.tryParse(maxParts[0]) ?? maxSupportedYear).clamp(
-            _minYear,
-            maxSupportedYear,
-          )
+    final maxParsed = widget.maxDate == null ? null : _parseParts(widget.maxDate!);
+    _maxYear = maxParsed != null
+        ? maxParsed.$1.clamp(_minYear, maxSupportedYear)
         : maxSupportedYear;
-    final parts = widget.initialDate.split('-').map(int.parse).toList();
-    _year = parts[0].clamp(_minYear, _maxYear);
-    _month = parts[1].clamp(1, 12);
-    _day = parts[2].clamp(1, daysInMonth(_year, _month));
+    final initial = _parseParts(widget.initialDate) ?? _parseParts(todayISO())!;
+    _year = initial.$1.clamp(_minYear, _maxYear);
+    _month = initial.$2.clamp(1, 12);
+    _day = initial.$3.clamp(1, daysInMonth(_year, _month));
     _yearCtrl = FixedExtentScrollController(initialItem: _year - _minYear);
     _monthCtrl = FixedExtentScrollController(initialItem: _month - 1);
     _dayCtrl = FixedExtentScrollController(initialItem: _day - 1);
@@ -91,6 +101,8 @@ class _DateWheelSheetState extends State<_DateWheelSheet> {
       '${_day.toString().padLeft(2, '0')}';
 
   void _confirm() {
+    if (_closing) return;
+    _closing = true;
     final maxDate = widget.maxDate;
     final value = maxDate != null && _selectedDate.compareTo(maxDate) > 0
         ? maxDate
@@ -98,21 +110,35 @@ class _DateWheelSheetState extends State<_DateWheelSheet> {
     Navigator.of(context).pop(value);
   }
 
+  void _cancel() {
+    if (_closing) return;
+    _closing = true;
+    Navigator.of(context).pop();
+  }
+
   void _jumpToday() {
-    final today = todayISO();
-    final parts = today.split('-').map(int.parse).toList();
-    final nextYear = parts[0].clamp(_minYear, _maxYear);
-    final nextMonth = parts[1].clamp(1, 12);
-    final nextDay = parts[2].clamp(1, daysInMonth(nextYear, nextMonth));
+    final parsed = _parseParts(todayISO());
+    if (parsed == null) return;
+    final nextYear = parsed.$1.clamp(_minYear, _maxYear);
+    final nextMonth = parsed.$2.clamp(1, 12);
+    final nextDay = parsed.$3.clamp(1, daysInMonth(nextYear, nextMonth));
     HapticFeedback.selectionClick();
+    _programmaticJump = true;
     setState(() {
       _year = nextYear;
       _month = nextMonth;
       _day = nextDay;
     });
-    _yearCtrl.jumpToItem(nextYear - _minYear);
-    _monthCtrl.jumpToItem(nextMonth - 1);
-    _dayCtrl.jumpToItem(nextDay - 1);
+    if (_yearCtrl.hasClients) _yearCtrl.jumpToItem(nextYear - _minYear);
+    if (_monthCtrl.hasClients) _monthCtrl.jumpToItem(nextMonth - 1);
+    // 等新月份天数重建后再跳到目标日，避免 2 月（28天）跳 31 日被截断。
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (_dayCtrl.hasClients) {
+        _dayCtrl.jumpToItem(nextDay - 1);
+      }
+      _programmaticJump = false;
+    });
   }
 
   @override
@@ -137,14 +163,28 @@ class _DateWheelSheetState extends State<_DateWheelSheet> {
           diameterRatio: 1.6,
           squeeze: 1.05,
           looping: false,
-          selectionOverlay: Container(
-            margin: const EdgeInsets.symmetric(horizontal: 6),
-            decoration: ShapeDecoration(
-              color: colors.primaryContainer,
-              shape: Radii.shape(Radii.sm),
+          // CupertinoPicker 把 selectionOverlay 叠在文字上层，必须用半透明色，
+          // 否则纯实底 primaryContainer 会直接遮死当前选中的年月日数字。
+          selectionOverlay: IgnorePointer(
+            child: Container(
+              margin: const EdgeInsets.symmetric(horizontal: 6),
+              decoration: ShapeDecoration(
+                color: colors.primary.withValues(
+                  alpha: colors.isDark ? 0.18 : 0.12,
+                ),
+                shape: Radii.shape(Radii.sm).copyWith(
+                  side: BorderSide(
+                    color: colors.primary.withValues(
+                      alpha: colors.isDark ? 0.28 : 0.18,
+                    ),
+                    width: 0.7,
+                  ),
+                ),
+              ),
             ),
           ),
           onSelectedItemChanged: (index) {
+            if (_programmaticJump) return;
             HapticFeedback.selectionClick();
             onChanged(index);
           },
@@ -212,7 +252,7 @@ class _DateWheelSheetState extends State<_DateWheelSheet> {
               Expanded(
                 child: GhostButton(
                   label: '取消',
-                  onPressed: () => Navigator.of(context).pop(),
+                  onPressed: _cancel,
                 ),
               ),
               const SizedBox(width: Gaps.md),

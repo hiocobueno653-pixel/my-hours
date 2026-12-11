@@ -268,7 +268,7 @@ class _TodayWorkspaceCardState extends ConsumerState<_TodayWorkspaceCard>
   /// 达成瞬间的香槟金扫光（进度环）。
   late final AnimationController _celebrate = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 700),
+    duration: Timings.sheet + Timings.fast,
   );
 
   /// 待机瓷白 ↔ 专注深曜双态平滑变身（~360–380ms）。
@@ -347,8 +347,8 @@ class _TodayWorkspaceCardState extends ConsumerState<_TodayWorkspaceCard>
     final early = hour >= 5 && hour <= 7;
     if (!late && !early) return;
     final text = late
-        ? (ending ? '夜深了，辛苦了，记得早点歇息' : '夜深了，记得早点收工')
-        : (ending ? '早安，今天也稳步前行' : '早安，新的一天开始了');
+        ? (ending ? '夜深了，早点休息' : '夜深了，注意休息')
+        : (ending ? '早安，今日已记录' : '早安');
     _whisperTimer?.cancel();
     setState(() => _whisper = text);
     _whisperTimer = Timer(const Duration(milliseconds: 4500), () {
@@ -392,7 +392,6 @@ class _TodayWorkspaceCardState extends ConsumerState<_TodayWorkspaceCard>
   }
 
   void _stop() {
-    _whisperFor(ending: true);
     final timer = ref.read(timerProvider);
     if (timer == null) return;
     final date = timer.date;
@@ -410,7 +409,7 @@ class _TodayWorkspaceCardState extends ConsumerState<_TodayWorkspaceCard>
       ref.read(appControllerProvider).records,
       date,
     );
-    if (record?.settled == true) {
+    if (!kHoursOnly && record?.settled == true) {
       if (mounted) {
         AppToast.show(
           context,
@@ -427,9 +426,9 @@ class _TodayWorkspaceCardState extends ConsumerState<_TodayWorkspaceCard>
       if (mounted) {
         AppToast.show(
           context,
-          '刚刚热身了一下，满 1 分钟就会记入今天哦',
-          tone: AppToastTone.warm,
-          icon: Icons.hourglass_bottom_rounded,
+          '不足 1 分钟，暂未写入记录',
+          tone: AppToastTone.info,
+          icon: Icons.schedule_rounded,
         );
       }
       return;
@@ -450,13 +449,18 @@ class _TodayWorkspaceCardState extends ConsumerState<_TodayWorkspaceCard>
     }
     final writtenHours = hours > remaining ? remaining : hours;
     final existingProfiles = ref.read(workProfilesProvider);
-    final sessionRate = record != null
-        ? effectiveRate(record, existingProfiles)
-        : ((getWorkById(existingProfiles, timer.workId) ??
-                    getWorkById(existingProfiles, defaultWorkId) ??
-                    (existingProfiles.isEmpty ? null : existingProfiles.first))
-                ?.hourlyRate ??
-            0);
+    final usesFixedPay = record != null && hasFixedPay(record);
+    final sessionRate = usesFixedPay
+        ? 0.0
+        : (record != null
+              ? effectiveRate(record, existingProfiles)
+              : ((getWorkById(existingProfiles, timer.workId) ??
+                            getWorkById(existingProfiles, defaultWorkId) ??
+                            (existingProfiles.isEmpty
+                                ? null
+                                : existingProfiles.first))
+                        ?.hourlyRate ??
+                    0));
     final sessionPay = !kHoursOnly && sessionRate > 0
         ? roundMoney(writtenHours * sessionRate)
         : 0.0;
@@ -465,23 +469,26 @@ class _TodayWorkspaceCardState extends ConsumerState<_TodayWorkspaceCard>
       date,
       currentHours + writtenHours,
       record?.remark ?? '',
-      workId: record?.workId,
+      workId: record?.workId ?? timer.workId,
       rate: record?.rate,
       fixedPay: record?.fixedPay,
     );
     controller.flushPendingPersist();
     timerController.discard();
+    _whisperFor(ending: true);
     if (mounted) {
       final unitShort = context.unit.short;
       final unitName = context.unit.name;
+      final isToday = date == widget.date;
+      final dateText = isToday ? '今日' : formatDateLabel(date);
       final capped = writtenHours < hours;
       final summary = capped
-          ? '已达今日记录上限，本次为你记入 ${formatHoursValue(writtenHours)}$unitShort'
+          ? '已达$dateText记录上限，本次记入 ${formatHoursValue(writtenHours)}$unitShort'
           : _workReceiptCopy(
               hours: writtenHours,
               pay: sessionPay,
               unitName: unitName,
-              unitShort: unitShort,
+              dateText: dateText,
             );
       AppToast.showWorkReceipt(
         context,
@@ -498,65 +505,50 @@ class _TodayWorkspaceCardState extends ConsumerState<_TodayWorkspaceCard>
     required double hours,
     required double pay,
     required String unitName,
-    required String unitShort,
+    required String dateText,
   }) {
-    if (pay >= 300) {
-      return '入账 ${formatAmount(pay, withSymbol: true)}，实打实的一笔底气，好好犒劳自己';
-    }
-    if (pay >= 120) {
-      return '入账 ${formatAmount(pay, withSymbol: true)}，够安排一顿舒服的晚餐了';
-    }
-    if (pay >= 50) {
-      return '入账 ${formatAmount(pay, withSymbol: true)}，够请自己吃顿热乎的';
-    }
-    if (pay >= 20) {
-      return '入账 ${formatAmount(pay, withSymbol: true)}，今天的咖啡与加餐稳稳落袋';
-    }
     if (pay > 0) {
-      return '入账 ${formatAmount(pay, withSymbol: true)}，点滴积累都在慢慢兑现';
+      return '本次预计入账 ${formatAmount(pay, withSymbol: true)}，已计入$dateText记录';
     }
-    if (hours >= 4) {
-      return '稳稳攒下 ${formatHoursValue(hours)} $unitName，辛苦了，歇会儿吧';
-    }
-    if (hours >= 1) {
-      return '又稳稳攒下 ${formatHoursValue(hours)} $unitName，辛苦了';
-    }
-    return '刚刚收好一段 ${formatHoursValue(hours)}$unitShort 的专注，做得很好';
+    return '本次记入 ${formatHoursValue(hours)} $unitName，已写入$dateText记录';
   }
 
   String _contextualCompanion({
     required DateTime now,
     required DateTime parsedDate,
     required double loggedHours,
+    required double dailyTarget,
     required int streak,
     required String unitShort,
+    required String overLabel,
   }) {
     final hour = now.hour;
     if (hour >= 23 || hour <= 4) {
-      return '夜深了，辛苦了，记得早点收工';
+      return '夜深了，注意休息';
     }
-    if (loggedHours > 8.0) {
-      return '今日份努力已满格 · 加班 +${formatHoursValue(loggedHours - 8)}$unitShort';
+    if (loggedHours > dailyTarget) {
+      return '已满日标 · $overLabel +${formatHoursValue(loggedHours - dailyTarget)}$unitShort';
     }
-    if (loggedHours >= 8.0) {
-      return '今日份努力已满格，做得真棒';
+    if (loggedHours >= dailyTarget) {
+      return '已达日标 ${formatHoursValue(dailyTarget)}$unitShort';
     }
     if (loggedHours <= 0) {
       final isWeekend =
           parsedDate.weekday == DateTime.saturday ||
           parsedDate.weekday == DateTime.sunday;
       if (isWeekend) {
-        return '周末好好歇着，留白也是生活';
+        return '周末休息';
       }
       if (streak >= 3) {
-        return '已稳稳相伴第 $streak 天 · 准备好翻开今天了吗';
+        return '已连续记录 $streak 天';
       }
-      return '准备好翻开今天这一页了吗';
+      return '今日尚未记录';
     }
+    final remaining = dailyTarget - loggedHours;
     if (streak >= 3) {
-      return '已稳稳相伴第 $streak 天';
+      return '连续第 $streak 天 · 距日标差 ${formatHoursValue(remaining)}$unitShort';
     }
-    return '步履稳稳向前，今天也在好好记录';
+    return '距日标还差 ${formatHoursValue(remaining)}$unitShort';
   }
 
   @override
@@ -566,7 +558,7 @@ class _TodayWorkspaceCardState extends ConsumerState<_TodayWorkspaceCard>
     final quickSteps = context.unit.quickSteps;
     final current = widget.record;
     final pay = current == null ? 0.0 : recordPay(current, widget.profiles);
-    final settled = current?.settled == true;
+    final settled = !kHoursOnly && current?.settled == true;
     final canQuickEdit = !settled;
     final activeProfile =
         getWorkById(widget.profiles, current?.workId) ??
@@ -578,11 +570,19 @@ class _TodayWorkspaceCardState extends ConsumerState<_TodayWorkspaceCard>
 
     final timer = ref.watch(timerProvider);
     final timerDate = timer?.date ?? widget.date;
-    final timerSettled = ref.watch(
+    final timerRecord = ref.watch(
       appControllerProvider.select(
-        (state) => getRecordByDate(state.records, timerDate)?.settled ?? false,
+        (state) => getRecordByDate(state.records, timerDate),
       ),
     );
+    final timerSettled = !kHoursOnly && (timerRecord?.settled ?? false);
+    final liveTimerRate = (timerRecord != null && hasFixedPay(timerRecord))
+        ? 0.0
+        : (timerRecord != null
+              ? effectiveRate(timerRecord, widget.profiles)
+              : ((getWorkById(widget.profiles, timer?.workId) ?? activeProfile)
+                        ?.hourlyRate ??
+                    0));
     final readOnly = ref.watch(archiveReadOnlyProvider);
     final streak = ref.watch(currentStreakProvider);
     final disable = _disableAnimations;
@@ -602,9 +602,15 @@ class _TodayWorkspaceCardState extends ConsumerState<_TodayWorkspaceCard>
     final parsedDate = DateTime.tryParse(widget.date) ?? DateTime.now();
     final dateLabel = '今天 · 周${weekdayName(parsedDate.weekday % 7)}';
     final loggedHours = current?.hours ?? 0.0;
-    final overTarget = loggedHours > 8.0;
-    final progressPct = ((loggedHours / 8.0) * 100).round().clamp(0, 999);
-    final dailyProgress = (loggedHours / 8.0).clamp(0.0, 1.0);
+    final dailyTarget = quickSteps.last;
+    final overLabel = context.unit.id == 'hours' ? '加班' : '超额';
+    final overTarget = loggedHours > dailyTarget;
+    final progressPct = dailyTarget <= 0
+        ? 0
+        : ((loggedHours / dailyTarget) * 100).round().clamp(0, 999);
+    final dailyProgress = dailyTarget <= 0
+        ? 0.0
+        : (loggedHours / dailyTarget).clamp(0.0, 1.0);
 
     final statusText = active
         ? (running ? '计时中' : '已暂停')
@@ -648,8 +654,10 @@ class _TodayWorkspaceCardState extends ConsumerState<_TodayWorkspaceCard>
               now: DateTime.now(),
               parsedDate: parsedDate,
               loggedHours: loggedHours,
+              dailyTarget: dailyTarget,
               streak: streak,
               unitShort: context.unit.short,
+              overLabel: overLabel,
             );
 
         final bigNumberStyle = TextStyle(
@@ -808,44 +816,9 @@ class _TodayWorkspaceCardState extends ConsumerState<_TodayWorkspaceCard>
                           const SizedBox(width: 6),
                           if (active) ...[
                             // 专注态右上角紧凑徽章：显示今日已记总工时。
-                            Pressable(
-                              onTap: widget.onOpenToday,
-                              shape: Radii.pillShape,
-                              pressedScale: 0.94,
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 9,
-                                  vertical: 4,
-                                ),
-                                decoration: ShapeDecoration(
-                                  color: Colors.white.withValues(alpha: 0.10),
-                                  shape: Radii.pillShape.copyWith(
-                                    side: BorderSide(
-                                      color: Colors.white.withValues(
-                                        alpha: 0.14,
-                                      ),
-                                      width: 0.6,
-                                    ),
-                                  ),
-                                ),
-                                child: Text(
-                                  loggedHours > 0
-                                      ? '今日已记 ${formatHoursValue(loggedHours)}${context.unit.short}'
-                                      : '今日待记',
-                                  style: TextStyle(
-                                    fontSize: 11.5,
-                                    fontWeight: FontWeight.w600,
-                                    color: hero.foreground2,
-                                    fontFeatures: tabularFigures,
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ] else if (!kHoursOnly && activeProfile != null) ...[
-                            ConstrainedBox(
-                              constraints: const BoxConstraints(maxWidth: 152),
+                            Flexible(
                               child: Pressable(
-                                onTap: widget.onOpenWorkManager,
+                                onTap: widget.onOpenToday,
                                 shape: Radii.pillShape,
                                 pressedScale: 0.94,
                                 child: Container(
@@ -854,71 +827,116 @@ class _TodayWorkspaceCardState extends ConsumerState<_TodayWorkspaceCard>
                                     vertical: 4,
                                   ),
                                   decoration: ShapeDecoration(
-                                    color: activeRate <= 0
-                                        ? colors.primaryContainer
-                                        : hero.well,
+                                    color: Colors.white.withValues(alpha: 0.10),
                                     shape: Radii.pillShape.copyWith(
                                       side: BorderSide(
-                                        color: activeRate <= 0
-                                            ? colors.primary.withValues(
-                                                alpha: 0.22,
-                                              )
-                                            : hero.stroke.withValues(
-                                                alpha: 0.65,
-                                              ),
+                                        color: Colors.white.withValues(
+                                          alpha: 0.14,
+                                        ),
                                         width: 0.6,
                                       ),
                                     ),
                                   ),
-                                  child: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Flexible(
-                                        child: Text(
-                                          activeRate <= 0
-                                              ? '设置${context.unit.rateName}'
-                                              : '${activeProfile.name} · ¥${formatRate(activeRate)}/${context.unit.rateShort}',
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: TextStyle(
-                                            fontSize: 11.5,
-                                            fontWeight: activeRate <= 0
-                                                ? FontWeight.w600
-                                                : FontWeight.w500,
-                                            color: activeRate <= 0
-                                                ? colors.primary
-                                                : hero.foreground2,
-                                            fontFeatures: tabularFigures,
-                                          ),
+                                  child: Text(
+                                    loggedHours > 0
+                                        ? '今日已记 ${formatHoursValue(loggedHours)}${context.unit.short}'
+                                        : '今日待记',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w600,
+                                      color: hero.foreground2,
+                                      fontFeatures: tabularFigures,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ] else if (!kHoursOnly && activeProfile != null) ...[
+                            Flexible(
+                              child: ConstrainedBox(
+                                constraints: const BoxConstraints(maxWidth: 146),
+                                child: Pressable(
+                                  onTap: widget.onOpenWorkManager,
+                                  shape: Radii.pillShape,
+                                  pressedScale: 0.94,
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 9,
+                                      vertical: 4,
+                                    ),
+                                    decoration: ShapeDecoration(
+                                      color: activeRate <= 0
+                                          ? colors.primaryContainer
+                                          : hero.well,
+                                      shape: Radii.pillShape.copyWith(
+                                        side: BorderSide(
+                                          color: activeRate <= 0
+                                              ? colors.primary.withValues(
+                                                  alpha: 0.22,
+                                                )
+                                              : hero.stroke.withValues(
+                                                  alpha: 0.65,
+                                                ),
+                                          width: 0.6,
                                         ),
                                       ),
-                                      const SizedBox(width: 2),
-                                      Icon(
-                                        Icons.chevron_right_rounded,
-                                        size: 13,
-                                        color: activeRate <= 0
-                                            ? colors.primary.withValues(
-                                                alpha: 0.78,
-                                              )
-                                            : hero.foreground3,
-                                      ),
-                                    ],
+                                    ),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Flexible(
+                                          child: Text(
+                                            activeRate <= 0
+                                                ? '设置${context.unit.rateName}'
+                                                : '${activeProfile.name} · ¥${formatRate(activeRate)}/${context.unit.rateShort}',
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: TextStyle(
+                                              fontSize: 11.5,
+                                              fontWeight: activeRate <= 0
+                                                  ? FontWeight.w600
+                                                  : FontWeight.w500,
+                                              color: activeRate <= 0
+                                                  ? colors.primary
+                                                  : hero.foreground2,
+                                              fontFeatures: tabularFigures,
+                                            ),
+                                          ),
+                                        ),
+                                        const SizedBox(width: 2),
+                                        Icon(
+                                          Icons.chevron_right_rounded,
+                                          size: 13,
+                                          color: activeRate <= 0
+                                              ? colors.primary.withValues(
+                                                  alpha: 0.78,
+                                                )
+                                              : hero.foreground3,
+                                        ),
+                                      ],
+                                    ),
                                   ),
                                 ),
                               ),
                             ),
                           ] else ...[
-                            Text(
-                              overTarget
-                                  ? '加班 +${formatHoursValue(loggedHours - 8)}${context.unit.short}'
-                                  : '日标 8${context.unit.short}',
-                              style: TextStyle(
-                                color: overTarget
-                                    ? colors.warning
-                                    : hero.foreground3,
-                                fontSize: 11.5,
-                                fontWeight: FontWeight.w500,
-                                fontFeatures: tabularFigures,
+                            Flexible(
+                              child: Text(
+                                overTarget
+                                    ? '$overLabel +${formatHoursValue(loggedHours - dailyTarget)}${context.unit.short}'
+                                    : '日标 ${formatHoursValue(dailyTarget)}${context.unit.short}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: overTarget
+                                      ? colors.warning
+                                      : hero.foreground3,
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w500,
+                                  fontFeatures: tabularFigures,
+                                ),
                               ),
                             ),
                           ],
@@ -964,25 +982,61 @@ class _TodayWorkspaceCardState extends ConsumerState<_TodayWorkspaceCard>
                       ),
                       const SizedBox(height: 14),
                       // 核心主角区：待机 = 今日工时 + 语境陪伴 + 12刻度环；专注 = 居中超大实时计时器 + 实时收益。
+                      // 严格接力交叉切换：旧内容在前 40% 完全退净，新内容在后 44% 轻弹浮入，杜绝双文字叠影。
                       AnimatedSwitcher(
                         duration: motionDuration(
-                          Timings.base,
+                          Timings.slow,
                           disableAnimations: disable,
                         ),
-                        switchInCurve: Curves2.out,
-                        switchOutCurve: Curves2.out,
+                        switchInCurve: Curves.linear,
+                        switchOutCurve: Curves.linear,
                         transitionBuilder: (child, animation) {
                           if (disable) return child;
-                          final fade = animation.drive(
+                          final isCurrent = active
+                              ? child.key ==
+                                    const ValueKey('today-readout-timer')
+                              : child.key ==
+                                    const ValueKey('today-readout-hours');
+                          if (!isCurrent) {
+                            // 退场子组件：animation 1.0 → 0.0，在 1.0 → 0.62 区间快速收净。
+                            final outFade = animation.drive(
+                              CurveTween(
+                                curve: const Interval(
+                                  0.62,
+                                  1.0,
+                                  curve: Curves2.out,
+                                ),
+                              ),
+                            );
+                            return FadeTransition(opacity: outFade, child: child);
+                          }
+                          final inFade = animation.drive(
                             CurveTween(
                               curve: const Interval(
-                                0.45,
+                                0.52,
                                 1.0,
                                 curve: Curves2.out,
                               ),
                             ),
                           );
-                          return FadeTransition(opacity: fade, child: child);
+                          final inScale = Tween<double>(
+                            begin: 0.965,
+                            end: 1.0,
+                          ).animate(
+                            animation.drive(
+                              CurveTween(
+                                curve: Interval(
+                                  0.52,
+                                  1.0,
+                                  curve: LiquidSprings.snappyCurve,
+                                ),
+                              ),
+                            ),
+                          );
+                          return FadeTransition(
+                            opacity: inFade,
+                            child: ScaleTransition(scale: inScale, child: child),
+                          );
                         },
                         child: active
                             ? Padding(
@@ -992,7 +1046,7 @@ class _TodayWorkspaceCardState extends ConsumerState<_TodayWorkspaceCard>
                                 ),
                                 child: FocusTimerHeroReadout(
                                   timer: timer,
-                                  activeRate: activeRate,
+                                  activeRate: liveTimerRate,
                                   crossDay: crossDay,
                                   hero: hero,
                                   whisper: _whisper,
@@ -1109,7 +1163,7 @@ class _TodayWorkspaceCardState extends ConsumerState<_TodayWorkspaceCard>
                                     trackColor: hero.foreground3.withValues(
                                       alpha: colors.isDark ? 0.22 : 0.16,
                                     ),
-                                    label: overTarget ? '加班' : '$progressPct%',
+                                    label: overTarget ? overLabel : '$progressPct%',
                                     labelColor: hero.foreground,
                                     celebrate: _celebrate,
                                   ),

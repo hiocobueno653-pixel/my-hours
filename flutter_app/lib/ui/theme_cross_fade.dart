@@ -45,27 +45,30 @@ class _ThemeCrossFadeState extends State<ThemeCrossFade>
   Size? _snapshotSize;
 
   void _handleStatus(AnimationStatus status) {
-    if (status == AnimationStatus.completed ||
-        status == AnimationStatus.dismissed) {
+    // 仅在动画完成时释放旧帧快照；绝不能在 dismissed 释放，
+    // 否则第二次切换主题执行 forward(from: 0) 时会立刻同步触发 dismissed
+    // 把刚截好的新快照提前销毁。
+    if (status == AnimationStatus.completed) {
       _clearSnapshot();
     }
   }
 
-  void _clearSnapshot() {
+  void _clearSnapshot({bool notify = true}) {
     final image = _snapshot;
     if (image == null) return;
     _snapshot = null;
     _snapshotSize = null;
     image.dispose();
-    if (mounted) setState(() {});
+    if (notify && mounted) setState(() {});
   }
 
   void _captureSnapshot() {
     final disable = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
     final lifecycle = WidgetsBinding.instance.lifecycleState;
     if (disable ||
+        widget.duration == Duration.zero ||
         (lifecycle != null && lifecycle != AppLifecycleState.resumed)) {
-      _clearSnapshot();
+      _clearSnapshot(notify: false);
       return;
     }
     final renderObject = _boundaryKey.currentContext?.findRenderObject();
@@ -88,7 +91,7 @@ class _ThemeCrossFadeState extends State<ThemeCrossFade>
         ..duration = widget.duration
         ..forward(from: 0);
     } catch (_) {
-      _clearSnapshot();
+      _clearSnapshot(notify: false);
     }
   }
 

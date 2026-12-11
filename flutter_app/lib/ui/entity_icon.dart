@@ -205,7 +205,7 @@ class EntityIcon extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = context.colors;
     final base = colors.isDark
-        ? const Color(0xFF1E293B)
+        ? colors.block
         : const Color(0xFFF2F4F8);
     final ring = selected
         ? BorderSide(color: colors.primary, width: 1.8)
@@ -289,7 +289,7 @@ class LineIconBadge extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = context.colors;
     final base = colors.isDark
-        ? const Color(0xFF1E293B)
+        ? colors.block
         : const Color(0xFFF1F3F7);
     return Container(
       width: size,
@@ -330,25 +330,31 @@ Future<String?> showEntityIconPicker(BuildContext context, {String? current}) {
               ),
               const SizedBox(height: 12),
               Flexible(
-                child: GridView.count(
-                  crossAxisCount: 5,
-                  mainAxisSpacing: 12,
-                  crossAxisSpacing: 12,
-                  shrinkWrap: true,
-                  children: [
-                    for (final key in kEntityIconKeys)
-                      InkWell(
-                        borderRadius: BorderRadius.circular(24),
-                        onTap: () => Navigator.of(context).pop(key),
-                        child: Center(
-                          child: EntityIcon(
-                            iconKey: key,
-                            size: 52,
-                            selected: key == current,
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    final cols = constraints.maxWidth < 316 ? 4 : 5;
+                    final iconSize = constraints.maxWidth < 316 ? 48.0 : 52.0;
+                    return GridView.count(
+                      crossAxisCount: cols,
+                      mainAxisSpacing: 12,
+                      crossAxisSpacing: 10,
+                      shrinkWrap: true,
+                      children: [
+                        for (final key in kEntityIconKeys)
+                          InkWell(
+                            borderRadius: BorderRadius.circular(24),
+                            onTap: () => Navigator.of(context).pop(key),
+                            child: Center(
+                              child: EntityIcon(
+                                iconKey: key,
+                                size: iconSize,
+                                selected: key == current,
+                              ),
+                            ),
                           ),
-                        ),
-                      ),
-                  ],
+                      ],
+                    );
+                  },
                 ),
               ),
             ],

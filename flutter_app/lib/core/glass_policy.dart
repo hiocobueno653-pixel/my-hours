@@ -44,10 +44,11 @@ GlassEffectPolicy resolveGlassEffectPolicy(
     );
   }
   if (preference == AppGlassPreference.extreme) {
-    return const GlassEffectPolicy(
-      globalQuality: GlassQuality.liquid,
-      dockQuality: GlassQuality.liquid,
-      liquidDock: true,
+    final quality = liquidSupported ? GlassQuality.liquid : GlassQuality.plain;
+    return GlassEffectPolicy(
+      globalQuality: quality,
+      dockQuality: quality,
+      liquidDock: liquidSupported,
     );
   }
   return GlassEffectPolicy(

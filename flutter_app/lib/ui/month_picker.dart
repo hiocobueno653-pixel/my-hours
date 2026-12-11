@@ -38,6 +38,14 @@ class _MonthPickerSheetState extends State<_MonthPickerSheet> {
   static const int _maxYear = maxSupportedYear;
 
   late int _year;
+  bool _closing = false;
+
+  void _pick(String monthKey) {
+    if (_closing) return;
+    _closing = true;
+    HapticFeedback.selectionClick();
+    Navigator.of(context).pop(monthKey);
+  }
 
   @override
   void initState() {
@@ -76,10 +84,7 @@ class _MonthPickerSheetState extends State<_MonthPickerSheet> {
         if (widget.initialMonth != currentMonth)
           TextActionButton(
             label: '本月',
-            onPressed: () {
-              HapticFeedback.selectionClick();
-              Navigator.of(context).pop(currentMonth);
-            },
+            onPressed: () => _pick(currentMonth),
           ),
       ],
       child: Column(
@@ -126,10 +131,7 @@ class _MonthPickerSheetState extends State<_MonthPickerSheet> {
             children: [
               for (var month = 1; month <= 12; month++)
                 Pressable(
-                  onTap: () {
-                    HapticFeedback.selectionClick();
-                    Navigator.of(context).pop(_key(month));
-                  },
+                  onTap: () => _pick(_key(month)),
                   shape: Radii.shape(Radii.md),
                   pressedScale: 0.94,
                   child: AnimatedContainer(

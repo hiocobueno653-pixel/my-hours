@@ -42,7 +42,15 @@ class AppCardPageRoute<T> extends PageRoute<T>
     Animation<double> secondaryAnimation,
     Widget child,
   ) {
-    if (disableAnimations) return child;
+    if (disableAnimations) {
+      return CupertinoRouteTransitionMixin.buildPageTransitions<T>(
+        this,
+        context,
+        const AlwaysStoppedAnimation<double>(1),
+        const AlwaysStoppedAnimation<double>(0),
+        child,
+      );
+    }
     final linear = navigator?.userGestureInProgress ?? false;
     return _AppCardTransition(
       primaryAnimation: animation,
@@ -96,28 +104,42 @@ class _AppCardTransitionState extends State<_AppCardTransition> {
     FlClashSprings.coveredDimAlpha,
   );
 
-  late final CurvedAnimation _primaryCurved = CurvedAnimation(
+  late CurvedAnimation _primaryCurved = _createPrimaryCurved();
+  late CurvedAnimation _secondaryCurved = _createSecondaryCurved();
+  late CurvedAnimation _secondaryDimCurved = _createSecondaryDimCurved();
+  late Animation<Offset> _curvedPrimarySlide = _primarySlideTween.animate(
+    _primaryCurved,
+  );
+  late Animation<Offset> _linearPrimarySlide = _primarySlideTween.animate(
+    widget.primaryAnimation,
+  );
+  late Animation<Offset> _curvedSecondarySlide = _secondarySlideTween.animate(
+    _secondaryCurved,
+  );
+  late Animation<Offset> _linearSecondarySlide = _secondarySlideTween.animate(
+    widget.secondaryAnimation,
+  );
+  bool _primaryMoving = false;
+  bool _secondaryVisible = false;
+
+  CurvedAnimation _createPrimaryCurved() => CurvedAnimation(
     parent: widget.primaryAnimation,
     curve: LiquidSprings.smoothCurve,
     reverseCurve: LiquidSprings.smoothCurve.flipped,
   );
-  late final CurvedAnimation _secondaryCurved = CurvedAnimation(
+
+  CurvedAnimation _createSecondaryCurved() => CurvedAnimation(
     parent: widget.secondaryAnimation,
     curve: LiquidSprings.smoothCurve,
     reverseCurve: LiquidSprings.smoothCurve.flipped,
   );
-  late final Animation<Offset> _curvedPrimarySlide = _primarySlideTween.animate(
-    _primaryCurved,
+
+  // 透明度严格走 Curves2.out，绝不接入带 bounce 的弹簧曲线。
+  CurvedAnimation _createSecondaryDimCurved() => CurvedAnimation(
+    parent: widget.secondaryAnimation,
+    curve: Curves2.out,
+    reverseCurve: Curves2.out.flipped,
   );
-  late final Animation<Offset> _linearPrimarySlide = _primarySlideTween.animate(
-    widget.primaryAnimation,
-  );
-  late final Animation<Offset> _curvedSecondarySlide = _secondarySlideTween
-      .animate(_secondaryCurved);
-  late final Animation<Offset> _linearSecondarySlide = _secondarySlideTween
-      .animate(widget.secondaryAnimation);
-  bool _primaryMoving = false;
-  bool _secondaryVisible = false;
 
   @override
   void initState() {
@@ -126,6 +148,33 @@ class _AppCardTransitionState extends State<_AppCardTransition> {
     widget.secondaryAnimation.addStatusListener(_syncSnapshot);
     _syncPrimaryStatus(widget.primaryAnimation.status, allowSetState: false);
     _syncSnapshot(widget.secondaryAnimation.status, allowSetState: false);
+  }
+
+  @override
+  void didUpdateWidget(covariant _AppCardTransition oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.primaryAnimation != widget.primaryAnimation) {
+      oldWidget.primaryAnimation.removeStatusListener(_syncPrimaryStatus);
+      _primaryCurved.dispose();
+      _primaryCurved = _createPrimaryCurved();
+      _curvedPrimarySlide = _primarySlideTween.animate(_primaryCurved);
+      _linearPrimarySlide = _primarySlideTween.animate(widget.primaryAnimation);
+      widget.primaryAnimation.addStatusListener(_syncPrimaryStatus);
+      _syncPrimaryStatus(widget.primaryAnimation.status, allowSetState: false);
+    }
+    if (oldWidget.secondaryAnimation != widget.secondaryAnimation) {
+      oldWidget.secondaryAnimation.removeStatusListener(_syncSnapshot);
+      _secondaryCurved.dispose();
+      _secondaryDimCurved.dispose();
+      _secondaryCurved = _createSecondaryCurved();
+      _secondaryDimCurved = _createSecondaryDimCurved();
+      _curvedSecondarySlide = _secondarySlideTween.animate(_secondaryCurved);
+      _linearSecondarySlide = _secondarySlideTween.animate(
+        widget.secondaryAnimation,
+      );
+      widget.secondaryAnimation.addStatusListener(_syncSnapshot);
+      _syncSnapshot(widget.secondaryAnimation.status, allowSetState: false);
+    }
   }
 
   void _syncPrimaryStatus(AnimationStatus status, {bool allowSetState = true}) {
@@ -154,6 +203,7 @@ class _AppCardTransitionState extends State<_AppCardTransition> {
     widget.secondaryAnimation.removeStatusListener(_syncSnapshot);
     _primaryCurved.dispose();
     _secondaryCurved.dispose();
+    _secondaryDimCurved.dispose();
     _snapshot.dispose();
     super.dispose();
   }
@@ -170,9 +220,9 @@ class _AppCardTransitionState extends State<_AppCardTransition> {
 
   @override
   Widget build(BuildContext context) {
-    final effectiveSecondary = widget.linearTransition
+    final effectiveSecondaryDim = widget.linearTransition
         ? widget.secondaryAnimation
-        : _secondaryCurved;
+        : _secondaryDimCurved;
     final primarySlide = widget.linearTransition
         ? _linearPrimarySlide
         : _curvedPrimarySlide;
@@ -191,6 +241,12 @@ class _AppCardTransitionState extends State<_AppCardTransition> {
           clipBehavior: Clip.none,
           fit: StackFit.passthrough,
           children: [
+            SnapshotWidget(
+              key: const ValueKey('page-route-snapshot'),
+              controller: _snapshot,
+              mode: SnapshotMode.permissive,
+              child: widget.child,
+            ),
             if (showShadow)
               const Positioned(
                 top: 0,
@@ -210,16 +266,11 @@ class _AppCardTransitionState extends State<_AppCardTransition> {
                   ),
                 ),
               ),
-            SnapshotWidget(
-              controller: _snapshot,
-              mode: SnapshotMode.permissive,
-              child: widget.child,
-            ),
             if (_secondaryVisible || widget.linearTransition)
               Positioned.fill(
                 child: IgnorePointer(
                   child: FadeTransition(
-                    opacity: effectiveSecondary,
+                    opacity: effectiveSecondaryDim,
                     child: const ColoredBox(color: _coveredDimColor),
                   ),
                 ),

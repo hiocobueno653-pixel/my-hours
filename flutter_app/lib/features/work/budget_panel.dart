@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/formatters.dart';
+import '../../core/measure_unit.dart';
+import '../../core/motion.dart';
 import '../../core/theme_tokens.dart';
 import '../../data/ledger.dart';
 import '../../data/models.dart';
@@ -130,6 +132,7 @@ class _BudgetPanelSheetState extends ConsumerState<BudgetPanelSheet> {
 
     return SheetScaffold(
       title: '预算与目标',
+      maxHeightFactor: 0.84,
       footer: PrimaryButton(label: '保存', expand: true, onPressed: _save),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -143,7 +146,7 @@ class _BudgetPanelSheetState extends ConsumerState<BudgetPanelSheet> {
             overText: '已超预算',
             underText: '剩余',
           ),
-          const SizedBox(height: Gaps.lg),
+          const SizedBox(height: Gaps.md),
           _ProgressBlock(
             label: '本月收入',
             current: summary.income,
@@ -154,7 +157,7 @@ class _BudgetPanelSheetState extends ConsumerState<BudgetPanelSheet> {
             underText: '还差',
             invert: true,
           ),
-          const SizedBox(height: Gaps.xl),
+          const SizedBox(height: Gaps.lg),
           FormRow(
             label: '每月支出预算',
             hint: '留空 = 不设置',
@@ -163,7 +166,7 @@ class _BudgetPanelSheetState extends ConsumerState<BudgetPanelSheet> {
               children: [
                 NumberField(
                   controller: _budget,
-                  hintText: '0',
+                  hintText: '金额',
                   suffixText: '元',
                   fontSize: 18,
                 ),
@@ -180,7 +183,7 @@ class _BudgetPanelSheetState extends ConsumerState<BudgetPanelSheet> {
             hint: '留空 = 不设置',
             child: NumberField(
               controller: _goal,
-              hintText: '0',
+              hintText: '金额',
               suffixText: '元',
               fontSize: 18,
             ),
@@ -191,32 +194,27 @@ class _BudgetPanelSheetState extends ConsumerState<BudgetPanelSheet> {
             const SizedBox(height: Gaps.md),
             FormRow(
               label: '本月心愿（选填）',
-              hint: '会在统计页换算为还差多少工时',
-              child: Row(
-                children: [
-                  Expanded(
-                    flex: 5,
-                    child: TextField(
-                      controller: _wishName,
-                      maxLength: 24,
-                      decoration: const InputDecoration(
-                        counterText: '',
-                        hintText: '如：降噪耳机',
-                        isDense: true,
+              hint: '会在统计页换算为还差多少${context.unit.quantity}',
+              child: IntrinsicHeight(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Expanded(
+                      flex: 5,
+                      child: _WishNameField(controller: _wishName),
+                    ),
+                    const SizedBox(width: Gaps.sm),
+                    Expanded(
+                      flex: 4,
+                      child: NumberField(
+                        controller: _wishAmount,
+                        hintText: '金额',
+                        suffixText: '元',
+                        fontSize: 16,
                       ),
                     ),
-                  ),
-                  const SizedBox(width: Gaps.sm),
-                  Expanded(
-                    flex: 4,
-                    child: NumberField(
-                      controller: _wishAmount,
-                      hintText: '金额',
-                      suffixText: '元',
-                      fontSize: 16,
-                    ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
           ],
@@ -265,17 +263,22 @@ class _ProgressBlock extends StatelessWidget {
         Row(
           children: [
             Text(label, style: TextStyle(fontSize: 13, color: colors.text2)),
-            const Spacer(),
-            Text(
-              target <= 0
-                  ? '未设置'
-                  : (reached
-                        ? '$overText ${formatAmount(remaining, withSymbol: true)}'
-                        : '$underText ${formatAmount(remaining, withSymbol: true)}'),
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w500,
-                color: reached ? color : colors.text2,
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                target <= 0
+                    ? '未设置'
+                    : (reached
+                          ? '$overText ${formatAmount(remaining, withSymbol: true)}'
+                          : '$underText ${formatAmount(remaining, withSymbol: true)}'),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.right,
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w500,
+                  color: reached ? color : colors.text2,
+                ),
               ),
             ),
           ],
@@ -292,6 +295,80 @@ class _ProgressBlock extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+/// 心愿名称输入框：与 NumberField 同款圆角表面与聚焦描边，消除嵌套焦点框。
+class _WishNameField extends StatefulWidget {
+  const _WishNameField({required this.controller});
+
+  final TextEditingController controller;
+
+  @override
+  State<_WishNameField> createState() => _WishNameFieldState();
+}
+
+class _WishNameFieldState extends State<_WishNameField> {
+  bool _focused = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final shape = Radii.shape(Radii.md);
+    final disable = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    return Focus(
+      canRequestFocus: false,
+      skipTraversal: true,
+      onFocusChange: (focused) => setState(() => _focused = focused),
+      child: Stack(
+        children: [
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            alignment: Alignment.centerLeft,
+            decoration: ShapeDecoration(color: colors.block, shape: shape),
+            child: TextField(
+              controller: widget.controller,
+              maxLength: 24,
+              style: TextStyle(
+                fontSize: 15.5,
+                fontWeight: FontWeight.w500,
+                color: colors.text,
+              ),
+              decoration: InputDecoration(
+                isDense: true,
+                filled: false,
+                border: InputBorder.none,
+                enabledBorder: InputBorder.none,
+                focusedBorder: InputBorder.none,
+                contentPadding: EdgeInsets.zero,
+                counterText: '',
+                hintText: '如：降噪耳机',
+                hintStyle: TextStyle(fontSize: 15.5, color: colors.text3),
+              ),
+            ),
+          ),
+          Positioned.fill(
+            child: IgnorePointer(
+              child: AnimatedContainer(
+                duration: motionDuration(
+                  Timings.micro,
+                  disableAnimations: disable,
+                ),
+                curve: Curves2.out,
+                decoration: ShapeDecoration(
+                  shape: shape.copyWith(
+                    side: BorderSide(
+                      color: _focused ? colors.primary : Colors.transparent,
+                      width: 1.6,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

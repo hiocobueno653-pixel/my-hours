@@ -9,7 +9,6 @@ library;
 
 import 'dart:async';
 import 'dart:math' as math;
-import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/physics.dart';
@@ -21,11 +20,6 @@ import '../core/theme_tokens.dart';
 import '../platform/back_navigation.dart';
 import 'dialog.dart';
 import 'widgets.dart';
-
-final ImageFilter _sheetBlurFilter = ImageFilter.blur(
-  sigmaX: AppGlassTokens.overlaySigma,
-  sigmaY: AppGlassTokens.overlaySigma,
-);
 
 Future<T?> showAppSheet<T>({
   required BuildContext context,
@@ -53,67 +47,77 @@ Future<T?> showAppSheet<T>({
         CurveTween(curve: LiquidSprings.smoothCurve),
       );
       final panelFade = animation.drive(
-        CurveTween(curve: const Interval(0, 0.55, curve: Curves2.out)),
+        CurveTween(curve: const Interval(0, 0.34, curve: Curves2.out)),
       );
       final panelScale = Tween<double>(
-        begin: 0.98,
+        begin: 0.96,
         end: 1.0,
       ).animate(animation.drive(CurveTween(curve: LiquidSprings.smoothCurve)));
-      return Stack(
-        children: [
-          Positioned.fill(
-            child: FadeTransition(
-              opacity: scrimOpacity,
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: dismissible
-                    ? () {
-                        if (BackNavigation.dispatch()) return;
-                        Navigator.of(sheetContext).pop();
-                      }
-                    : null,
-                child: ColoredBox(
-                  key: const ValueKey('sheet-scrim'),
-                  color: Colors.black.withValues(
-                    alpha: dismissible ? 0.22 : 0.30,
+      return AnimatedBuilder(
+        animation: animation,
+        builder: (context, child) => IgnorePointer(
+          ignoring: animation.status == AnimationStatus.reverse,
+          child: child,
+        ),
+        child: Stack(
+          children: [
+            Positioned.fill(
+              child: FadeTransition(
+                opacity: scrimOpacity,
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: dismissible
+                      ? () {
+                          if (ModalRoute.of(sheetContext)?.isCurrent != true) {
+                            return;
+                          }
+                          if (BackNavigation.dispatch()) return;
+                          Navigator.of(sheetContext).pop();
+                        }
+                      : null,
+                  child: ColoredBox(
+                    key: const ValueKey('sheet-scrim'),
+                    color: Colors.black.withValues(
+                      alpha: dismissible ? 0.22 : 0.30,
+                    ),
                   ),
                 ),
               ),
             ),
-          ),
-          Align(
-            alignment: Alignment.bottomCenter,
-            child: FadeTransition(
-              opacity: panelFade,
-              child: ScaleTransition(
-                scale: disable
-                    ? const AlwaysStoppedAnimation<double>(1.0)
-                    : panelScale,
-                alignment: Alignment.bottomCenter,
-                child: SlideTransition(
-                  position: Tween<Offset>(
-                    begin: const Offset(0, 0.24),
-                    end: Offset.zero,
-                  ).animate(curved),
-                  // MaterialApp 的 fallback text style 会在缺少 Material 祖先时
-                  // 给文字加黄色双下划线；弹层必须自己提供一层透明 Material。
-                  child: RepaintBoundary(
-                    child: Material(
-                      type: MaterialType.transparency,
-                      // 键盘弹出时弹层会接近满屏；必须保留顶部系统栏安全区，
-                      // 否则标题和关闭键会钻到状态栏下面。
-                      child: SafeArea(
-                        top: true,
-                        bottom: false,
-                        child: builder(sheetContext),
+            Align(
+              alignment: Alignment.bottomCenter,
+              child: FadeTransition(
+                opacity: panelFade,
+                child: ScaleTransition(
+                  scale: disable
+                      ? const AlwaysStoppedAnimation<double>(1.0)
+                      : panelScale,
+                  alignment: Alignment.bottomCenter,
+                  child: SlideTransition(
+                    position: Tween<Offset>(
+                      begin: const Offset(0, 0.24),
+                      end: Offset.zero,
+                    ).animate(curved),
+                    // MaterialApp 的 fallback text style 会在缺少 Material 祖先时
+                    // 给文字加黄色双下划线；弹层必须自己提供一层透明 Material。
+                    child: RepaintBoundary(
+                      child: Material(
+                        type: MaterialType.transparency,
+                        // 键盘弹出时弹层会接近满屏；必须保留顶部系统栏安全区，
+                        // 否则标题和关闭键会钻到状态栏下面。
+                        child: SafeArea(
+                          top: true,
+                          bottom: false,
+                          child: builder(sheetContext),
+                        ),
                       ),
                     ),
                   ),
                 ),
               ),
             ),
-          ),
-        ],
+          ],
+        ),
       );
     },
     transitionBuilder: (context, animation, secondaryAnimation, child) {
@@ -133,7 +137,7 @@ class SheetScaffold extends StatefulWidget {
     this.titleWidget,
     this.guard,
     this.header,
-    this.maxHeightFactor = 0.92,
+    this.maxHeightFactor = 0.88,
   });
 
   final String title;
@@ -166,6 +170,7 @@ class _SheetScaffoldState extends State<SheetScaffold>
   /// 用户已确认放弃修改，允许本次 pop 通过。
   bool _allowPop = false;
   bool _confirming = false;
+  bool _closing = false;
   bool _dragging = false;
   bool _crossedDismissDetent = false;
 
@@ -204,11 +209,14 @@ class _SheetScaffoldState extends State<SheetScaffold>
   }
 
   Future<void> _requestClose() async {
-    if (!mounted) return;
+    if (!mounted || _closing) return;
     if (_dirty) {
       final ok = await _confirmDiscard();
-      if (!ok || !mounted) return;
+      if (!ok || !mounted || _closing) return;
     }
+    _closing = true;
+    // 立即注销返回键监听，避免 380ms 退场动画期间再按返回或点遮罩重弹确认框。
+    BackNavigation.unregister(_backToken);
     setState(() => _allowPop = true);
     // 等 PopScope 收到新的 canPop 再 pop，避免同一帧被旧值拦截
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -410,6 +418,8 @@ class _SheetScaffoldState extends State<SheetScaffold>
                                 widget.titleWidget ??
                                 Text(
                                   widget.title,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
                                   style: TextStyle(
                                     fontSize: 17,
                                     fontWeight: FontWeight.w600,
@@ -435,6 +445,7 @@ class _SheetScaffoldState extends State<SheetScaffold>
           if (widget.footer == null)
             Flexible(
               child: SingleChildScrollView(
+                physics: const ClampingScrollPhysics(),
                 keyboardDismissBehavior:
                     ScrollViewKeyboardDismissBehavior.onDrag,
                 padding: EdgeInsets.fromLTRB(
@@ -449,6 +460,7 @@ class _SheetScaffoldState extends State<SheetScaffold>
           else
             Expanded(
               child: SingleChildScrollView(
+                physics: const ClampingScrollPhysics(),
                 keyboardDismissBehavior:
                     ScrollViewKeyboardDismissBehavior.onDrag,
                 padding: const EdgeInsets.fromLTRB(
@@ -513,7 +525,7 @@ class _SheetScaffoldState extends State<SheetScaffold>
                   160.0,
                   math.min(
                     media.size.height * widget.maxHeightFactor,
-                    media.size.height - viewInsets - 12,
+                    media.size.height - media.padding.top - viewInsets - 12,
                   ),
                 ),
               ),
@@ -539,12 +551,7 @@ class _SheetScaffoldState extends State<SheetScaffold>
                           isDark: colors.isDark,
                           strokeWidth: 1.05,
                         ),
-                  child: (highContrast || disable)
-                      ? sheetBody
-                      : BackdropFilter(
-                          filter: _sheetBlurFilter,
-                          child: sheetBody,
-                        ),
+                  child: sheetBody,
                 ),
               ),
             ),
@@ -588,9 +595,13 @@ class FormRow extends StatelessWidget {
               ),
               if (hint != null) ...[
                 const SizedBox(width: 6),
-                Text(
-                  hint!,
-                  style: TextStyle(fontSize: 11.5, color: colors.text3),
+                Flexible(
+                  child: Text(
+                    hint!,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 11.5, color: colors.text3),
+                  ),
                 ),
               ],
             ],
