@@ -620,42 +620,60 @@ class QuickChipStrip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
+    // 右缘渐隐：让横向滚动的快捷金额有「还有更多」的暗示，而不是硬切半个胶囊。
     return SizedBox(
       height: 38,
-      child: SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        physics: const BouncingScrollPhysics(),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            for (var i = 0; i < values.length; i++) ...[
-              if (i > 0) const SizedBox(width: Gaps.sm),
-              Pressable(
-                onTap: () => onSelect(values[i]),
-                haptic: false,
-                shape: Radii.pillShape,
-                pressedScale: 0.94,
-                child: Container(
-                  height: 34,
-                  alignment: Alignment.center,
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  decoration: ShapeDecoration(
-                    color: colors.block,
-                    shape: Radii.pillShape,
-                  ),
-                  child: Text(
-                    '${values[i] == values[i].roundToDouble() ? values[i].toInt().toString() : values[i]}${suffix ?? ''}',
-                    style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w500,
-                      color: colors.text2,
-                      fontFeatures: tabularFigures,
+      child: ShaderMask(
+        blendMode: BlendMode.dstIn,
+        shaderCallback: (bounds) => const LinearGradient(
+          begin: Alignment.centerLeft,
+          end: Alignment.centerRight,
+          colors: [Colors.white, Colors.white, Colors.transparent],
+          stops: [0.0, 0.84, 1.0],
+        ).createShader(bounds),
+        child: SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          physics: const BouncingScrollPhysics(),
+          // 末尾留出渐隐区的宽度，最末一项才能完整滚进可视区。
+          padding: const EdgeInsets.only(right: 24),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (var i = 0; i < values.length; i++) ...[
+                if (i > 0) const SizedBox(width: Gaps.sm),
+                Pressable(
+                  onTap: () => onSelect(values[i]),
+                  haptic: false,
+                  shape: Radii.pillShape,
+                  pressedScale: 0.94,
+                  child: Container(
+                    height: 32,
+                    alignment: Alignment.center,
+                    padding: const EdgeInsets.symmetric(horizontal: 13),
+                    // 弹层底色与 block 太接近会糊成一片；改用卡片色 + 细描边。
+                    decoration: ShapeDecoration(
+                      color: colors.isDark ? colors.inset : colors.card,
+                      shape: Radii.pillShape.copyWith(
+                        side: BorderSide(
+                          color: colors.cardBorder,
+                          width: 0.8,
+                        ),
+                      ),
+                    ),
+                    child: Text(
+                      '${values[i] == values[i].roundToDouble() ? values[i].toInt().toString() : values[i]}${suffix ?? ''}',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: colors.text,
+                        fontFeatures: tabularFigures,
+                      ),
                     ),
                   ),
                 ),
-              ),
+              ],
             ],
-          ],
+          ),
         ),
       ),
     );

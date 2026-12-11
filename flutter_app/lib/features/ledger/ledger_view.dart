@@ -2106,7 +2106,8 @@ class _CategoryGrid extends StatelessWidget {
         return GridView.builder(
           itemCount: count,
           shrinkWrap: true,
-          padding: EdgeInsets.zero,
+          // 上留 6 下留 8：首行选中蓝圈不再被 GridView 边界硬切。
+          padding: const EdgeInsets.only(top: 6, bottom: 8),
           physics: const NeverScrollableScrollPhysics(),
           gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
             crossAxisCount: columns,

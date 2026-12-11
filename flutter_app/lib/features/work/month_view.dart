@@ -1366,15 +1366,20 @@ class _CalendarCell extends StatelessWidget {
 
     // 瓷砖感日历格：无记录为低透明度柔和浅块，有记录/当日/选中升级为纯白微凸瓷砖。
     final raised = hasRecord || isToday || isSelected;
+    // 未来日期一律不画实心底：整片灰砖会把下半截压闷，视觉焦点应留在
+    // 「今天」和已记录的日期上。
+    final ghostFuture = isFuture && !raised;
     final cellBg = raised
         ? colors.card
+        : ghostFuture
+        ? Colors.transparent
         : colors.isDark
         ? Colors.white.withValues(alpha: 0.06)
         : colors.block.withValues(alpha: 0.62);
     final showAccentBar = isToday || isSelected;
 
     final dayColor = isFuture
-        ? colors.text3.withValues(alpha: 0.48)
+        ? colors.text3.withValues(alpha: 0.55)
         : (isToday || isSelected)
         ? colors.primary
         : isWeekend
@@ -1409,12 +1414,15 @@ class _CalendarCell extends StatelessWidget {
             decoration: ShapeDecoration(
               color: cellBg,
               shape: cellShape.copyWith(
-                side: BorderSide(
-                  color: colors.isDark
-                      ? Colors.white.withValues(alpha: 0.06)
-                      : Colors.white,
-                  width: 0.8,
-                ),
+                // 未来空日期不再描白边，否则透明底上只剩一圈浮边更脏。
+                side: ghostFuture
+                    ? BorderSide.none
+                    : BorderSide(
+                        color: colors.isDark
+                            ? Colors.white.withValues(alpha: 0.06)
+                            : Colors.white,
+                        width: 0.8,
+                      ),
               ),
               shadows: raised
                   ? [
