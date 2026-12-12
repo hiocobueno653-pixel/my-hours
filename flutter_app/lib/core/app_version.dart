@@ -4,4 +4,4 @@
 /// 由 `test/core/app_version_test.dart` 读取 pubspec 断言，防止页面文案漂移。
 library;
 
-const String kAppVersion = '1.8.9';
+const String kAppVersion = '1.8.10';

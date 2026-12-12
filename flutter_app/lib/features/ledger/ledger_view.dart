@@ -868,7 +868,7 @@ class _BalanceSummaryCard extends StatelessWidget {
                         children: [
                           Expanded(
                             child: _SideMetric(
-                              label: '本月收入',
+                              label: isCurrent ? '本月收入' : '当月收入',
                               value: summary.income,
                               color: colors.income,
                               selected: activeTypeFilter == LedgerType.income,
@@ -879,7 +879,7 @@ class _BalanceSummaryCard extends StatelessWidget {
                           const SizedBox(width: 8),
                           Expanded(
                             child: _SideMetric(
-                              label: '本月支出',
+                              label: isCurrent ? '本月支出' : '当月支出',
                               value: summary.expense,
                               color: colors.expense,
                               selected: activeTypeFilter == LedgerType.expense,
@@ -1030,44 +1030,55 @@ class _CashflowRatioBar extends StatelessWidget {
     final total = income + expense;
     if (total <= 0) {
       return Container(
-        height: 4,
+        height: 3.5,
         decoration: BoxDecoration(
           color: colors.block,
           borderRadius: BorderRadius.circular(999),
         ),
       );
     }
-    final incomeFlex = income <= 0
-        ? 0
-        : math.max(1, (income / total * 1000).round().clamp(1, 1000));
-    final expenseFlex = expense <= 0
-        ? 0
-        : math.max(1, (expense / total * 1000).round().clamp(1, 1000));
+    // 仅有单边收/支时用克制柔和的淡色细轨，避免拉出刺眼的全宽报错红线。
+    if (income <= 0 || expense <= 0) {
+      final tone = expense > 0 ? colors.expense : colors.income;
+      return Container(
+        height: 3.5,
+        decoration: BoxDecoration(
+          color: tone.withValues(alpha: colors.isDark ? 0.34 : 0.24),
+          borderRadius: BorderRadius.circular(999),
+        ),
+      );
+    }
+    final incomeFlex = math.max(
+      1,
+      (income / total * 1000).round().clamp(1, 1000),
+    );
+    final expenseFlex = math.max(
+      1,
+      (expense / total * 1000).round().clamp(1, 1000),
+    );
     return SizedBox(
-      height: 5.5,
+      height: 4,
       child: Row(
         children: [
-          if (incomeFlex > 0)
-            Expanded(
-              flex: incomeFlex,
-              child: Container(
-                decoration: BoxDecoration(
-                  color: colors.income,
-                  borderRadius: BorderRadius.circular(999),
-                ),
+          Expanded(
+            flex: incomeFlex,
+            child: Container(
+              decoration: BoxDecoration(
+                color: colors.income.withValues(alpha: 0.86),
+                borderRadius: BorderRadius.circular(999),
               ),
             ),
-          if (incomeFlex > 0 && expenseFlex > 0) const SizedBox(width: 3.5),
-          if (expenseFlex > 0)
-            Expanded(
-              flex: expenseFlex,
-              child: Container(
-                decoration: BoxDecoration(
-                  color: colors.expense,
-                  borderRadius: BorderRadius.circular(999),
-                ),
+          ),
+          const SizedBox(width: 3),
+          Expanded(
+            flex: expenseFlex,
+            child: Container(
+              decoration: BoxDecoration(
+                color: colors.expense.withValues(alpha: 0.82),
+                borderRadius: BorderRadius.circular(999),
               ),
             ),
+          ),
         ],
       ),
     );

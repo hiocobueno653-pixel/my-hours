@@ -194,10 +194,52 @@ void main() {
     await tester.pump();
 
     // 历史月份：Bento 结构保留（月工时 / 月工资仍在），只有「今天」卡片
-    // 让位给可点的回本月提示——这样切月份时上半屏不会整块消失。
+    // 与「今日账目」让位给可点的回本月提示——这样切月份时上半屏不会整块消失，
+    // 也不会在历史月份错误展示今天的账目。
     expect(find.byType(WorkBentoHeader), findsOneWidget);
     expect(find.byKey(const ValueKey('today-bento-card')), findsNothing);
+    expect(find.text('今日账目'), findsNothing);
     expect(find.text('回到本月'), findsOneWidget);
+  });
+
+  testWidgets('启用今日账目指标卡时，切到历史月份仍不显示今日账目', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final settings = await AppSettings.load();
+    await settings.setDashboardCards(const [
+      'month_quantity',
+      'month_salary',
+      'today_ledger',
+    ]);
+    final dir = Directory.systemTemp.createTempSync('my_hours_past_ledger_');
+    final container = ProviderContainer(
+      overrides: [
+        storeProvider.overrideWithValue(LocalStore(dir)),
+        settingsProvider.overrideWithValue(settings),
+      ],
+    );
+    addTearDown(container.dispose);
+    addTearDown(() {
+      settings.dispose();
+      if (dir.existsSync()) dir.deleteSync(recursive: true);
+    });
+    container
+        .read(selectedMonthProvider.notifier)
+        .setMonth(shiftMonth(currentMonthKey(), -1));
+
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          theme: buildAppTheme(AppColors.light, AppTokens.lightTokens),
+          home: const Scaffold(body: MonthView()),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('今日账目'), findsNothing);
+    expect(find.text('回到本月'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('Bento 快捷工时会写回今天记录', (tester) async {

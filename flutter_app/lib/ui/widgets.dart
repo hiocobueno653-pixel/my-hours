@@ -1988,61 +1988,151 @@ class Segmented<T> extends StatelessWidget {
   final String Function(T) labelOf;
   final bool accentActive;
 
+  static const double _height = 36.0;
+  static const double _inset = 3.0;
+
+  void _selectIndex(int index) {
+    if (index < 0 || index >= values.length) return;
+    final next = values[index];
+    if (next == selected) return;
+    HapticFeedback.selectionClick();
+    onChanged(next);
+  }
+
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
     final disable = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
-    final selectedIndex = values.indexOf(selected).clamp(0, values.length - 1);
-    final backdrop = AppBackdropScope.of(context);
+    final count = values.length;
+    if (count == 0) return const SizedBox.shrink();
+    final selectedIndex = values.indexOf(selected).clamp(0, count - 1);
     final trackColor = colors.isDark
         ? Colors.white.withValues(alpha: 0.08)
         : const Color(0xFF767680).withValues(alpha: 0.11);
     final thumbColor = accentActive
-        ? colors.primary.withValues(alpha: 0.92)
+        ? colors.primary
         : (colors.isDark ? const Color(0xFF393B47) : Colors.white);
 
-    return LiquidGlassTheme(
-      colors: LiquidGlassTheme.of(context).copyWith(
-        container: trackColor,
-        content: colors.text,
-        accent: colors.primary,
-      ),
-      child: LiquidSegmentedControl(
-        selectedIndex: selectedIndex,
-        backdrop: backdrop,
-        height: 36,
-        thumbColor: thumbColor,
-        onSelected: (index) {
-          if (index < 0 || index >= values.length) return;
-          final next = values[index];
-          if (next == selected) return;
-          HapticFeedback.selectionClick();
-          onChanged(next);
-        },
-        segments: [
-          for (final value in values)
-            AnimatedDefaultTextStyle(
-              duration: motionDuration(
-                Timings.micro,
-                disableAnimations: disable,
+    return ClipPath(
+      clipper: const ShapeBorderClipper(shape: Radii.pillShape),
+      child: Container(
+        height: _height,
+        decoration: ShapeDecoration(color: trackColor, shape: Radii.pillShape),
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final maxWidth = constraints.hasBoundedWidth
+                ? constraints.maxWidth
+                : count * 92.0 + _inset * 2;
+            final rawInner = maxWidth - _inset * 2;
+            final innerWidth = rawInner > 0.0 ? rawInner : 0.0;
+            final segmentWidth = innerWidth / count;
+            final thumbLeft = _inset + selectedIndex * segmentWidth;
+
+            return GestureDetector(
+              behavior: HitTestBehavior.translucent,
+              onHorizontalDragUpdate: (details) {
+                if (segmentWidth <= 0) return;
+                final dx = details.localPosition.dx - _inset;
+                final idx = (dx / segmentWidth).floor().clamp(0, count - 1);
+                _selectIndex(idx);
+              },
+              child: Stack(
+                children: [
+                  AnimatedPositioned(
+                    duration: motionDuration(
+                      Timings.base,
+                      disableAnimations: disable,
+                    ),
+                    curve: Curves2.out,
+                    left: thumbLeft,
+                    top: _inset,
+                    width: segmentWidth,
+                    height: _height - _inset * 2,
+                    child: IgnorePointer(
+                      child: DecoratedBox(
+                        decoration: ShapeDecoration(
+                          color: thumbColor,
+                          shape: Radii.pillShape,
+                          shadows: accentActive
+                              ? [
+                                  BoxShadow(
+                                    color: colors.primary.withValues(
+                                      alpha: colors.isDark ? 0.30 : 0.22,
+                                    ),
+                                    blurRadius: 8,
+                                    offset: const Offset(0, 2),
+                                  ),
+                                ]
+                              : [
+                                  BoxShadow(
+                                    color: Colors.black.withValues(
+                                      alpha: colors.isDark ? 0.28 : 0.08,
+                                    ),
+                                    blurRadius: 6,
+                                    offset: const Offset(0, 1.5),
+                                  ),
+                                ],
+                        ),
+                      ),
+                    ),
+                  ),
+                  Positioned.fill(
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: _inset),
+                      child: Row(
+                        children: [
+                          for (var i = 0; i < count; i++)
+                            Expanded(
+                              child: Semantics(
+                                button: true,
+                                selected: i == selectedIndex,
+                                child: GestureDetector(
+                                  behavior: HitTestBehavior.opaque,
+                                  onTap: () => _selectIndex(i),
+                                  child: Center(
+                                    child: Padding(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 6,
+                                      ),
+                                      child: AnimatedDefaultTextStyle(
+                                        duration: motionDuration(
+                                          Timings.micro,
+                                          disableAnimations: disable,
+                                        ),
+                                        curve: Curves2.out,
+                                        style: DefaultTextStyle.of(context)
+                                            .style
+                                            .copyWith(
+                                              fontSize: 13,
+                                              fontWeight: i == selectedIndex
+                                                  ? FontWeight.w600
+                                                  : FontWeight.w500,
+                                              color: i == selectedIndex
+                                                  ? (accentActive
+                                                        ? colors.onPrimary
+                                                        : colors.text)
+                                                  : colors.text2,
+                                            ),
+                                        child: Text(
+                                          labelOf(values[i]),
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
               ),
-              curve: Curves2.out,
-              style: DefaultTextStyle.of(context).style.copyWith(
-                fontSize: 13,
-                fontWeight: value == selected
-                    ? FontWeight.w600
-                    : FontWeight.w500,
-                color: value == selected
-                    ? (accentActive ? colors.onPrimary : colors.text)
-                    : colors.text2,
-              ),
-              child: Text(
-                labelOf(value),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
-        ],
+            );
+          },
+        ),
       ),
     );
   }
@@ -2086,6 +2176,22 @@ class LiquidSwitchRow extends StatelessWidget {
   final Widget? leading;
 
   static void _noopToggle(bool _) {}
+
+  static const ColorFilter _identityColorFilter = ColorFilter.matrix(<double>[
+    1, 0, 0, 0, 0,
+    0, 1, 0, 0, 0,
+    0, 0, 1, 0, 0,
+    0, 0, 0, 1, 0,
+  ]);
+
+  static const ColorFilter _desaturatedColorFilter = ColorFilter.matrix(
+    <double>[
+      0.2126, 0.7152, 0.0722, 0, 0,
+      0.2126, 0.7152, 0.0722, 0, 0,
+      0.2126, 0.7152, 0.0722, 0, 0,
+      0, 0, 0, 1, 0,
+    ],
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -2135,8 +2241,8 @@ class LiquidSwitchRow extends StatelessWidget {
               ),
             ),
             const SizedBox(width: Gaps.sm),
-            // 禁用时保持 LiquidToggle 树结构稳定且不做二次叠加透明，
-            // 避免切换浅/深色模式时拨块重挂载或状态跳变。
+            // 禁用时保持 LiquidToggle 树结构稳定并通过去饱和滤镜清晰呈现未生效状态，
+            // 避免切换浅/深色模式时拨块重挂载或误让人以为仍在生效。
             Semantics(
               toggled: value,
               enabled: enabled,
@@ -2145,11 +2251,16 @@ class LiquidSwitchRow extends StatelessWidget {
                 ignoring: !enabled,
                 child: ExcludeSemantics(
                   excluding: !enabled,
-                  child: LiquidToggle(
-                    selected: value,
-                    onSelect: enabled ? onChanged : _noopToggle,
-                    backdrop: backdrop,
-                    semanticLabel: title,
+                  child: ColorFiltered(
+                    colorFilter: enabled
+                        ? _identityColorFilter
+                        : _desaturatedColorFilter,
+                    child: LiquidToggle(
+                      selected: value,
+                      onSelect: enabled ? onChanged : _noopToggle,
+                      backdrop: backdrop,
+                      semanticLabel: title,
+                    ),
                   ),
                 ),
               ),

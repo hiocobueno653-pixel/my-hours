@@ -452,7 +452,7 @@ class _SheetScaffoldState extends State<SheetScaffold>
                   Gaps.xl,
                   0,
                   Gaps.xl,
-                  Gaps.xl + safeBottom,
+                  math.max(Gaps.xxl + 4, Gaps.xl + safeBottom),
                 ),
                 child: widget.child,
               ),

@@ -1187,7 +1187,9 @@ class _MonthNarrativeCard extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Text(
-                    '本月变现对照',
+                    '$monthLabel 变现对照',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       fontSize: 13.5,
                       fontWeight: FontWeight.w600,
@@ -1196,7 +1198,7 @@ class _MonthNarrativeCard extends StatelessWidget {
                   ),
                   const SizedBox(height: 2),
                   Text(
-                    '设置${context.unit.rateName}或本月心愿，直观跟踪达成进度',
+                    '记录${context.unit.quantity}或设定心愿目标，直观跟踪达成进度',
                     maxLines: 2,
                     style: TextStyle(
                       fontSize: 11.5,

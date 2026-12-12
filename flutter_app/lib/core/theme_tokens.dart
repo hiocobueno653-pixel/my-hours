@@ -528,39 +528,33 @@ HeroSurface heroSurface(AppColors colors, AppColorStyle style) {
     );
   }
 
-  // 浅色待机态：比普通白卡更精致的高光瓷白表面，随配色风格柔和映射主题气息。
+  // 浅色待机态：纯净瓷白表面 + 极克制的主题微光与中性细边，消除刺眼线框感。
   final bottomTint = switch (style) {
-    AppColorStyle.vivid => 0.055,
-    AppColorStyle.atmospheric => 0.048,
-    AppColorStyle.soft => 0.032,
+    AppColorStyle.vivid => 0.028,
+    AppColorStyle.atmospheric => 0.024,
+    AppColorStyle.soft => 0.016,
     AppColorStyle.monochrome => 0.0,
   };
   final porcelainTop = const Color(0xFFFFFFFF);
   final porcelainBottom = isMono
-      ? const Color(0xFFF6F7FA)
-      : Color.lerp(const Color(0xFFFAFBFE), primary, bottomTint)!;
+      ? const Color(0xFFF9FAFC)
+      : Color.lerp(const Color(0xFFFCFDFE), primary, bottomTint)!;
   return HeroSurface(
     gradient: [porcelainTop, porcelainBottom],
     foreground: colors.text,
     foreground2: colors.text2,
     foreground3: colors.text3,
-    stroke: isMono
-        ? const Color(0xFF0F172A).withValues(alpha: 0.10)
-        : primary.withValues(alpha: 0.18 * glowBoost + 0.06),
-    well: isMono
-        ? const Color(0xFFF1F3F7)
-        : Color.lerp(const Color(0xFFF4F6FA), primary, 0.055)!,
+    stroke: colors.cardBorder,
+    well: colors.block.withValues(alpha: 0.72),
     accent: primary,
     glow: isMono ? const Color(0xFF64748B) : primary,
-    glowAlpha: 0.15 * glowBoost,
-    shadow: isMono
-        ? const Color(0x120F172A)
-        : primary.withValues(alpha: 0.09),
+    glowAlpha: 0.085 * glowBoost,
+    shadow: const Color(0x120F172A),
     onSaturated: false,
   );
 }
 
-/// 专注态 Hero 表面：开始计时后整卡沉浸变身为深曜石 / 深海夜光专注表面。
+/// 专注态 Hero 表面：开始计时后整卡平滑过渡为沉静深邃的夜蓝仪表面（克制不死黑）。
 HeroSurface focusHeroSurface(
   AppColors colors,
   AppColorStyle style, {
@@ -572,28 +566,28 @@ HeroSurface focusHeroSurface(
       ? const Color(0xFFF0B45A)
       : (isMono
             ? const Color(0xFFD8E0EC)
-            : Color.lerp(primary, Colors.white, 0.24)!);
+            : Color.lerp(primary, Colors.white, 0.28)!);
   final deepTop = paused
-      ? const Color(0xFF161C27)
+      ? const Color(0xFF1E2432)
       : (isMono
-            ? const Color(0xFF171A21)
-            : Color.lerp(const Color(0xFF0D1526), primary, 0.24)!);
+            ? const Color(0xFF1D222C)
+            : Color.lerp(const Color(0xFF152036), primary, 0.26)!);
   final deepBottom = paused
-      ? const Color(0xFF0D1119)
+      ? const Color(0xFF141925)
       : (isMono
-            ? const Color(0xFF0B0D12)
-            : Color.lerp(const Color(0xFF070B14), primary, 0.10)!);
+            ? const Color(0xFF12161E)
+            : Color.lerp(const Color(0xFF0E1627), primary, 0.14)!);
   return HeroSurface(
     gradient: [deepTop, deepBottom],
     foreground: const Color(0xFFF8FAFC),
-    foreground2: const Color(0xFFD0DAE8),
-    foreground3: const Color(0xFF93A3BC),
-    stroke: focusAccent.withValues(alpha: paused ? 0.28 : 0.34),
+    foreground2: const Color(0xFFD4DEEC),
+    foreground3: const Color(0xFF98A8C0),
+    stroke: focusAccent.withValues(alpha: paused ? 0.24 : 0.30),
     well: Colors.white.withValues(alpha: 0.10),
     accent: focusAccent,
     glow: focusAccent,
-    glowAlpha: paused ? 0.14 : 0.28,
-    shadow: deepTop.withValues(alpha: colors.isDark ? 0.52 : 0.28),
+    glowAlpha: paused ? 0.14 : 0.26,
+    shadow: deepTop.withValues(alpha: colors.isDark ? 0.48 : 0.22),
     onSaturated: true,
   );
 }

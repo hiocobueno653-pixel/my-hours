@@ -395,6 +395,48 @@ void main() {
     expect(picked, isTrue);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('Segmented 切换末项时滑块严密裁切在轨道内且文本可直接点击', (tester) async {
+    var selected = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildAppTheme(AppColors.light, AppTokens.lightTokens),
+        home: Scaffold(
+          body: Center(
+            child: SizedBox(
+              width: 300,
+              child: StatefulBuilder(
+                builder: (context, setState) => Segmented<int>(
+                  values: const [0, 1, 2],
+                  selected: selected,
+                  labelOf: (v) => const ['纯色', '标准', '极致折射'][v],
+                  onChanged: (v) => setState(() => selected = v),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final trackRect = tester.getRect(find.byType(Segmented<int>));
+    await tester.tap(find.text('极致折射'));
+    for (var i = 0; i < 12; i++) {
+      await tester.pump(const Duration(milliseconds: 25));
+      final positioned = tester.widget<AnimatedPositioned>(
+        find.byType(AnimatedPositioned),
+      );
+      expect(positioned.left!, greaterThanOrEqualTo(0));
+      expect(
+        positioned.left! + positioned.width!,
+        lessThanOrEqualTo(trackRect.width),
+      );
+    }
+    await tester.pumpAndSettle();
+    expect(selected, 2);
+    expect(tester.takeException(), isNull);
+  });
 }
 
 void _noop() {}

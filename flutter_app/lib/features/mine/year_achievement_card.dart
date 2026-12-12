@@ -411,7 +411,7 @@ class _CardFront extends StatelessWidget {
         ? (data.workDays > 0
               ? '已点亮 ${data.workDays} 个工作日'
               : '等待点亮第一个工作日')
-        : '累计收入 ${hideAmount ? '****' : formatAmount(data.totalPay, withSymbol: true)}';
+        : '累计工资 ${hideAmount ? '****' : formatAmount(data.totalPay, withSymbol: true)}';
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,

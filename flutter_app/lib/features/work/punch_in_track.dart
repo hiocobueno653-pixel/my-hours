@@ -334,7 +334,7 @@ class PrecisionProgressRing extends StatelessWidget {
   final Color labelColor;
   final Animation<double>? celebrate;
 
-  static const double size = 68;
+  static const double size = 60;
 
   @override
   Widget build(BuildContext context) {
@@ -357,7 +357,7 @@ class PrecisionProgressRing extends StatelessWidget {
               ),
             ),
             Padding(
-              padding: const EdgeInsets.all(15),
+              padding: const EdgeInsets.all(13),
               child: FittedBox(
                 fit: BoxFit.scaleDown,
                 child: Text(
@@ -365,7 +365,7 @@ class PrecisionProgressRing extends StatelessWidget {
                   maxLines: 1,
                   style: TextStyle(
                     color: labelColor,
-                    fontSize: 13.5,
+                    fontSize: 12.5,
                     fontWeight: FontWeight.w700,
                     fontFeatures: tabularFigures,
                   ),
@@ -388,7 +388,7 @@ class _PrecisionRingPainter extends CustomPainter {
     this.celebrate,
   }) : super(repaint: celebrate);
 
-  static const double _stroke = 4.6;
+  static const double _stroke = 4.0;
   static const Color _champagne = Color(0xFFE8C98A);
 
   final double progress;
@@ -634,10 +634,10 @@ class _FocusTimerHeroReadoutState extends State<FocusTimerHeroReadout>
                         maxLines: 1,
                         style: TextStyle(
                           color: hero.foreground,
-                          fontSize: 44,
+                          fontSize: 40,
                           height: 1.0,
                           fontWeight: FontWeight.w700,
-                          letterSpacing: 0.8,
+                          letterSpacing: 0.6,
                           fontFeatures: tabularFigures,
                         ),
                       ),
@@ -759,8 +759,8 @@ class PunchInTrack extends StatefulWidget {
 
 class _PunchInTrackState extends State<PunchInTrack>
     with TickerProviderStateMixin, WidgetsBindingObserver {
-  static const double _trackHeight = 52.0;
-  static const double _puckInset = 4.0;
+  static const double _trackHeight = 46.0;
+  static const double _puckInset = 3.5;
   static const double _puckSize = _trackHeight - _puckInset * 2;
   static const double _lockThreshold = 0.75;
 
@@ -1086,14 +1086,14 @@ class _PunchInTrackState extends State<PunchInTrack>
     final trackBg = disabled
         ? colors.block
         : (isDark
-              ? const Color(0xFF0D1320)
-              : Color.lerp(const Color(0xFFEFF2F8), primary, 0.045)!);
+              ? Colors.white.withValues(alpha: 0.065)
+              : Color.lerp(colors.block, primary, 0.085)!);
     final innerShadowTop = isDark
-        ? Colors.black.withValues(alpha: 0.45)
-        : const Color(0xFF0F172A).withValues(alpha: 0.085);
+        ? Colors.black.withValues(alpha: 0.30)
+        : const Color(0xFF0F172A).withValues(alpha: 0.045);
     final rimColor = isDark
-        ? Colors.white.withValues(alpha: 0.08)
-        : Colors.white.withValues(alpha: 0.92);
+        ? Colors.white.withValues(alpha: 0.06)
+        : Colors.white.withValues(alpha: 0.85);
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -1188,7 +1188,7 @@ class _PunchInTrackState extends State<PunchInTrack>
                       // 中央流动微光引导箭与提示文案。
                       Center(
                         child: Padding(
-                          padding: const EdgeInsets.only(left: 34, right: 16),
+                          padding: const EdgeInsets.only(left: 30, right: 14),
                           child: Opacity(
                             opacity: guideAlpha,
                             child: Row(
@@ -1202,9 +1202,9 @@ class _PunchInTrackState extends State<PunchInTrack>
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     style: TextStyle(
-                                      fontSize: 13.5,
+                                      fontSize: 13,
                                       fontWeight: FontWeight.w600,
-                                      letterSpacing: 0.2,
+                                      letterSpacing: 0.15,
                                       color: disabled
                                           ? colors.text3
                                           : colors.text2,
@@ -1295,15 +1295,15 @@ class _PunchInTrackState extends State<PunchInTrack>
                                     ),
                                   ),
                                 ),
-                              Icon(
-                                disabled
-                                    ? Icons.lock_outline_rounded
-                                    : Icons.play_arrow_rounded,
-                                size: disabled ? 18 : 22,
-                                color: disabled
-                                    ? colors.text3
-                                    : colors.onPrimary,
-                              ),
+                                Icon(
+                                  disabled
+                                      ? Icons.lock_outline_rounded
+                                      : Icons.play_arrow_rounded,
+                                  size: disabled ? 16 : 20,
+                                  color: disabled
+                                      ? colors.text3
+                                      : colors.onPrimary,
+                                ),
                             ],
                           ),
                         ),
@@ -1362,7 +1362,7 @@ class _PunchInTrackState extends State<PunchInTrack>
               ),
             ),
           Padding(
-            padding: const EdgeInsets.all(4),
+            padding: const EdgeInsets.all(3.5),
             child: Row(
               children: [
                 Expanded(

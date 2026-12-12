@@ -319,6 +319,7 @@ class _CategoryManagerSheetState extends ConsumerState<CategoryManagerSheet> {
                   style: TextStyle(fontSize: 12, color: colors.expense),
                 ),
               ],
+              const SizedBox(height: Gaps.sm),
             ],
           ),
         );

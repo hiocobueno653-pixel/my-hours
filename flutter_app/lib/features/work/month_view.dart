@@ -1163,82 +1163,91 @@ class _SwipeableCalendarState extends State<_SwipeableCalendar> {
 
     return GlassCard(
       radius: Radii.hero,
-      padding: const EdgeInsets.fromLTRB(12, 14, 12, 12),
+      padding: const EdgeInsets.fromLTRB(0, 14, 0, 12),
       child: Column(
         children: [
-          Row(
-            children: [
-              Text(
-                '本月日历',
-                style: TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w600,
-                  color: colors.text,
-                ),
-              ),
-              const SizedBox(width: 6),
-              Text(
-                '· 已记 $recordedCount 天',
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w500,
-                  color: colors.text3,
-                  fontFeatures: tabularFigures,
-                ),
-              ),
-              const Spacer(),
-              Pressable(
-                onTap: widget.onOpenDetail,
-                shape: Radii.shape(8),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 5,
-                    vertical: 3,
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: Row(
+              children: [
+                Text(
+                  '本月日历',
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                    color: colors.text,
                   ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        '月明细',
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w500,
+                ),
+                const SizedBox(width: 6),
+                Text(
+                  '· 已记 $recordedCount 天',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w500,
+                    color: colors.text3,
+                    fontFeatures: tabularFigures,
+                  ),
+                ),
+                const Spacer(),
+                Pressable(
+                  onTap: widget.onOpenDetail,
+                  shape: Radii.shape(8),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 5,
+                      vertical: 3,
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          '月明细',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w500,
+                            color: colors.primary,
+                          ),
+                        ),
+                        Icon(
+                          Icons.chevron_right_rounded,
+                          size: 15,
                           color: colors.primary,
                         ),
-                      ),
-                      Icon(
-                        Icons.chevron_right_rounded,
-                        size: 15,
-                        color: colors.primary,
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          Row(
-            children: [
-              for (var i = 0; i < 7; i++)
-                Expanded(
-                  child: Center(
-                    child: Text(
-                      const ['一', '二', '三', '四', '五', '六', '日'][i],
-                      style: TextStyle(
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w600,
-                        color: i >= 5
-                            ? colors.text3.withValues(alpha: 0.72)
-                            : colors.text3,
-                      ),
+                      ],
                     ),
                   ),
                 ),
-            ],
+              ],
+            ),
+          ),
+          const SizedBox(height: 10),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: Row(
+              children: [
+                for (var i = 0; i < 7; i++)
+                  Expanded(
+                    child: Center(
+                      child: Text(
+                        const ['一', '二', '三', '四', '五', '六', '日'][i],
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w600,
+                          color: i >= 5
+                              ? colors.text3.withValues(alpha: 0.72)
+                              : colors.text3,
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
           ),
           const SizedBox(height: 6),
-          Divider(height: 1, thickness: 0.5, color: colors.divider),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: Divider(height: 1, thickness: 0.5, color: colors.divider),
+          ),
           const SizedBox(height: 6),
           ValueListenableBuilder<double>(
             valueListenable: _rowCountNotifier,
@@ -1271,75 +1280,85 @@ class _SwipeableCalendarState extends State<_SwipeableCalendar> {
                 final leadingBlanks = dates.isEmpty
                     ? 0
                     : (dates.first.weekday + 6) % 7;
-                return RepaintBoundary(
-                  child: GridView.builder(
-                    key: ValueKey('calendar-grid-$monthKey'),
-                    primary: false,
-                    padding: EdgeInsets.zero,
-                    physics: const NeverScrollableScrollPhysics(),
-                    itemCount: leadingBlanks + dates.length,
-                    gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                      crossAxisCount: 7,
-                      mainAxisSpacing: rowGap,
-                      crossAxisSpacing: 3,
-                      mainAxisExtent: cellExtent,
+                // 每页自带左右 12dp 边距，滑动切月时天然形成 24dp 视觉间隔，避免前后月数字混排。
+                return Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  child: RepaintBoundary(
+                    child: GridView.builder(
+                      key: ValueKey('calendar-grid-$monthKey'),
+                      primary: false,
+                      padding: EdgeInsets.zero,
+                      physics: const NeverScrollableScrollPhysics(),
+                      itemCount: leadingBlanks + dates.length,
+                      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                        crossAxisCount: 7,
+                        mainAxisSpacing: rowGap,
+                        crossAxisSpacing: 3,
+                        mainAxisExtent: cellExtent,
+                      ),
+                      itemBuilder: (context, cellIndex) {
+                        if (cellIndex < leadingBlanks) {
+                          return const SizedBox.shrink();
+                        }
+                        final day = dates[cellIndex - leadingBlanks];
+                        return _CalendarCell(
+                          day: day,
+                          record: records[day.date],
+                          entries: entries[day.date] ?? const [],
+                          isToday: day.date == widget.today,
+                          isSelected: day.date == widget.selectedDate,
+                          isFuture: day.date.compareTo(widget.today) > 0,
+                          isWeekend: day.weekday == 0 || day.weekday == 6,
+                          onTap: () => widget.onTapDate(day.date),
+                          onLongPress: (pos) =>
+                              widget.onLongPressDate(day.date, pos),
+                        );
+                      },
                     ),
-                    itemBuilder: (context, cellIndex) {
-                      if (cellIndex < leadingBlanks) {
-                        return const SizedBox.shrink();
-                      }
-                      final day = dates[cellIndex - leadingBlanks];
-                      return _CalendarCell(
-                        day: day,
-                        record: records[day.date],
-                        entries: entries[day.date] ?? const [],
-                        isToday: day.date == widget.today,
-                        isSelected: day.date == widget.selectedDate,
-                        isFuture: day.date.compareTo(widget.today) > 0,
-                        isWeekend: day.weekday == 0 || day.weekday == 6,
-                        onTap: () => widget.onTapDate(day.date),
-                        onLongPress: (pos) =>
-                            widget.onLongPressDate(day.date, pos),
-                      );
-                    },
                   ),
                 );
               },
             ),
           ),
           const SizedBox(height: 9),
-          Divider(height: 1, thickness: 0.7, color: colors.divider),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: Divider(height: 1, thickness: 0.7, color: colors.divider),
+          ),
           const SizedBox(height: 8),
-          Row(
-            children: [
-              if (!kHoursOnly) ...[
-                _CalendarLegendDot(color: colors.income, label: '收入'),
-                const SizedBox(width: 8),
-                _CalendarLegendDot(color: colors.expense, label: '支出'),
-                const SizedBox(width: 8),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: Row(
+              children: [
+                if (!kHoursOnly) ...[
+                  _CalendarLegendDot(color: colors.income, label: '收入'),
+                  const SizedBox(width: 8),
+                  _CalendarLegendDot(color: colors.expense, label: '支出'),
+                  const SizedBox(width: 8),
+                  _CalendarLegendDot(
+                    color: colors.income,
+                    label: '已结算',
+                    pill: true,
+                  ),
+                  const SizedBox(width: 8),
+                ],
                 _CalendarLegendDot(
-                  color: colors.income,
-                  label: '已结算',
+                  color: colors.warning,
+                  label: context.unit.id == 'hours' ? '加班' : '超额',
                   pill: true,
                 ),
                 const SizedBox(width: 8),
-              ],
-              _CalendarLegendDot(
-                color: colors.warning,
-                label: context.unit.id == 'hours' ? '加班' : '超额',
-                pill: true,
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  '左右滑动切月 · 长按快记',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  textAlign: TextAlign.right,
-                  style: TextStyle(fontSize: 10.5, color: colors.text3),
+                Expanded(
+                  child: Text(
+                    '左右滑动切月 · 长按快记',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.right,
+                    style: TextStyle(fontSize: 10.5, color: colors.text3),
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ],
       ),
@@ -1435,9 +1454,9 @@ class _CalendarCell extends StatelessWidget {
     }
 
     // 微光热力月历：
-    // - 空白日保持极简浅底（未来日期透明减重）；
-    // - 有工时日按工时占比呈现三档递进主题色微光填充（约 10% / 22% / 38%）；
-    // - 已结算日右上角附一枚极细金绿微点，整月努力像一盏盏点亮的灯。
+    // - 过去空日柔和浅灰底、未来空日更轻浅底（保持七列矩阵完整不断裂）；
+    // - 有工时日按占比呈现三档柔和主题色微光填充，且无多余彩色细线框；
+    // - 仅「选中日 / 今天」保留克制主题描边，已结算右上角绿点、加班左上角琥珀点，杜绝蓝底橙字红点撞色。
     final hasWorkHours = hasRecord && hours > 0;
     final heatLevel = !hasWorkHours
         ? 0
@@ -1447,9 +1466,9 @@ class _CalendarCell extends StatelessWidget {
         ? 2
         : 1;
     final heatAlpha = switch (heatLevel) {
-      1 => colors.isDark ? 0.14 : 0.10,
-      2 => colors.isDark ? 0.24 : 0.22,
-      3 => colors.isDark ? 0.38 : 0.34,
+      1 => colors.isDark ? 0.12 : 0.08,
+      2 => colors.isDark ? 0.21 : 0.15,
+      3 => colors.isDark ? 0.30 : 0.23,
       _ => 0.0,
     };
     final raised = hasRecord || isToday || isSelected;
@@ -1463,21 +1482,23 @@ class _CalendarCell extends StatelessWidget {
     } else if (raised) {
       cellBg = colors.card;
     } else if (ghostFuture) {
-      cellBg = Colors.transparent;
+      cellBg = colors.isDark
+          ? Colors.white.withValues(alpha: 0.024)
+          : colors.block.withValues(alpha: 0.32);
     } else {
       cellBg = colors.isDark
           ? Colors.white.withValues(alpha: 0.05)
-          : colors.block.withValues(alpha: 0.56);
+          : colors.block.withValues(alpha: 0.58);
     }
     final showAccentBar = isToday || isSelected;
 
     // 高档微光底上保证数字与工时高对比可读（兼顾浅色与深色高亮自定义色）。
     final cellLum = cellBg.computeLuminance();
     final highHeat = heatLevel == 3;
-    final highHeatNeedsWhite = highHeat && !colors.isDark && cellLum < 0.42;
-    final highHeatNeedsDark = highHeat && colors.isDark && cellLum > 0.52;
+    final highHeatNeedsWhite = highHeat && !colors.isDark && cellLum < 0.38;
+    final highHeatNeedsDark = highHeat && colors.isDark && cellLum > 0.54;
     final dayColor = isFuture
-        ? colors.text3.withValues(alpha: 0.55)
+        ? colors.text3.withValues(alpha: 0.62)
         : highHeatNeedsWhite
         ? Colors.white
         : highHeatNeedsDark
@@ -1488,9 +1509,6 @@ class _CalendarCell extends StatelessWidget {
         ? colors.text2
         : colors.text;
 
-    final overtimeHighContrast = colors.isDark
-        ? const Color(0xFFFFB340)
-        : const Color(0xFFB45309);
     final hoursColor = isRest
         ? colors.text3
         : highHeatNeedsWhite
@@ -1499,25 +1517,21 @@ class _CalendarCell extends StatelessWidget {
         ? const Color(0xFF0F172A).withValues(alpha: 0.85)
         : isSettled
         ? colors.income
-        : isOvertime
-        ? (heatLevel >= 2 ? overtimeHighContrast : colors.warning)
         : heatLevel >= 2
         ? (colors.isDark ? colors.text : colors.primary)
         : colors.text2;
 
-    final cellBorderColor = ghostFuture
-        ? Colors.transparent
-        : isSelected
-        ? colors.primary.withValues(alpha: colors.isDark ? 0.60 : 0.48)
-        : hasWorkHours
-        ? colors.primary.withValues(
-            alpha: colors.isDark
-                ? (0.18 + heatLevel * 0.08)
-                : (0.14 + heatLevel * 0.07),
+    final BorderSide cellSide = isSelected
+        ? BorderSide(
+            color: colors.primary.withValues(alpha: colors.isDark ? 0.72 : 0.58),
+            width: 1.35,
           )
-        : colors.isDark
-        ? Colors.white.withValues(alpha: 0.06)
-        : Colors.white;
+        : isToday
+        ? BorderSide(
+            color: colors.primary.withValues(alpha: colors.isDark ? 0.42 : 0.32),
+            width: 0.95,
+          )
+        : BorderSide.none;
 
     final cellShape = Radii.shape(12);
     return Semantics(
@@ -1538,24 +1552,14 @@ class _CalendarCell extends StatelessWidget {
           child: _LazyDecoratedBox(
             decoration: ShapeDecoration(
               color: cellBg,
-              shape: cellShape.copyWith(
-                side: ghostFuture
-                    ? BorderSide.none
-                    : BorderSide(
-                        color: cellBorderColor,
-                        width: isSelected ? 1.15 : 0.8,
-                      ),
-              ),
-              shadows: raised
+              shape: cellShape.copyWith(side: cellSide),
+              shadows: (isSelected || isToday)
                   ? [
                       BoxShadow(
-                        color: (hasWorkHours ? colors.primary : Colors.black)
-                            .withValues(
-                              alpha: hasWorkHours
-                                  ? (colors.isDark ? 0.16 : 0.08 + heatLevel * 0.02)
-                                  : (colors.isDark ? 0.24 : 0.055),
-                            ),
-                        blurRadius: hasWorkHours ? 8 : 6,
+                        color: colors.primary.withValues(
+                          alpha: colors.isDark ? 0.16 : 0.09,
+                        ),
+                        blurRadius: 6,
                         offset: const Offset(0, 2),
                       ),
                     ]
@@ -1563,13 +1567,26 @@ class _CalendarCell extends StatelessWidget {
             ),
             child: Stack(
               children: [
+                if (isOvertime)
+                  Positioned(
+                    top: 4.5,
+                    left: 4.5,
+                    child: Container(
+                      width: 4.5,
+                      height: 4.5,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: colors.warning,
+                      ),
+                    ),
+                  ),
                 if (isSettled)
                   Positioned(
                     top: 4.5,
                     right: 4.5,
                     child: Container(
-                      width: 5,
-                      height: 5,
+                      width: 4.5,
+                      height: 4.5,
                       decoration: BoxDecoration(
                         shape: BoxShape.circle,
                         gradient: const LinearGradient(
@@ -1577,12 +1594,6 @@ class _CalendarCell extends StatelessWidget {
                           end: Alignment.bottomRight,
                           colors: [Color(0xFF4CD98C), Color(0xFF1F9D63)],
                         ),
-                        boxShadow: [
-                          BoxShadow(
-                            color: const Color(0xFF2EB872).withValues(alpha: 0.45),
-                            blurRadius: 3,
-                          ),
-                        ],
                       ),
                     ),
                   ),
@@ -1592,7 +1603,7 @@ class _CalendarCell extends StatelessWidget {
                       2,
                       showAccentBar ? 0 : 1,
                       2,
-                      showAccentBar ? 6 : 4,
+                      hasRecord ? 6.5 : (showAccentBar ? 6 : 2),
                     ),
                     child: Column(
                       mainAxisAlignment: MainAxisAlignment.center,
@@ -1601,7 +1612,7 @@ class _CalendarCell extends StatelessWidget {
                           '${day.day}',
                           style: TextStyle(
                             fontSize: 13.5,
-                            height: 1.1,
+                            height: 1.08,
                             fontWeight: (isToday || isSelected)
                                 ? FontWeight.w700
                                 : FontWeight.w500,
@@ -1610,9 +1621,9 @@ class _CalendarCell extends StatelessWidget {
                           ),
                         ),
                         if (hasRecord) ...[
-                          const SizedBox(height: 1.5),
+                          const SizedBox(height: 1),
                           SizedBox(
-                            height: 11,
+                            height: 10.5,
                             child: FittedBox(
                               fit: BoxFit.scaleDown,
                               child: Text(
@@ -1620,7 +1631,7 @@ class _CalendarCell extends StatelessWidget {
                                     ? '休'
                                     : '${formatHoursValue(hours)}${context.unit.short}',
                                 style: TextStyle(
-                                  fontSize: 10,
+                                  fontSize: 9.5,
                                   height: 1.0,
                                   fontWeight: FontWeight.w600,
                                   color: hoursColor,
@@ -1638,11 +1649,11 @@ class _CalendarCell extends StatelessWidget {
                   Positioned(
                     left: 0,
                     right: 0,
-                    bottom: 4,
+                    bottom: 3.5,
                     child: Center(
                       child: Container(
                         width: 12,
-                        height: 2.6,
+                        height: 2.4,
                         decoration: BoxDecoration(
                           color: colors.primary,
                           borderRadius: BorderRadius.circular(2),
@@ -1654,7 +1665,7 @@ class _CalendarCell extends StatelessWidget {
                   Positioned(
                     left: 0,
                     right: 0,
-                    bottom: 3.5,
+                    bottom: 2.5,
                     child: Row(
                       mainAxisAlignment: MainAxisAlignment.center,
                       mainAxisSize: MainAxisSize.min,

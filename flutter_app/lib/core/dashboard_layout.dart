@@ -8,7 +8,7 @@ abstract final class DashboardCardIds {
   static const ledgerBalance = 'ledger_balance';
   static const todayLedger = 'today_ledger';
 
-  static const defaults = <String>[monthQuantity, monthSalary, todayLedger];
+  static const defaults = <String>[monthQuantity, monthSalary];
 
   static const all = <String>{
     monthQuantity,

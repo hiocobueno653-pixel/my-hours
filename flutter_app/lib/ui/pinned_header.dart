@@ -486,7 +486,7 @@ class _MorphingSearchHeaderState extends State<MorphingSearchHeader> {
                 ),
                 child: AnimatedSwitcher(
                 duration: motionDuration(
-                  Timings.toast,
+                  Timings.base,
                   disableAnimations: disable,
                 ),
                 reverseDuration: motionDuration(
@@ -500,20 +500,31 @@ class _MorphingSearchHeaderState extends State<MorphingSearchHeader> {
                   final entering = widget.searching
                       ? child.key == const ValueKey('header-search-active')
                       : child.key == const ValueKey('header-search-idle');
-                  final fade = animation.drive(CurveTween(curve: Curves2.out));
-                  final scale = Tween<double>(begin: 0.92, end: 1.0).animate(
+                  if (!entering) {
+                    // 退场层在前半段（1.0 → 0.58）彻底归零，杜绝与标题/胶囊正面对撞叠字。
+                    final outFade = animation.drive(
+                      CurveTween(
+                        curve: const Interval(0.58, 1.0, curve: Curves2.out),
+                      ),
+                    );
+                    return FadeTransition(opacity: outFade, child: child);
+                  }
+                  final inFade = animation.drive(
+                    CurveTween(
+                      curve: const Interval(0.46, 1.0, curve: Curves2.out),
+                    ),
+                  );
+                  final inScale = Tween<double>(begin: 0.96, end: 1.0).animate(
                     animation.drive(
                       CurveTween(
-                        curve: entering
-                            ? LiquidSprings.bouncyCurve
-                            : Curves2.out,
+                        curve: const Interval(0.46, 1.0, curve: Curves2.out),
                       ),
                     ),
                   );
                   return FadeTransition(
-                    opacity: fade,
+                    opacity: inFade,
                     child: ScaleTransition(
-                      scale: scale,
+                      scale: inScale,
                       alignment: Alignment.centerRight,
                       child: child,
                     ),

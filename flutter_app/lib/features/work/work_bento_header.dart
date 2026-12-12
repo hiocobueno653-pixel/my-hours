@@ -81,9 +81,10 @@ class WorkBentoHeader extends StatelessWidget {
     final canPair = MediaQuery.sizeOf(context).width >= 336;
     final visibleIds = <String>[
       for (final id in cards)
-        if (!kHoursOnly ||
-            (id != DashboardCardIds.ledgerBalance &&
-                id != DashboardCardIds.todayLedger))
+        if ((!kHoursOnly ||
+                (id != DashboardCardIds.ledgerBalance &&
+                    id != DashboardCardIds.todayLedger)) &&
+            (showToday || id != DashboardCardIds.todayLedger))
           id,
     ];
     final activeIds = visibleIds.isEmpty
@@ -662,10 +663,10 @@ class _TodayWorkspaceCardState extends ConsumerState<_TodayWorkspaceCard>
 
         final bigNumberStyle = TextStyle(
           color: hero.foreground,
-          fontSize: 44,
-          height: 0.98,
+          fontSize: 40,
+          height: 1.0,
           fontWeight: FontWeight.w700,
-          letterSpacing: -0.9,
+          letterSpacing: -0.8,
           fontFeatures: tabularFigures,
         );
 
@@ -728,11 +729,11 @@ class _TodayWorkspaceCardState extends ConsumerState<_TodayWorkspaceCard>
                   ),
                 ),
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+                  padding: const EdgeInsets.fromLTRB(16, 13, 16, 13),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      // 顶部元信息行：待机展示日期/工作时薪/右上角编辑图标；专注态将今日已记工时退居右上角紧凑徽章。
+                      // 顶部元信息行：待机态保持克制留白（无多余蓝描边胶囊堆叠）；专注态将今日已记退居右上角。
                       Row(
                         children: [
                           Expanded(
@@ -746,47 +747,61 @@ class _TodayWorkspaceCardState extends ConsumerState<_TodayWorkspaceCard>
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
                                       style: TextStyle(
-                                        color: hero.foreground2,
-                                        fontSize: 13,
+                                        color: hero.foreground,
+                                        fontSize: 13.5,
                                         fontWeight: FontWeight.w600,
                                       ),
                                     ),
                                   ),
-                                  const SizedBox(width: 8),
+                                  const SizedBox(width: 6),
                                 ],
-                                AnimatedContainer(
-                                  duration: motionDuration(
-                                    Timings.fast,
-                                    disableAnimations: disable,
-                                  ),
-                                  curve: Curves2.soft,
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 8,
-                                    vertical: 3,
-                                  ),
-                                  decoration: ShapeDecoration(
-                                    color: statusBg,
-                                    shape: Radii.pillShape,
-                                  ),
-                                  child: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      LiveStatusDot(
-                                        color: statusColor,
-                                        pulsing: active && running,
-                                      ),
-                                      const SizedBox(width: 4),
-                                      Text(
-                                        statusText,
-                                        style: TextStyle(
+                                if (active ||
+                                    settled ||
+                                    (current != null && current.hours > 0))
+                                  AnimatedContainer(
+                                    duration: motionDuration(
+                                      Timings.fast,
+                                      disableAnimations: disable,
+                                    ),
+                                    curve: Curves2.soft,
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 8,
+                                      vertical: 3,
+                                    ),
+                                    decoration: ShapeDecoration(
+                                      color: statusBg,
+                                      shape: Radii.pillShape,
+                                    ),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        LiveStatusDot(
                                           color: statusColor,
-                                          fontSize: 11,
-                                          fontWeight: FontWeight.w600,
+                                          pulsing: active && running,
                                         ),
-                                      ),
-                                    ],
+                                        const SizedBox(width: 4),
+                                        Text(
+                                          statusText,
+                                          style: TextStyle(
+                                            color: statusColor,
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  )
+                                else
+                                  Text(
+                                    '· $statusText',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      color: hero.foreground3,
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w500,
+                                    ),
                                   ),
-                                ),
                                 if (crossDay) ...[
                                   const SizedBox(width: 6),
                                   Container(
@@ -870,18 +885,7 @@ class _TodayWorkspaceCardState extends ConsumerState<_TodayWorkspaceCard>
                                       color: activeRate <= 0
                                           ? colors.primaryContainer
                                           : hero.well,
-                                      shape: Radii.pillShape.copyWith(
-                                        side: BorderSide(
-                                          color: activeRate <= 0
-                                              ? colors.primary.withValues(
-                                                  alpha: 0.22,
-                                                )
-                                              : hero.stroke.withValues(
-                                                  alpha: 0.65,
-                                                ),
-                                          width: 0.6,
-                                        ),
-                                      ),
+                                      shape: Radii.pillShape,
                                     ),
                                     child: Row(
                                       mainAxisSize: MainAxisSize.min,
@@ -959,15 +963,9 @@ class _TodayWorkspaceCardState extends ConsumerState<_TodayWorkspaceCard>
                                   alignment: Alignment.center,
                                   decoration: BoxDecoration(
                                     color: inFocusLook
-                                        ? Colors.white.withValues(alpha: 0.08)
+                                        ? Colors.white.withValues(alpha: 0.10)
                                         : hero.well,
                                     shape: BoxShape.circle,
-                                    border: Border.all(
-                                      color: inFocusLook
-                                          ? Colors.white.withValues(alpha: 0.14)
-                                          : hero.stroke.withValues(alpha: 0.7),
-                                      width: 0.6,
-                                    ),
                                   ),
                                   child: Icon(
                                     Icons.edit_outlined,
@@ -980,7 +978,7 @@ class _TodayWorkspaceCardState extends ConsumerState<_TodayWorkspaceCard>
                           ),
                         ],
                       ),
-                      const SizedBox(height: 14),
+                      const SizedBox(height: 10),
                       // 核心主角区：待机 = 今日工时 + 语境陪伴 + 12刻度环；专注 = 居中超大实时计时器 + 实时收益。
                       // 严格接力交叉切换：旧内容在前 40% 完全退净，新内容在后 44% 轻弹浮入，杜绝双文字叠影。
                       AnimatedSwitcher(
@@ -1042,7 +1040,7 @@ class _TodayWorkspaceCardState extends ConsumerState<_TodayWorkspaceCard>
                             ? Padding(
                                 key: const ValueKey('today-readout-timer'),
                                 padding: const EdgeInsets.symmetric(
-                                  vertical: 4,
+                                  vertical: 2,
                                 ),
                                 child: FocusTimerHeroReadout(
                                   timer: timer,
@@ -1138,7 +1136,7 @@ class _TodayWorkspaceCardState extends ConsumerState<_TodayWorkspaceCard>
                                                 ],
                                               ],
                                             ),
-                                            const SizedBox(height: 6),
+                                            const SizedBox(height: 4),
                                             Text(
                                               idleSubtitle,
                                               maxLines: 1,
@@ -1181,7 +1179,7 @@ class _TodayWorkspaceCardState extends ConsumerState<_TodayWorkspaceCard>
                         child: active
                             ? const SizedBox.shrink()
                             : Padding(
-                                padding: const EdgeInsets.only(top: 12),
+                                padding: const EdgeInsets.only(top: 10),
                                 child: SingleChildScrollView(
                                   scrollDirection: Axis.horizontal,
                                   child: Row(
@@ -1213,9 +1211,7 @@ class _TodayWorkspaceCardState extends ConsumerState<_TodayWorkspaceCard>
                                           background: hero.well,
                                           foreground: hero.foreground2,
                                           foregroundMuted: hero.foreground3,
-                                          border: hero.stroke.withValues(
-                                            alpha: 0.5,
-                                          ),
+                                          border: Colors.transparent,
                                           onTap: () {
                                             HapticFeedback.lightImpact();
                                             widget.onQuickAmount(
@@ -1231,7 +1227,7 @@ class _TodayWorkspaceCardState extends ConsumerState<_TodayWorkspaceCard>
                                 ),
                               ),
                       ),
-                      const SizedBox(height: 12),
+                      const SizedBox(height: 10),
                       // 招牌物理打卡滑轨（待机轻点/右滑开工，专注形变为双控条）。
                       PunchInTrack(
                         active: active,
@@ -1295,14 +1291,16 @@ class _QuickStepChip extends StatelessWidget {
         shape: Radii.pillShape,
         pressedScale: 0.95,
         child: Container(
-          height: 28,
+          height: 26,
           padding: const EdgeInsets.symmetric(horizontal: 10),
           alignment: Alignment.center,
           decoration: ShapeDecoration(
-            color: background.withValues(alpha: setter ? 0.72 : 0.92),
-            shape: Radii.pillShape.copyWith(
-              side: BorderSide(color: border, width: 0.6),
-            ),
+            color: background.withValues(alpha: setter ? 0.68 : 0.92),
+            shape: border == Colors.transparent
+                ? Radii.pillShape
+                : Radii.pillShape.copyWith(
+                    side: BorderSide(color: border, width: 0.6),
+                  ),
           ),
           child: Text(
             label,
@@ -1356,31 +1354,31 @@ class _MonthHoursCard extends StatelessWidget {
       shape: const RoundedRectangleBorder(),
       pressedScale: 0.975,
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(14, 11, 12, 11),
+        padding: const EdgeInsets.fromLTRB(13, 10, 12, 10),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Row(
               children: [
                 _BentoMicroBadge(icon: Icons.schedule_outlined),
-                const SizedBox(width: 7),
+                const SizedBox(width: 6),
                 Text(
                   '本月${context.unit.quantity}',
                   style: TextStyle(
                     color: colors.text2,
-                    fontSize: 12.5,
+                    fontSize: 12,
                     fontWeight: FontWeight.w500,
                   ),
                 ),
                 const Spacer(),
                 Icon(
                   Icons.chevron_right_rounded,
-                  size: 15,
+                  size: 14,
                   color: colors.text3,
                 ),
               ],
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: 6),
             Row(
               crossAxisAlignment: CrossAxisAlignment.baseline,
               textBaseline: TextBaseline.alphabetic,
@@ -1394,7 +1392,7 @@ class _MonthHoursCard extends StatelessWidget {
                       formatter: (value) => formatHoursValue(value.toDouble()),
                       style: TextStyle(
                         color: colors.text,
-                        fontSize: 24,
+                        fontSize: 22,
                         height: 1.05,
                         fontWeight: FontWeight.w700,
                         letterSpacing: -0.5,
@@ -1407,16 +1405,16 @@ class _MonthHoursCard extends StatelessWidget {
                 Text(
                   context.unit.short,
                   style: TextStyle(
-                    fontSize: 12,
+                    fontSize: 11.5,
                     fontWeight: FontWeight.w500,
                     color: colors.text3,
                   ),
                 ),
               ],
             ),
-            const SizedBox(height: 7),
-            ProgressBar(ratio: progress, color: colors.primary, height: 4),
-            const SizedBox(height: 5),
+            const SizedBox(height: 6),
+            ProgressBar(ratio: progress, color: colors.primary, height: 3),
+            const SizedBox(height: 4),
             Text(
               '${summary.workDays}天 · 日均 ${formatHoursValue(summary.averageHours)}${context.unit.short}',
               maxLines: 1,
@@ -1464,7 +1462,7 @@ class _MonthSalaryCard extends StatelessWidget {
       shape: const RoundedRectangleBorder(),
       pressedScale: 0.975,
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(14, 11, 12, 11),
+        padding: const EdgeInsets.fromLTRB(13, 10, 12, 10),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -1475,24 +1473,24 @@ class _MonthSalaryCard extends StatelessWidget {
                       ? Icons.event_available_outlined
                       : Icons.account_balance_wallet_outlined,
                 ),
-                const SizedBox(width: 7),
+                const SizedBox(width: 6),
                 Text(
                   kHoursOnly ? '本月出勤' : '本月工资',
                   style: TextStyle(
                     color: colors.text2,
-                    fontSize: 12.5,
+                    fontSize: 12,
                     fontWeight: FontWeight.w500,
                   ),
                 ),
                 const Spacer(),
                 Icon(
                   Icons.chevron_right_rounded,
-                  size: 15,
+                  size: 14,
                   color: colors.text3,
                 ),
               ],
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: 6),
             Row(
               crossAxisAlignment: CrossAxisAlignment.baseline,
               textBaseline: TextBaseline.alphabetic,
@@ -1502,7 +1500,7 @@ class _MonthSalaryCard extends StatelessWidget {
                     '¥',
                     style: TextStyle(
                       color: colors.text2,
-                      fontSize: 13.5,
+                      fontSize: 13,
                       fontWeight: FontWeight.w600,
                     ),
                   ),
@@ -1518,7 +1516,7 @@ class _MonthSalaryCard extends StatelessWidget {
                             formatter: (value) => '${value.toInt()}',
                             style: TextStyle(
                               color: colors.text,
-                              fontSize: 24,
+                              fontSize: 22,
                               height: 1.05,
                               fontWeight: FontWeight.w700,
                               letterSpacing: -0.5,
@@ -1533,7 +1531,7 @@ class _MonthSalaryCard extends StatelessWidget {
                             ),
                             style: TextStyle(
                               color: colors.text,
-                              fontSize: 24,
+                              fontSize: 22,
                               height: 1.05,
                               fontWeight: FontWeight.w700,
                               letterSpacing: -0.5,
@@ -1547,7 +1545,7 @@ class _MonthSalaryCard extends StatelessWidget {
                   Text(
                     '天',
                     style: TextStyle(
-                      fontSize: 12,
+                      fontSize: 11.5,
                       fontWeight: FontWeight.w500,
                       color: colors.text3,
                     ),
@@ -1555,9 +1553,9 @@ class _MonthSalaryCard extends StatelessWidget {
                 ],
               ],
             ),
-            const SizedBox(height: 7),
-            ProgressBar(ratio: ratio, color: colors.income, height: 4),
-            const SizedBox(height: 5),
+            const SizedBox(height: 6),
+            ProgressBar(ratio: ratio, color: colors.income, height: 3),
+            const SizedBox(height: 4),
             Text(
               kHoursOnly
                   ? '出勤率 ${workdays <= 0 ? 0 : ((summary.workDays / workdays) * 100).round().clamp(0, 100)}% · 应出勤 $workdays 天'

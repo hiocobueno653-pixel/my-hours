@@ -464,8 +464,11 @@ class _GlassMenuRow extends StatelessWidget {
         shape: Radii.shape(10),
         pressedScale: 0.98,
         child: Container(
-          constraints: const BoxConstraints(minHeight: 37),
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          constraints: const BoxConstraints(minHeight: 38),
+          padding: EdgeInsets.symmetric(
+            horizontal: 10,
+            vertical: action.subtitle != null ? 7 : 6,
+          ),
           child: Row(
             children: [
               if (action.icon != null) ...[
@@ -490,7 +493,7 @@ class _GlassMenuRow extends StatelessWidget {
                       ),
                     ),
                     if (action.subtitle != null) ...[
-                      const SizedBox(height: 1),
+                      const SizedBox(height: 2),
                       Text(
                         action.subtitle!,
                         maxLines: 1,
@@ -546,14 +549,12 @@ class _AccordionSubmenuItem extends StatelessWidget {
         duration: duration,
         curve: Curves2.out,
         margin: expanded
-            ? const EdgeInsets.symmetric(horizontal: 6, vertical: 4)
+            ? const EdgeInsets.symmetric(horizontal: 6, vertical: 3)
             : EdgeInsets.zero,
         decoration: ShapeDecoration(
           // 展开态内嵌浅底块、收起态透明同形，确保过渡平滑不硬切。
           color: expanded
-              ? (colors.isDark
-                    ? colors.block
-                    : const Color(0xFFF4F6FA))
+              ? colors.block.withValues(alpha: colors.isDark ? 0.85 : 0.65)
               : Colors.transparent,
           shape: Radii.shape(12),
         ),
