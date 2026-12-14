@@ -681,10 +681,13 @@ class _MorphingSearchHeaderState extends State<MorphingSearchHeader>
                           0.0,
                           (widget.height - pillH) / 2,
                         );
-                        final originLeft = math.max(0.0, rowWidth - 92.0);
                         final finalSearchRight = math.max(
                           pillH,
                           rowWidth - pillH - gap,
+                        );
+                        final originLeft = math.max(
+                          0.0,
+                          finalSearchRight - pillH,
                         );
 
                         // 1. 待机标题与按钮组在前 28% 退净，杜绝与搜索框叠字。
@@ -697,7 +700,7 @@ class _MorphingSearchHeaderState extends State<MorphingSearchHeader>
                                 .clamp(0.0, 1.0);
 
                         // 2. 苹果水平水滴细胞分裂形变：
-                        //    - blob0：从 🔍 位置向左拉伸成满宽搜索胶囊；
+                        //    - blob0：从 🔍 位置向左拉伸成满宽搜索胶囊，右缘锚定在 finalSearchRight；
                         //    - blob1：从 blob0 右端吐芽分裂出独立圆形 × 按钮，中段拉出凹面玻璃水桥并绷断。
                         final expandRaw = ((t - 0.06) / 0.94).clamp(0.0, 1.0);
                         final expandT = reversing
@@ -708,11 +711,7 @@ class _MorphingSearchHeaderState extends State<MorphingSearchHeader>
                           0.0,
                           expandT,
                         )!.clamp(0.0, originLeft);
-                        final searchRight = lerpDouble(
-                          math.min(rowWidth, originLeft + pillH),
-                          finalSearchRight,
-                          Curves2.out.transform(t),
-                        )!.clamp(searchLeft + pillH, finalSearchRight);
+                        final searchRight = finalSearchRight;
                         final searchRect = Rect.fromLTRB(
                           searchLeft,
                           pillTop,

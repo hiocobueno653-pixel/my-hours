@@ -270,9 +270,11 @@ class _DropletGlassMenuOverlayState extends State<_DropletGlassMenuOverlay> {
     final anchorOnRight = widget.anchorRect.center.dx >= (left + width * 0.5);
 
     // 锚点水珠几何：圆形按钮以圆起芽，宽胶囊按钮（如配色风格）以原胶囊起芽。
-    final anchorH = widget.anchorRect.height.clamp(30.0, 44.0);
+    final anchorH = widget.anchorRect.height.clamp(30.0, 44.0).toDouble();
     final anchorW = widget.anchorRect.width > anchorH * 1.25
-        ? widget.anchorRect.width.clamp(anchorH, width)
+        ? widget.anchorRect.width
+              .clamp(anchorH, math.max(anchorH, width))
+              .toDouble()
         : anchorH;
     final anchorSide = anchorH;
     final anchorBaseRect = Rect.fromCenter(
@@ -373,12 +375,18 @@ class _DropletGlassMenuOverlayState extends State<_DropletGlassMenuOverlay> {
                     anchorW * 0.88,
                     finalRect.width,
                     bloomT,
-                  )!.clamp(anchorSide * 0.68, finalRect.width * 1.04);
+                  )!.clamp(
+                    math.min(anchorSide * 0.68, finalRect.width),
+                    math.max(anchorSide * 0.68, finalRect.width * 1.04),
+                  ).toDouble();
                   final curH = lerpDouble(
                     anchorSide * 1.02,
                     finalRect.height,
                     dropT,
-                  )!.clamp(anchorSide * 0.82, finalRect.height * 1.04);
+                  )!.clamp(
+                    math.min(anchorSide * 0.82, finalRect.height),
+                    math.max(anchorSide * 0.82, finalRect.height * 1.04),
+                  ).toDouble();
 
                   final double curLeft;
                   if (anchorOnRight) {
