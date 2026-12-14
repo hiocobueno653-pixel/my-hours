@@ -437,6 +437,56 @@ void main() {
     expect(selected, 2);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('MorphingSearchHeader 展开与收起走双水滴水平分裂形变且零叠字', (tester) async {
+    final controller = TextEditingController();
+    addTearDown(controller.dispose);
+    var searching = false;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildAppTheme(AppColors.light, AppTokens.lightTokens),
+        home: Scaffold(
+          body: StatefulBuilder(
+            builder: (context, setState) => MorphingSearchHeader(
+              title: '账本',
+              searching: searching,
+              controller: controller,
+              hintText: '搜索分类或备注',
+              onSearchingChanged: (v) => setState(() => searching = v),
+              onQueryChanged: (_) {},
+              onClearQuery: controller.clear,
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('账本'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('搜索'));
+    await tester.pump();
+    // 中段（~160ms）：双水滴融合拉伸中（搜索胶囊 + 分裂出的关闭圆珠），标题已退净。
+    await tester.pump(const Duration(milliseconds: 160));
+    final openFusion = tester.widget<LiquidFusion>(find.byType(LiquidFusion));
+    expect(openFusion.blobs.length, 2);
+    expect(openFusion.smoothing, greaterThan(10));
+    expect(find.text('账本'), findsNothing);
+
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('header-search-active')), findsOneWidget);
+    expect(find.byType(LiquidFusion), findsNothing);
+
+    await tester.tap(find.byTooltip('关闭搜索'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 110));
+    expect(find.byType(LiquidFusion), findsOneWidget);
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('header-search-idle')), findsOneWidget);
+    expect(find.text('账本'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 }
 
 void _noop() {}

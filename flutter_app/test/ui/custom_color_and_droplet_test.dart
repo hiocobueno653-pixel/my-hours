@@ -1,3 +1,4 @@
+import 'package:fluid_glass/fluid_glass.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:my_hours/core/theme_tokens.dart';
@@ -102,12 +103,25 @@ void main() {
     );
 
     await tester.tap(find.text('展开菜单'));
-    await tester.pump(const Duration(milliseconds: 60));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 110));
+    final openingFusion = tester.widget<LiquidFusion>(
+      find.byType(LiquidFusion),
+    );
+    expect(openingFusion.blobs.length, 2);
+    expect(openingFusion.smoothing, greaterThan(10));
     await tester.pump(const Duration(milliseconds: 120));
     await tester.pumpAndSettle();
 
     expect(find.text('柔和'), findsOneWidget);
     await tester.tap(find.text('柔和'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 120));
+    final closingFusion = tester.widget<LiquidFusion>(
+      find.byType(LiquidFusion),
+    );
+    expect(closingFusion.blobs.length, 2);
+    expect(closingFusion.smoothing, greaterThan(8));
     await tester.pumpAndSettle();
 
     expect(picked, '柔和');

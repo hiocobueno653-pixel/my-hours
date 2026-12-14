@@ -1,6 +1,11 @@
 /// 液态玻璃吸顶顶栏：渐进模糊、悬浮折射操作与水滴胶囊搜索。
 library;
 
+import 'dart:async';
+import 'dart:math' as math;
+import 'dart:ui' show ImageFilter, lerpDouble;
+
+import 'package:fluid_glass/fluid_glass.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -422,23 +427,51 @@ class MorphingSearchHeader extends StatefulWidget {
   State<MorphingSearchHeader> createState() => _MorphingSearchHeaderState();
 }
 
-class _MorphingSearchHeaderState extends State<MorphingSearchHeader> {
+class _MorphingSearchHeaderState extends State<MorphingSearchHeader>
+    with SingleTickerProviderStateMixin {
   final FocusNode _focusNode = FocusNode();
+  late final AnimationController _morph = AnimationController(
+    vsync: this,
+    duration: Timings.panel,
+    reverseDuration: Timings.base,
+    value: widget.searching ? 1.0 : 0.0,
+  )..addStatusListener(_onMorphStatus);
+
+  void _onMorphStatus(AnimationStatus status) {
+    if (status == AnimationStatus.completed && mounted && widget.searching) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && widget.searching) _focusNode.requestFocus();
+      });
+    }
+  }
 
   @override
   void didUpdateWidget(covariant MorphingSearchHeader oldWidget) {
     super.didUpdateWidget(oldWidget);
+    final disable = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
     if (widget.searching && !oldWidget.searching) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _focusNode.requestFocus();
-      });
+      if (disable) {
+        _morph.value = 1.0;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && widget.searching) _focusNode.requestFocus();
+        });
+      } else {
+        unawaited(_morph.forward());
+      }
     } else if (!widget.searching && oldWidget.searching) {
       _focusNode.unfocus();
+      if (disable) {
+        _morph.value = 0.0;
+      } else {
+        unawaited(_morph.reverse());
+      }
     }
   }
 
   @override
   void dispose() {
+    _morph.removeStatusListener(_onMorphStatus);
+    _morph.dispose();
     _focusNode.dispose();
     super.dispose();
   }
@@ -449,12 +482,137 @@ class _MorphingSearchHeaderState extends State<MorphingSearchHeader> {
     widget.onSearchingChanged(false);
   }
 
+  Widget _buildIdleRow(AppColors colors, bool compact) {
+    return Row(
+      key: const ValueKey('header-search-idle'),
+      children: [
+        Expanded(
+          child: _HeaderScrollProgress(
+            builder: (context, progress) => Semantics(
+              header: true,
+              child: Text(
+                widget.title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize:
+                      (compact ? 21.0 : 25.0) -
+                      (compact ? 1.0 : 4.0) * progress,
+                  height: 1.18,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: -0.2 * progress,
+                  color: colors.text,
+                ),
+              ),
+            ),
+          ),
+        ),
+        if (widget.idleActionCluster != null)
+          widget.idleActionCluster!
+        else ...[
+          if (widget.middleAction != null) ...[
+            const SizedBox(width: 6),
+            widget.middleAction!,
+          ],
+          const SizedBox(width: 6),
+          GlassIconButton(
+            icon: Icons.search_rounded,
+            tooltip: '搜索',
+            onTap: () {
+              HapticFeedback.selectionClick();
+              widget.onSearchingChanged(true);
+            },
+          ),
+          if (widget.trailingAction != null) ...[
+            const SizedBox(width: 6),
+            widget.trailingAction!,
+          ],
+        ],
+      ],
+    );
+  }
+
+  Widget _buildSearchInputInner(AppColors colors, {required bool activeFocus}) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 14),
+      child: Row(
+        children: [
+          Icon(Icons.search_rounded, size: 19, color: colors.primary),
+          const SizedBox(width: 8),
+          Expanded(
+            child: TextField(
+              controller: widget.controller,
+              focusNode: activeFocus ? _focusNode : null,
+              onChanged: widget.onQueryChanged,
+              textInputAction: TextInputAction.search,
+              style: TextStyle(fontSize: 14.5, color: colors.text),
+              decoration: InputDecoration(
+                isDense: true,
+                filled: false,
+                border: InputBorder.none,
+                enabledBorder: InputBorder.none,
+                focusedBorder: InputBorder.none,
+                contentPadding: EdgeInsets.zero,
+                hintText: widget.hintText,
+                hintStyle: TextStyle(fontSize: 14, color: colors.text3),
+              ),
+            ),
+          ),
+          ValueListenableBuilder<TextEditingValue>(
+            valueListenable: widget.controller,
+            builder: (context, value, _) {
+              if (value.text.isEmpty) {
+                return const SizedBox.shrink();
+              }
+              return Pressable(
+                onTap: widget.onClearQuery,
+                shape: Radii.pillShape,
+                child: Padding(
+                  padding: const EdgeInsets.all(4),
+                  child: Icon(
+                    Icons.cancel_rounded,
+                    size: 18,
+                    color: colors.text3,
+                  ),
+                ),
+              );
+            },
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildActiveRow(AppColors colors) {
+    return Row(
+      key: const ValueKey('header-search-active'),
+      children: [
+        Expanded(
+          child: LiquidGlassSurface(
+            height: 44,
+            radius: Radii.pill,
+            interactive: false,
+            padding: EdgeInsets.zero,
+            child: _buildSearchInputInner(colors, activeFocus: widget.searching),
+          ),
+        ),
+        const SizedBox(width: 8),
+        GlassIconButton(
+          icon: Icons.close_rounded,
+          tooltip: '关闭搜索',
+          onTap: _closeSearch,
+        ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    final topInset = MediaQuery.paddingOf(context).top;
-    final compact = MediaQuery.sizeOf(context).width < 360;
-    final disable = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    final media = MediaQuery.of(context);
+    final topInset = media.padding.top;
+    final compact = media.size.width < 360;
+    final disable = media.disableAnimations;
     final total = MorphingSearchHeader.totalHeight(
       context,
       height: widget.height,
@@ -484,178 +642,240 @@ class _MorphingSearchHeaderState extends State<MorphingSearchHeader> {
                   left: compact ? 16 : 20,
                   right: compact ? 12 : Gaps.lg,
                 ),
-                child: AnimatedSwitcher(
-                duration: motionDuration(
-                  Timings.base,
-                  disableAnimations: disable,
-                ),
-                reverseDuration: motionDuration(
-                  Timings.base,
-                  disableAnimations: disable,
-                ),
-                switchInCurve: Curves2.linear,
-                switchOutCurve: Curves2.linear,
-                transitionBuilder: (child, animation) {
-                  if (disable) return child;
-                  final entering = widget.searching
-                      ? child.key == const ValueKey('header-search-active')
-                      : child.key == const ValueKey('header-search-idle');
-                  if (!entering) {
-                    // 退场层在前半段（1.0 → 0.58）彻底归零，杜绝与标题/胶囊正面对撞叠字。
-                    final outFade = animation.drive(
-                      CurveTween(
-                        curve: const Interval(0.58, 1.0, curve: Curves2.out),
-                      ),
-                    );
-                    return FadeTransition(opacity: outFade, child: child);
-                  }
-                  final inFade = animation.drive(
-                    CurveTween(
-                      curve: const Interval(0.46, 1.0, curve: Curves2.out),
-                    ),
-                  );
-                  final inScale = Tween<double>(begin: 0.96, end: 1.0).animate(
-                    animation.drive(
-                      CurveTween(
-                        curve: const Interval(0.46, 1.0, curve: Curves2.out),
-                      ),
-                    ),
-                  );
-                  return FadeTransition(
-                    opacity: inFade,
-                    child: ScaleTransition(
-                      scale: inScale,
-                      alignment: Alignment.centerRight,
-                      child: child,
-                    ),
-                  );
-                },
-                child: widget.searching
-                    ? Row(
-                        key: const ValueKey('header-search-active'),
-                        children: [
-                          Expanded(
-                            child: LiquidGlassSurface(
-                              height: 44,
-                              radius: Radii.pill,
-                              interactive: false,
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 14,
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    final rowWidth = constraints.maxWidth;
+                    return AnimatedBuilder(
+                      animation: _morph,
+                      builder: (context, _) {
+                        final t = disable
+                            ? (widget.searching ? 1.0 : 0.0)
+                            : _morph.value.clamp(0.0, 1.0);
+                        // 静止态直接走原生轻量布局，零额外着色器或模糊开销。
+                        if (t <= 0.001 && !widget.searching) {
+                          return _buildIdleRow(colors, compact);
+                        }
+                        if (t >= 0.999 && widget.searching) {
+                          return _buildActiveRow(colors);
+                        }
+
+                        // 窄屏安全降级：非重叠纯淡入淡出。
+                        if (rowWidth < 110 || media.highContrast) {
+                          final showSearch = t >= 0.5;
+                          final op = showSearch
+                              ? ((t - 0.5) / 0.5).clamp(0.0, 1.0)
+                              : ((0.5 - t) / 0.5).clamp(0.0, 1.0);
+                          return Opacity(
+                            opacity: Curves2.out.transform(op),
+                            child: showSearch
+                                ? _buildActiveRow(colors)
+                                : _buildIdleRow(colors, compact),
+                          );
+                        }
+
+                        final reversing =
+                            _morph.status == AnimationStatus.reverse;
+                        const pillH = 44.0;
+                        const gap = 8.0;
+                        final pillTop = math.max(
+                          0.0,
+                          (widget.height - pillH) / 2,
+                        );
+                        final originLeft = math.max(0.0, rowWidth - 92.0);
+                        final finalSearchRight = math.max(
+                          pillH,
+                          rowWidth - pillH - gap,
+                        );
+
+                        // 1. 待机标题与按钮组在前 28% 退净，杜绝与搜索框叠字。
+                        final idleFadeCut = reversing ? 0.34 : 0.28;
+                        final idleOpacity =
+                            (1.0 -
+                                    Curves2.out.transform(
+                                      (t / idleFadeCut).clamp(0.0, 1.0),
+                                    ))
+                                .clamp(0.0, 1.0);
+
+                        // 2. 苹果水平水滴细胞分裂形变：
+                        //    - blob0：从 🔍 位置向左拉伸成满宽搜索胶囊；
+                        //    - blob1：从 blob0 右端吐芽分裂出独立圆形 × 按钮，中段拉出凹面玻璃水桥并绷断。
+                        final expandRaw = ((t - 0.06) / 0.94).clamp(0.0, 1.0);
+                        final expandT = reversing
+                            ? Curves2.out.transform(t)
+                            : LiquidSprings.dropletCurve.transform(expandRaw);
+                        final searchLeft = lerpDouble(
+                          originLeft,
+                          0.0,
+                          expandT,
+                        )!.clamp(0.0, originLeft);
+                        final searchRight = lerpDouble(
+                          math.min(rowWidth, originLeft + pillH),
+                          finalSearchRight,
+                          Curves2.out.transform(t),
+                        )!.clamp(searchLeft + pillH, finalSearchRight);
+                        final searchRect = Rect.fromLTRB(
+                          searchLeft,
+                          pillTop,
+                          searchRight,
+                          pillTop + pillH,
+                        );
+
+                        final fissionRaw = ((t - 0.14) / 0.68).clamp(0.0, 1.0);
+                        final fissionT = Curves2.out.transform(fissionRaw);
+                        final closeSize = lerpDouble(26.0, pillH, fissionT)!;
+                        final closeCenter = Offset.lerp(
+                          Offset(searchRight - 14.0, pillTop + pillH / 2),
+                          Offset(rowWidth - pillH / 2, pillTop + pillH / 2),
+                          fissionT,
+                        )!;
+                        final closeRect = Rect.fromCenter(
+                          center: closeCenter,
+                          width: closeSize,
+                          height: closeSize,
+                        );
+
+                        final smoothing = t < 0.86
+                            ? 15.0
+                            : lerpDouble(
+                                15.0,
+                                0.0,
+                                ((t - 0.86) / 0.14).clamp(0.0, 1.0),
+                              )!;
+                        final fusionOpacity = (t / 0.14).clamp(0.0, 1.0);
+
+                        // 3. 搜索文案与 × 图标动态高斯去模糊（sigma 7.5 → 0）。
+                        final contentRaw = ((t - 0.32) / 0.56).clamp(0.0, 1.0);
+                        final contentT = Curves2.out.transform(contentRaw);
+                        final blurSigma =
+                            (1.0 - contentT) * (1.0 - contentT) * 7.5;
+
+                        final isDark = colors.isDark;
+                        final surfaceColor = isDark
+                            ? Color.lerp(
+                                colors.card,
+                                Colors.white,
+                                0.06,
+                              )!.withValues(alpha: 0.94)
+                            : const Color(0xF6FFFFFF);
+                        final rimColor = isDark
+                            ? Colors.white.withValues(alpha: 0.24)
+                            : Colors.white.withValues(alpha: 0.92);
+
+                        Widget searchInner = _buildSearchInputInner(
+                          colors,
+                          activeFocus: false,
+                        );
+                        Widget closeGlyph = Icon(
+                          Icons.close_rounded,
+                          size: 18,
+                          color: colors.text,
+                        );
+                        if (blurSigma > 0.15) {
+                          final filter = ImageFilter.blur(
+                            sigmaX: blurSigma,
+                            sigmaY: blurSigma,
+                          );
+                          searchInner = ImageFiltered(
+                            imageFilter: filter,
+                            child: searchInner,
+                          );
+                          closeGlyph = ImageFiltered(
+                            imageFilter: filter,
+                            child: closeGlyph,
+                          );
+                        }
+
+                        return Stack(
+                          clipBehavior: Clip.none,
+                          children: [
+                            if (idleOpacity > 0.005)
+                              Positioned.fill(
+                                child: IgnorePointer(
+                                  child: Opacity(
+                                    opacity: idleOpacity,
+                                    child: _buildIdleRow(colors, compact),
+                                  ),
+                                ),
                               ),
-                              child: Row(
-                                children: [
-                                  Icon(
-                                    Icons.search_rounded,
-                                    size: 19,
-                                    color: colors.primary,
-                                  ),
-                                  const SizedBox(width: 8),
-                                  Expanded(
-                                    child: TextField(
-                                      controller: widget.controller,
-                                      focusNode: widget.searching
-                                          ? _focusNode
-                                          : null,
-                                      onChanged: widget.onQueryChanged,
-                                      textInputAction: TextInputAction.search,
-                                      style: TextStyle(
-                                        fontSize: 14.5,
-                                        color: colors.text,
-                                      ),
-                                      decoration: InputDecoration(
-                                        isDense: true,
-                                        filled: false,
-                                        border: InputBorder.none,
-                                        enabledBorder: InputBorder.none,
-                                        focusedBorder: InputBorder.none,
-                                        contentPadding: EdgeInsets.zero,
-                                        hintText: widget.hintText,
-                                        hintStyle: TextStyle(
-                                          fontSize: 14,
-                                          color: colors.text3,
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                  ValueListenableBuilder<TextEditingValue>(
-                                    valueListenable: widget.controller,
-                                    builder: (context, value, _) {
-                                      if (value.text.isEmpty) {
-                                        return const SizedBox.shrink();
-                                      }
-                                      return Pressable(
-                                        onTap: widget.onClearQuery,
-                                        shape: Radii.pillShape,
-                                        child: Padding(
-                                          padding: const EdgeInsets.all(4),
-                                          child: Icon(
-                                            Icons.cancel_rounded,
-                                            size: 18,
-                                            color: colors.text3,
-                                          ),
-                                        ),
+                            Positioned.fill(
+                              child: IgnorePointer(
+                                child: Opacity(
+                                  opacity: fusionOpacity,
+                                  child: LiquidFusion(
+                                    backdrop: CanvasBackdrop((canvas, size) {
+                                      canvas.drawRect(
+                                        Offset.zero & size,
+                                        Paint()..color = colors.page,
                                       );
-                                    },
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          GlassIconButton(
-                            icon: Icons.close_rounded,
-                            tooltip: '关闭搜索',
-                            onTap: _closeSearch,
-                          ),
-                        ],
-                      )
-                    : Row(
-                        key: const ValueKey('header-search-idle'),
-                        children: [
-                          Expanded(
-                            child: _HeaderScrollProgress(
-                              builder: (context, progress) => Semantics(
-                                header: true,
-                                child: Text(
-                                  widget.title,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontSize:
-                                        (compact ? 21.0 : 25.0) -
-                                        (compact ? 1.0 : 4.0) * progress,
-                                    height: 1.18,
-                                    fontWeight: FontWeight.w700,
-                                    letterSpacing: -0.2 * progress,
-                                    color: colors.text,
+                                    }),
+                                    blobs: [
+                                      LiquidBlob(searchRect, radius: pillH / 2),
+                                      if (fissionRaw > 0.01)
+                                        LiquidBlob(
+                                          closeRect,
+                                          radius: closeSize / 2,
+                                        ),
+                                    ],
+                                    smoothing: smoothing,
+                                    quality: GlassQuality.liquid,
+                                    surfaceColor: surfaceColor,
+                                    saturation: 1.0,
+                                    blurRadius: 0.0,
+                                    refractionHeight: 0.0,
+                                    refractionAmount: 0.0,
+                                    rimColor: rimColor,
+                                    rimWidth: 1.4,
+                                    shadowColor: Colors.black.withValues(
+                                      alpha: isDark ? 0.34 : 0.09,
+                                    ),
+                                    shadowOffset: const Offset(0, 4),
+                                    shadowBlur: 14,
                                   ),
                                 ),
                               ),
                             ),
-                          ),
-                          if (widget.idleActionCluster != null)
-                            widget.idleActionCluster!
-                          else ...[
-                            if (widget.middleAction != null) ...[
-                              const SizedBox(width: 6),
-                              widget.middleAction!,
-                            ],
-                            const SizedBox(width: 6),
-                            GlassIconButton(
-                              icon: Icons.search_rounded,
-                              tooltip: '搜索',
-                              onTap: () {
-                                HapticFeedback.selectionClick();
-                                widget.onSearchingChanged(true);
-                              },
-                            ),
-                            if (widget.trailingAction != null) ...[
-                              const SizedBox(width: 6),
-                              widget.trailingAction!,
+                            if (contentT > 0.005) ...[
+                              Positioned.fromRect(
+                                rect: searchRect,
+                                child: ClipRRect(
+                                  borderRadius: BorderRadius.circular(
+                                    pillH / 2,
+                                  ),
+                                  child: OverflowBox(
+                                    alignment: Alignment.centerLeft,
+                                    minWidth: finalSearchRight,
+                                    maxWidth: finalSearchRight,
+                                    minHeight: pillH,
+                                    maxHeight: pillH,
+                                    child: Opacity(
+                                      opacity: contentT,
+                                      child: searchInner,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              Positioned.fromRect(
+                                rect: closeRect,
+                                child: IgnorePointer(
+                                  ignoring: reversing,
+                                  child: GestureDetector(
+                                    behavior: HitTestBehavior.opaque,
+                                    onTap: _closeSearch,
+                                    child: Center(
+                                      child: Opacity(
+                                        opacity: contentT,
+                                        child: closeGlyph,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
                             ],
                           ],
-                        ],
-                      ),
+                        );
+                      },
+                    );
+                  },
                 ),
               ),
             ),

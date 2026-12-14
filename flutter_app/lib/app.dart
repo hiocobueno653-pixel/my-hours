@@ -242,9 +242,12 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
                 glassPolicy.dockQuality == GlassQuality.liquid;
             final tabContent = KeyedSubtree(
               key: _tabContentKey,
-              child: AppBackdropScope(
-                backdrop: nativeBackdrop,
-                child: AppPageBackground(child: tabView),
+              child: OverlayBackdropScope(
+                backdrop: needsDockBackdrop ? _backdrop : null,
+                child: AppBackdropScope(
+                  backdrop: nativeBackdrop,
+                  child: AppPageBackground(child: tabView),
+                ),
               ),
             );
             final mainArea = AppBackdropScope(

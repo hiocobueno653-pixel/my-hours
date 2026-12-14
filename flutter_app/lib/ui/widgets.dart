@@ -48,6 +48,32 @@ class AppBackdropScope extends InheritedWidget {
       oldWidget.backdrop != backdrop;
 }
 
+/// 向根 Overlay 弹层（如水滴菜单）暴露主页面正在采集的 [LayerBackdrop]。
+///
+/// 与 [AppBackdropScope] 严格分离：页面内部组件不能采样包裹自身的 `BackdropLayer`，
+/// 但推送到根 `Overlay` 的弹层位于 `BackdropLayer` 之上，可安全采样实现真实光学折射。
+class OverlayBackdropScope extends InheritedWidget {
+  const OverlayBackdropScope({
+    super.key,
+    required this.backdrop,
+    required super.child,
+  });
+
+  final LayerBackdrop? backdrop;
+
+  static LayerBackdrop? maybeOf(BuildContext context) {
+    final candidate = context
+        .getInheritedWidgetOfExactType<OverlayBackdropScope>()
+        ?.backdrop;
+    if (candidate == null || !candidate.hasSource) return null;
+    return candidate;
+  }
+
+  @override
+  bool updateShouldNotify(OverlayBackdropScope oldWidget) =>
+      oldWidget.backdrop != backdrop;
+}
+
 /// 页面级垂直滚动偏移作用域：由 [LiquidBackdropScaffold] 捕获顶层滚动视图的实时偏移，
 /// 让吸顶顶栏与边缘柔雾遮罩在任意一级页、二级页都能平滑感知滚动，无需依赖可能被复用的
 /// `PrimaryScrollController`。

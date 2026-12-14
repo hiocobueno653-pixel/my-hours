@@ -6,9 +6,11 @@ library;
 
 import 'dart:async';
 import 'dart:math' as math;
-import 'dart:ui' show lerpDouble;
+import 'dart:ui' show ImageFilter, lerpDouble;
 
+import 'package:fluid_glass/fluid_glass.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 
 import '../core/motion.dart';
@@ -67,6 +69,7 @@ Future<void> showDropletGlassMenu(
               height: 42,
             ));
   final disable = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+  final liveBackdrop = OverlayBackdropScope.maybeOf(context);
 
   return Navigator.of(context, rootNavigator: true).push<void>(
     _DropletGlassMenuRoute(
@@ -75,6 +78,7 @@ Future<void> showDropletGlassMenu(
       panelWidth: panelWidth,
       preferRightAlign: preferRightAlign,
       disableAnimations: disable,
+      liveBackdrop: liveBackdrop,
     ),
   );
 }
@@ -86,6 +90,7 @@ class _DropletGlassMenuRoute extends PopupRoute<void> {
     required this.panelWidth,
     required this.preferRightAlign,
     required this.disableAnimations,
+    this.liveBackdrop,
   });
 
   final List<GlassMenuAction> items;
@@ -93,6 +98,7 @@ class _DropletGlassMenuRoute extends PopupRoute<void> {
   final double panelWidth;
   final bool preferRightAlign;
   final bool disableAnimations;
+  final LayerBackdrop? liveBackdrop;
 
   @override
   Color? get barrierColor => Colors.transparent;
@@ -109,7 +115,7 @@ class _DropletGlassMenuRoute extends PopupRoute<void> {
 
   @override
   Duration get reverseTransitionDuration =>
-      motionDuration(Timings.micro, disableAnimations: disableAnimations);
+      motionDuration(Timings.base, disableAnimations: disableAnimations);
 
   @override
   AnimationController createAnimationController() {
@@ -120,11 +126,11 @@ class _DropletGlassMenuRoute extends PopupRoute<void> {
         reverseDuration: Duration.zero,
       );
     }
-    // 水滴物理弹簧绽放：360ms 带表面张力微弹展开，180ms 干脆收拢回锚点。
+    // 逐帧对齐苹果液态水滴时序：360ms 水滴出芽拉丝绽放，260ms 模糊起雾倒吸回锚点。
     return AnimationController(
       vsync: navigator!,
       duration: Timings.panel,
-      reverseDuration: Timings.micro,
+      reverseDuration: Timings.base,
     );
   }
 
@@ -144,6 +150,7 @@ class _DropletGlassMenuRoute extends PopupRoute<void> {
       panelWidth: panelWidth,
       preferRightAlign: preferRightAlign,
       disableAnimations: disableAnimations,
+      liveBackdrop: liveBackdrop,
     );
   }
 }
@@ -156,6 +163,7 @@ class _DropletGlassMenuOverlay extends StatefulWidget {
     required this.panelWidth,
     required this.preferRightAlign,
     required this.disableAnimations,
+    this.liveBackdrop,
   });
 
   final Animation<double> animation;
@@ -164,6 +172,7 @@ class _DropletGlassMenuOverlay extends StatefulWidget {
   final double panelWidth;
   final bool preferRightAlign;
   final bool disableAnimations;
+  final LayerBackdrop? liveBackdrop;
 
   @override
   State<_DropletGlassMenuOverlay> createState() =>
@@ -173,6 +182,7 @@ class _DropletGlassMenuOverlay extends StatefulWidget {
 class _DropletGlassMenuOverlayState extends State<_DropletGlassMenuOverlay> {
   int? _expandedSubmenuIndex;
   bool _closing = false;
+  double? _measuredHeight;
 
   void _closeMenu() {
     if (_closing) return;
@@ -196,20 +206,39 @@ class _DropletGlassMenuOverlayState extends State<_DropletGlassMenuOverlay> {
     }
   }
 
+  void _onMeasuredHeight(double height) {
+    if (!mounted || height <= 0) return;
+    if (_measuredHeight != null && (_measuredHeight! - height).abs() < 0.5) {
+      return;
+    }
+    setState(() => _measuredHeight = height);
+  }
+
   @override
   Widget build(BuildContext context) {
+    final colors = context.colors;
     final media = MediaQuery.of(context);
     final screen = media.size;
     final safeTop = media.padding.top + 12;
-    final safeBottom = math.max(safeTop, screen.height - media.padding.bottom - 20);
+    final safeBottom = math.max(
+      safeTop,
+      screen.height - media.padding.bottom - 20,
+    );
     // 首帧视口可能为 0：宽度与高度约束均做安全下界，避免 clamp 抛 ArgumentError。
     final width = math.min(
       widget.panelWidth,
       math.max(0.0, screen.width - 40),
     );
-    final maxPanelH = math.max(0.0, math.min(screen.height * 0.68, safeBottom - safeTop));
-    final estimatedHeight = _estimateMenuHeight(widget.items)
-        .clamp(math.min(80.0, maxPanelH), maxPanelH);
+    final maxPanelH = math.max(
+      0.0,
+      math.min(screen.height * 0.68, safeBottom - safeTop),
+    );
+    final estimatedHeight = _estimateMenuHeight(
+      widget.items,
+    ).clamp(math.min(80.0, maxPanelH), maxPanelH).toDouble();
+    final panelHeight = (_measuredHeight ?? estimatedHeight)
+        .clamp(math.min(48.0, maxPanelH), maxPanelH)
+        .toDouble();
 
     final openBelow =
         widget.anchorRect.bottom + 8 + estimatedHeight <= safeBottom ||
@@ -222,18 +251,64 @@ class _DropletGlassMenuOverlayState extends State<_DropletGlassMenuOverlay> {
 
     final double top = (widget.anchorRect.bottom + 6).clamp(
       safeTop,
-      math.max(safeTop, safeBottom - estimatedHeight),
+      math.max(safeTop, safeBottom - panelHeight),
     );
     final double bottom = (screen.height - (widget.anchorRect.top - 6)).clamp(
       media.padding.bottom + 20,
-      math.max(media.padding.bottom + 20, screen.height - safeTop - estimatedHeight),
+      math.max(
+        media.padding.bottom + 20,
+        screen.height - safeTop - panelHeight,
+      ),
     );
     final availableHeight = openBelow
         ? math.min(maxPanelH, math.max(0.0, safeBottom - top))
         : math.min(maxPanelH, math.max(0.0, screen.height - bottom - safeTop));
-
-    final anchorOnTop = openBelow;
+    final resolvedTop = openBelow
+        ? top
+        : math.max(safeTop, screen.height - bottom - panelHeight);
+    final finalRect = Rect.fromLTWH(left, resolvedTop, width, panelHeight);
     final anchorOnRight = widget.anchorRect.center.dx >= (left + width * 0.5);
+
+    // 锚点水珠几何：圆形按钮以圆起芽，宽胶囊按钮（如配色风格）以原胶囊起芽。
+    final anchorH = widget.anchorRect.height.clamp(30.0, 44.0);
+    final anchorW = widget.anchorRect.width > anchorH * 1.25
+        ? widget.anchorRect.width.clamp(anchorH, width)
+        : anchorH;
+    final anchorSide = anchorH;
+    final anchorBaseRect = Rect.fromCenter(
+      center: widget.anchorRect.center,
+      width: anchorW,
+      height: anchorH,
+    );
+
+    final liveBackdrop = widget.liveBackdrop;
+    final hasLiveRefraction = liveBackdrop != null && liveBackdrop.hasSource;
+    final Backdrop fusionBackdrop = hasLiveRefraction
+        ? liveBackdrop
+        : CanvasBackdrop((canvas, size) {
+            canvas.drawRect(
+              Offset.zero & size,
+              Paint()..color = colors.page,
+            );
+          });
+    final canUseLiquidFusion =
+        !widget.disableAnimations &&
+        !(media.highContrast) &&
+        width >= 32 &&
+        panelHeight >= 32;
+
+    final menuBody = RepaintBoundary(
+      child: _MeasureHeight(
+        onHeightChanged: _onMeasuredHeight,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: availableHeight),
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.symmetric(vertical: 5),
+            child: _buildMenuBody(context),
+          ),
+        ),
+      ),
+    );
 
     return Material(
       type: MaterialType.transparency,
@@ -247,70 +322,303 @@ class _DropletGlassMenuOverlayState extends State<_DropletGlassMenuOverlay> {
               child: const SizedBox.expand(),
             ),
           ),
-          Positioned(
-            left: left,
-            top: openBelow ? top : null,
-            bottom: openBelow ? null : bottom,
-            width: width,
-            child: AnimatedBuilder(
-              animation: widget.animation,
-              builder: (context, child) {
-                final raw = widget.disableAnimations
-                    ? 1.0
-                    : widget.animation.value.clamp(0.0, 1.0);
-                final reversing =
-                    widget.animation.status == AnimationStatus.reverse;
-                final double scaleX;
-                final double scaleY;
-                final double opacity;
-                if (widget.disableAnimations) {
-                  scaleX = 1.0;
-                  scaleY = 1.0;
-                  opacity = 1.0;
-                } else if (reversing) {
-                  final eased = Curves2.out.transform(raw);
-                  final s = lerpDouble(0.76, 1.0, eased)!;
-                  scaleX = s;
-                  scaleY = s;
-                  opacity = eased.clamp(0.0, 1.0);
-                } else {
-                  // 水滴张力绽放：主缩放走 dropletCurve（轻弹落定），
-                  // X/Y 轴在中段带极克制 3.5% 液滴伸展差，随后自然收圆。
-                  final springT = LiquidSprings.dropletCurve.transform(raw);
-                  final baseScale = lerpDouble(0.58, 1.0, springT)!;
-                  final stretch = math.sin(raw * math.pi) * 0.032;
-                  scaleX = (baseScale - stretch).clamp(0.5, 1.08);
-                  scaleY = (baseScale + stretch).clamp(0.5, 1.08);
-                  // 前 26% 迅速达到 100% 不透明，彻底避免半透明期透出底层文字。
-                  opacity = Curves2.out.transform((raw / 0.26).clamp(0.0, 1.0));
-                }
-                final matrix = Matrix4.diagonal3Values(scaleX, scaleY, 1.0);
-                return IgnorePointer(
-                  ignoring: reversing || _closing,
-                  child: Opacity(
-                    opacity: opacity,
-                    child: Transform(
-                      alignment: Alignment(
-                        anchorOnRight ? 0.92 : -0.92,
-                        anchorOnTop ? -0.96 : 0.96,
+          if (!canUseLiquidFusion)
+            Positioned(
+              left: left,
+              top: openBelow ? top : null,
+              bottom: openBelow ? null : bottom,
+              width: width,
+              child: IgnorePointer(
+                ignoring: _closing,
+                child: _DropletMenuSurface(child: menuBody),
+              ),
+            )
+          else
+            Positioned.fill(
+              child: AnimatedBuilder(
+                animation: widget.animation,
+                builder: (context, contentChild) {
+                  final raw = widget.animation.value.clamp(0.0, 1.0);
+                  final reversing =
+                      widget.animation.status == AnimationStatus.reverse;
+                  final settled = !reversing && raw >= 0.999;
+
+                  // ── 1. 苹果液态水滴双 Blob 动力学（对照 56fps 逐帧曲线）──
+                  final double dropT;
+                  final double bloomT;
+                  final double settleT;
+                  if (reversing) {
+                    // 收拢：先收宽成倒挂水滴梨形，再沿凹面颈部吸回锚点圆。
+                    dropT = Curves.easeInOutCubic.transform(raw);
+                    bloomT = Curves2.out.transform(
+                      ((raw - 0.14) / 0.86).clamp(0.0, 1.0),
+                    );
+                    settleT = Curves2.out.transform(
+                      ((raw - 0.34) / 0.60).clamp(0.0, 1.0),
+                    );
+                  } else {
+                    // 展开：先垂坠出芽，随后横向弹性绽放（带 ~2.5% dropletCurve 轻弹）。
+                    dropT = Curves.easeOutCubic.transform(
+                      (raw / 0.80).clamp(0.0, 1.0),
+                    );
+                    bloomT = LiquidSprings.dropletCurve.transform(
+                      ((raw - 0.08) / 0.92).clamp(0.0, 1.0),
+                    );
+                    settleT = Curves2.out.transform(
+                      ((raw - 0.34) / 0.56).clamp(0.0, 1.0),
+                    );
+                  }
+
+                  final curW = lerpDouble(
+                    anchorW * 0.88,
+                    finalRect.width,
+                    bloomT,
+                  )!.clamp(anchorSide * 0.68, finalRect.width * 1.04);
+                  final curH = lerpDouble(
+                    anchorSide * 1.02,
+                    finalRect.height,
+                    dropT,
+                  )!.clamp(anchorSide * 0.82, finalRect.height * 1.04);
+
+                  final double curLeft;
+                  if (anchorOnRight) {
+                    final curRight = lerpDouble(
+                      anchorBaseRect.right,
+                      finalRect.right,
+                      dropT,
+                    )!;
+                    curLeft = curRight - curW;
+                  } else {
+                    curLeft = lerpDouble(
+                      anchorBaseRect.left,
+                      finalRect.left,
+                      dropT,
+                    )!;
+                  }
+
+                  final double curTop;
+                  if (openBelow) {
+                    curTop = lerpDouble(
+                      anchorBaseRect.top + 2.0,
+                      finalRect.top,
+                      dropT,
+                    )!;
+                  } else {
+                    final curBottom = lerpDouble(
+                      anchorBaseRect.bottom - 2.0,
+                      finalRect.bottom,
+                      dropT,
+                    )!;
+                    curTop = curBottom - curH;
+                  }
+
+                  final curPanelRect = Rect.fromLTWH(
+                    curLeft,
+                    curTop,
+                    curW,
+                    curH,
+                  );
+                  final maxCorner = math.min(curW, curH) / 2;
+                  const targetRadius = 21.0;
+                  final curRadius = lerpDouble(
+                    maxCorner,
+                    targetRadius,
+                    settleT,
+                  )!.clamp(math.min(targetRadius, maxCorner), maxCorner)
+                      .toDouble();
+
+                  // 锚点水珠：前期钉在按钮处拉出凹面液态颈部，中后期被菜单角落平滑吞并。
+                  final absorbT = Curves2.out.transform(
+                    ((raw - 0.42) / 0.42).clamp(0.0, 1.0),
+                  );
+                  final anchorWNow = lerpDouble(
+                    anchorW,
+                    anchorSide * 0.52,
+                    absorbT,
+                  )!;
+                  final anchorHNow = lerpDouble(
+                    anchorH,
+                    anchorSide * 0.52,
+                    absorbT,
+                  )!;
+                  final targetAnchorCenter = Offset(
+                    anchorOnRight
+                        ? curPanelRect.right - curRadius
+                        : curPanelRect.left + curRadius,
+                    openBelow
+                        ? curPanelRect.top + curRadius
+                        : curPanelRect.bottom - curRadius,
+                  );
+                  final anchorCenterNow = Offset.lerp(
+                    anchorBaseRect.center,
+                    targetAnchorCenter,
+                    absorbT,
+                  )!;
+                  final curAnchorRect = Rect.fromCenter(
+                    center: anchorCenterNow,
+                    width: anchorWNow,
+                    height: anchorHNow,
+                  );
+
+                  // 凹面液态颈部融合半径：出芽/回吸中段拉满 ~24dp，落定后归 0 保锐利超椭圆。
+                  final neckPhase = ((raw - 0.03) / 0.76).clamp(0.0, 1.0);
+                  final smoothing = settled
+                      ? 0.0
+                      : 24.0 * math.sin(neckPhase * math.pi);
+
+                  final blobs = <LiquidBlob>[
+                    if (!settled && absorbT < 0.96)
+                      LiquidBlob(
+                        curAnchorRect,
+                        radius: math.min(anchorWNow, anchorHNow) / 2,
                       ),
-                      transform: matrix,
-                      child: _DropletMenuSurface(child: child!),
-                    ),
-                  ),
-                );
-              },
-              child: RepaintBoundary(
-                child: ConstrainedBox(
-                  constraints: BoxConstraints(maxHeight: availableHeight),
-                  child: SingleChildScrollView(
-                    padding: const EdgeInsets.symmetric(vertical: 5),
-                    child: _buildMenuBody(context),
-                  ),
-                ),
+                    LiquidBlob(curPanelRect, radius: curRadius),
+                  ];
+
+                  // ── 2. 菜单内容动态高斯去模糊（sigma 9.5 → 0）+ 淡入 ──
+                  final double contentOpacity;
+                  final double blurSigma;
+                  final double contentScale;
+                  if (settled) {
+                    contentOpacity = 1.0;
+                    blurSigma = 0.0;
+                    contentScale = 1.0;
+                  } else if (reversing) {
+                    // 收拢前 38% 内容迅速雾化消失，后段保留纯净倒吸水滴。
+                    final c = ((raw - 0.62) / 0.38).clamp(0.0, 1.0);
+                    final easedC = Curves2.out.transform(c);
+                    contentOpacity = easedC;
+                    blurSigma = (1.0 - easedC) * (1.0 - easedC) * 9.5;
+                    contentScale = lerpDouble(0.86, 1.0, easedC)!;
+                  } else {
+                    final c = ((raw - 0.20) / 0.56).clamp(0.0, 1.0);
+                    final easedC = Curves2.out.transform(c);
+                    contentOpacity = Curves2.out.transform(
+                      ((raw - 0.16) / 0.40).clamp(0.0, 1.0),
+                    );
+                    blurSigma = (1.0 - easedC) * (1.0 - easedC) * 9.5;
+                    contentScale = lerpDouble(0.84, 1.0, easedC)!;
+                  }
+
+                  final dropletOpacity = (raw / 0.08).clamp(0.0, 1.0);
+                  final isDark = colors.isDark;
+                  // 有实时 Backdrop 时带 14px 光学折射玻璃边；无实时 Backdrop（如主题页下拉）
+                  // 保持高纯度瓷白/深灰，彻底杜绝底层文字透穿。
+                  final surfaceColor = hasLiveRefraction
+                      ? (isDark
+                            ? Color.lerp(
+                                colors.card,
+                                Colors.white,
+                                0.05,
+                              )!.withValues(alpha: 0.84)
+                            : const Color(0xDFFFFFFF))
+                      : (isDark
+                            ? Color.lerp(
+                                colors.card,
+                                Colors.white,
+                                0.04,
+                              )!.withValues(alpha: 0.98)
+                            : const Color(0xFCFFFFFF));
+                  final rimColor = isDark
+                      ? Colors.white.withValues(alpha: 0.24)
+                      : Colors.white.withValues(alpha: 0.86);
+
+                  Widget contentLayer = contentChild!;
+                  if (blurSigma > 0.15) {
+                    contentLayer = ImageFiltered(
+                      imageFilter: ImageFilter.blur(
+                        sigmaX: blurSigma,
+                        sigmaY: blurSigma,
+                      ),
+                      child: contentLayer,
+                    );
+                  }
+
+                  // 无实时折射且完全落定时，直接使用 crisp 不透明卡片面，零额外着色器开销。
+                  if (settled && !hasLiveRefraction) {
+                    return Stack(
+                      clipBehavior: Clip.none,
+                      children: [
+                        Positioned(
+                          left: finalRect.left,
+                          top: finalRect.top,
+                          width: finalRect.width,
+                          child: IgnorePointer(
+                            ignoring: _closing,
+                            child: _DropletMenuSurface(child: contentChild),
+                          ),
+                        ),
+                      ],
+                    );
+                  }
+
+                  return Stack(
+                    clipBehavior: Clip.none,
+                    children: [
+                      // 液态水滴玻璃本体（IgnorePointer 保证外侧点遮罩立刻关闭菜单）。
+                      Positioned.fill(
+                        child: IgnorePointer(
+                          child: Opacity(
+                            opacity: dropletOpacity,
+                            child: LiquidFusion(
+                              backdrop: fusionBackdrop,
+                              blobs: blobs,
+                              smoothing: smoothing,
+                              quality: GlassQuality.liquid,
+                              surfaceColor: surfaceColor,
+                              saturation: hasLiveRefraction ? 1.22 : 1.0,
+                              blurRadius: hasLiveRefraction ? 14.0 : 0.0,
+                              refractionHeight: hasLiveRefraction ? 14.0 : 0.0,
+                              refractionAmount: hasLiveRefraction ? 24.0 : 0.0,
+                              rimColor: rimColor,
+                              rimWidth: 1.5,
+                              shadowColor: Colors.black.withValues(
+                                alpha: isDark ? 0.42 : 0.13,
+                              ),
+                              shadowOffset: const Offset(0, 10),
+                              shadowBlur: 28,
+                            ),
+                          ),
+                        ),
+                      ),
+                      // 真实可交互菜单内容：严格裁切在成长中的水滴轮廓内，伴随雾化去模糊显现。
+                      if (contentOpacity > 0.005)
+                        Positioned.fromRect(
+                          rect: settled ? finalRect : curPanelRect,
+                          child: IgnorePointer(
+                            ignoring: reversing || _closing,
+                            child: ClipRRect(
+                              borderRadius: BorderRadius.circular(curRadius),
+                              child: OverflowBox(
+                                alignment: Alignment(
+                                  anchorOnRight ? 1.0 : -1.0,
+                                  openBelow ? -1.0 : 1.0,
+                                ),
+                                minWidth: finalRect.width,
+                                maxWidth: finalRect.width,
+                                minHeight: 0,
+                                maxHeight: availableHeight,
+                                child: Opacity(
+                                  opacity: contentOpacity,
+                                  child: Transform.scale(
+                                    scale: contentScale,
+                                    alignment: Alignment(
+                                      anchorOnRight ? 0.85 : -0.85,
+                                      openBelow ? -0.85 : 0.85,
+                                    ),
+                                    child: contentLayer,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  );
+                },
+                child: menuBody,
               ),
             ),
-          ),
         ],
       ),
     );
@@ -389,6 +697,42 @@ class _DropletGlassMenuOverlayState extends State<_DropletGlassMenuOverlay> {
       total += item.subtitle != null ? 50 : 40;
     }
     return total;
+  }
+}
+
+/// 轻量高度测量包装：让水滴玻璃场与真实菜单内容（含二级子菜单展开）始终像素对齐。
+class _MeasureHeight extends SingleChildRenderObjectWidget {
+  const _MeasureHeight({required this.onHeightChanged, super.child});
+
+  final ValueChanged<double> onHeightChanged;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) =>
+      _RenderMeasureHeight(onHeightChanged);
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    _RenderMeasureHeight renderObject,
+  ) {
+    renderObject.onHeightChanged = onHeightChanged;
+  }
+}
+
+class _RenderMeasureHeight extends RenderProxyBox {
+  _RenderMeasureHeight(this.onHeightChanged);
+
+  ValueChanged<double> onHeightChanged;
+  double? _lastHeight;
+
+  @override
+  void performLayout() {
+    super.performLayout();
+    final h = size.height;
+    if (_lastHeight == null || (h - _lastHeight!).abs() >= 0.5) {
+      _lastHeight = h;
+      WidgetsBinding.instance.addPostFrameCallback((_) => onHeightChanged(h));
+    }
   }
 }
 
