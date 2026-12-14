@@ -52,8 +52,10 @@ Future<void> showDropletGlassMenu(
   Offset? anchorOffset,
   double panelWidth = 188,
   bool preferRightAlign = true,
-}) {
-  if (items.isEmpty) return Future<void>.value();
+}) async {
+  if (items.isEmpty || !context.mounted) return;
+  final sourceRoute = ModalRoute.of(context);
+  if (sourceRoute?.isCurrent == false) return;
   final overlay = Overlay.maybeOf(context, rootOverlay: true);
   final media = MediaQuery.of(context);
   final screenSize = overlay != null
@@ -68,22 +70,27 @@ Future<void> showDropletGlassMenu(
               width: 42,
               height: 42,
             ));
-  final disable = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+  final disable = media.disableAnimations || media.highContrast;
   final liveBackdrop = OverlayBackdropScope.maybeOf(context);
 
-  return Navigator.of(context, rootNavigator: true).push<void>(
-    _DropletGlassMenuRoute(
-      items: items,
-      anchorRect: resolvedAnchor,
-      panelWidth: panelWidth,
-      preferRightAlign: preferRightAlign,
-      disableAnimations: disable,
-      liveBackdrop: liveBackdrop,
-    ),
+  final route = _DropletGlassMenuRoute(
+    items: items,
+    anchorRect: resolvedAnchor,
+    panelWidth: panelWidth,
+    preferRightAlign: preferRightAlign,
+    disableAnimations: disable,
+    liveBackdrop: liveBackdrop,
   );
+  final action = await Navigator.of(context, rootNavigator: true).push(route);
+  if (action?.onSelected == null) return;
+  // 必须检查触发按钮所在的页面，而不是退场后已经销毁的菜单。
+  await route.completed;
+  if (context.mounted && sourceRoute?.isCurrent != false) {
+    action!.onSelected!();
+  }
 }
 
-class _DropletGlassMenuRoute extends PopupRoute<void> {
+class _DropletGlassMenuRoute extends PopupRoute<GlassMenuAction> {
   _DropletGlassMenuRoute({
     required this.items,
     required this.anchorRect,
@@ -185,25 +192,16 @@ class _DropletGlassMenuOverlayState extends State<_DropletGlassMenuOverlay> {
   double? _measuredHeight;
 
   void _closeMenu() {
-    if (_closing) return;
+    if (_closing || ModalRoute.isCurrentOf(context) != true) return;
     _closing = true;
     Navigator.of(context).pop();
   }
 
   void _selectAction(GlassMenuAction action) {
-    if (_closing) return;
+    if (_closing || ModalRoute.isCurrentOf(context) != true) return;
     _closing = true;
     HapticFeedback.selectionClick();
-    final route = ModalRoute.of(context);
-    final callback = action.onSelected;
-    Navigator.of(context).pop();
-    if (callback == null) return;
-    // 等菜单退场后再触发主题/状态更新，避免 ThemeCrossFade 截到半收起菜单并引发按钮闪烁。
-    if (route != null) {
-      unawaited(route.completed.then((_) => callback()));
-    } else {
-      WidgetsBinding.instance.addPostFrameCallback((_) => callback());
-    }
+    Navigator.of(context).pop(action);
   }
 
   void _onMeasuredHeight(double height) {
@@ -220,22 +218,23 @@ class _DropletGlassMenuOverlayState extends State<_DropletGlassMenuOverlay> {
     final media = MediaQuery.of(context);
     final screen = media.size;
     final safeTop = media.padding.top + 12;
-    final safeBottom = math.max(
-      safeTop,
-      screen.height - media.padding.bottom - 20,
-    );
+    final bottomInset =
+        math.max(media.viewInsets.bottom, media.padding.bottom) + 20;
+    final safeBottom = math.max(safeTop, screen.height - bottomInset);
     // 首帧视口可能为 0：宽度与高度约束均做安全下界，避免 clamp 抛 ArgumentError。
     final width = math.min(
-      widget.panelWidth,
+      widget.panelWidth *
+          media.textScaler.scale(13.5).clamp(13.5, 17.55) /
+          13.5,
       math.max(0.0, screen.width - 40),
     );
     final maxPanelH = math.max(
       0.0,
       math.min(screen.height * 0.68, safeBottom - safeTop),
     );
-    final estimatedHeight = _estimateMenuHeight(
-      widget.items,
-    ).clamp(math.min(80.0, maxPanelH), maxPanelH).toDouble();
+    final estimatedHeight = _estimateMenuHeight(widget.items)
+        .clamp(math.min(80.0, maxPanelH), maxPanelH)
+        .toDouble();
     final panelHeight = (_measuredHeight ?? estimatedHeight)
         .clamp(math.min(48.0, maxPanelH), maxPanelH)
         .toDouble();
@@ -254,11 +253,8 @@ class _DropletGlassMenuOverlayState extends State<_DropletGlassMenuOverlay> {
       math.max(safeTop, safeBottom - panelHeight),
     );
     final double bottom = (screen.height - (widget.anchorRect.top - 6)).clamp(
-      media.padding.bottom + 20,
-      math.max(
-        media.padding.bottom + 20,
-        screen.height - safeTop - panelHeight,
-      ),
+      bottomInset,
+      math.max(bottomInset, screen.height - safeTop - panelHeight),
     );
     final availableHeight = openBelow
         ? math.min(maxPanelH, math.max(0.0, safeBottom - top))
@@ -288,10 +284,7 @@ class _DropletGlassMenuOverlayState extends State<_DropletGlassMenuOverlay> {
     final Backdrop fusionBackdrop = hasLiveRefraction
         ? liveBackdrop
         : CanvasBackdrop((canvas, size) {
-            canvas.drawRect(
-              Offset.zero & size,
-              Paint()..color = colors.page,
-            );
+            canvas.drawRect(Offset.zero & size, Paint()..color = colors.page);
           });
     final canUseLiquidFusion =
         !widget.disableAnimations &&
@@ -371,22 +364,23 @@ class _DropletGlassMenuOverlayState extends State<_DropletGlassMenuOverlay> {
                     );
                   }
 
-                  final curW = lerpDouble(
-                    anchorW * 0.88,
-                    finalRect.width,
-                    bloomT,
-                  )!.clamp(
-                    math.min(anchorSide * 0.68, finalRect.width),
-                    math.max(anchorSide * 0.68, finalRect.width * 1.04),
-                  ).toDouble();
-                  final curH = lerpDouble(
-                    anchorSide * 1.02,
-                    finalRect.height,
-                    dropT,
-                  )!.clamp(
-                    math.min(anchorSide * 0.82, finalRect.height),
-                    math.max(anchorSide * 0.82, finalRect.height * 1.04),
-                  ).toDouble();
+                  final curW =
+                      lerpDouble(anchorW * 0.88, finalRect.width, bloomT)!
+                          .clamp(
+                            math.min(anchorSide * 0.68, finalRect.width),
+                            math.max(anchorSide * 0.68, finalRect.width * 1.04),
+                          )
+                          .toDouble();
+                  final curH =
+                      lerpDouble(anchorSide * 1.02, finalRect.height, dropT)!
+                          .clamp(
+                            math.min(anchorSide * 0.82, finalRect.height),
+                            math.max(
+                              anchorSide * 0.82,
+                              finalRect.height * 1.04,
+                            ),
+                          )
+                          .toDouble();
 
                   final double curLeft;
                   if (anchorOnRight) {
@@ -428,12 +422,10 @@ class _DropletGlassMenuOverlayState extends State<_DropletGlassMenuOverlay> {
                   );
                   final maxCorner = math.min(curW, curH) / 2;
                   const targetRadius = 21.0;
-                  final curRadius = lerpDouble(
-                    maxCorner,
-                    targetRadius,
-                    settleT,
-                  )!.clamp(math.min(targetRadius, maxCorner), maxCorner)
-                      .toDouble();
+                  final curRadius =
+                      lerpDouble(maxCorner, targetRadius, settleT)!
+                          .clamp(math.min(targetRadius, maxCorner), maxCorner)
+                          .toDouble();
 
                   // 锚点水珠：前期钉在按钮处拉出凹面液态颈部，中后期被菜单角落平滑吞并。
                   final absorbT = Curves2.out.transform(
@@ -702,7 +694,7 @@ class _DropletGlassMenuOverlayState extends State<_DropletGlassMenuOverlay> {
     for (final item in items) {
       if (item.dividerBefore) total += 9;
       if (item.sectionTitle != null) total += 20;
-      total += item.subtitle != null ? 50 : 40;
+      total += item.subtitle != null ? 50 : 46;
     }
     return total;
   }
@@ -785,6 +777,7 @@ class _DropletMenuSurface extends StatelessWidget {
     );
   }
 }
+
 class _GlassMenuRow extends StatelessWidget {
   const _GlassMenuRow({
     required this.action,
@@ -816,7 +809,7 @@ class _GlassMenuRow extends StatelessWidget {
         shape: Radii.shape(10),
         pressedScale: 0.98,
         child: Container(
-          constraints: const BoxConstraints(minHeight: 38),
+          constraints: const BoxConstraints(minHeight: 44),
           padding: EdgeInsets.symmetric(
             horizontal: 10,
             vertical: action.subtitle != null ? 7 : 6,
@@ -834,7 +827,7 @@ class _GlassMenuRow extends StatelessWidget {
                   children: [
                     Text(
                       action.label,
-                      maxLines: 1,
+                      maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         fontSize: 13.5,
@@ -848,7 +841,7 @@ class _GlassMenuRow extends StatelessWidget {
                       const SizedBox(height: 2),
                       Text(
                         action.subtitle!,
-                        maxLines: 1,
+                        maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(fontSize: 11, color: colors.text3),
                       ),
@@ -928,9 +921,9 @@ class _AccordionSubmenuItem extends StatelessWidget {
                 ),
               ),
             ),
-            AnimatedSize(
+            MotionSize(
               duration: duration,
-              curve: LiquidSprings.snappyCurve,
+              curve: Curves2.out,
               alignment: Alignment.topCenter,
               child: expanded
                   ? Padding(

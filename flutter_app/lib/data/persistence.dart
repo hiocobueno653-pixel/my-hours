@@ -7,7 +7,6 @@
 ///   绝不当成「空数据」静默覆盖）。
 library;
 
-import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
@@ -177,16 +176,12 @@ _SaveOutcome _performSave(_SaveRequest request) {
     }
 
     try {
-      if (main.existsSync()) main.deleteSync();
+      // tmp 与主文件同目录，直接原子替换，避免先删后改名留下空档。
       tmp.renameSync(mainPath);
     } on FileSystemException {
       return const _SaveOutcome(ok: false);
     }
-    return _SaveOutcome(
-      ok: true,
-      loadSource: 'main',
-      fingerprint: fingerprint,
-    );
+    return _SaveOutcome(ok: true, loadSource: 'main', fingerprint: fingerprint);
   } on Object {
     return const _SaveOutcome(ok: false);
   }
@@ -282,9 +277,14 @@ class LocalStore {
 
   List<File> _autoSnapshotFiles() {
     final folder = Directory(_snapshotsPath);
-    if (!folder.existsSync()) return const [];
     final files = <File>[];
-    for (final entity in folder.listSync()) {
+    final List<FileSystemEntity> entities;
+    try {
+      entities = folder.listSync();
+    } on FileSystemException {
+      return files;
+    }
+    for (final entity in entities) {
       if (entity is! File) continue;
       final name = entity.path.split(Platform.pathSeparator).last;
       if (!name.startsWith('auto-') ||
@@ -303,7 +303,12 @@ class LocalStore {
   String? createDailySnapshot({DateTime? now, int keep = 7}) {
     if (isQuarantined) return null;
     final folder = Directory(_snapshotsPath);
-    folder.createSync(recursive: true);
+    try {
+      folder.createSync(recursive: true);
+    } on FileSystemException {
+      // 快照目录不可写时，已经成功保存的主文档仍然有效。
+      return null;
+    }
     final target = File(
       '${folder.path}/auto-${_dayStamp(now ?? DateTime.now())}.json',
     );
@@ -388,6 +393,7 @@ class LocalStore {
 
   /// 读取：主 → bak → bak1。
   LoadResult load() {
+    _lastSavedFingerprint = null;
     final candidates = <String, String>{
       'main': _mainPath,
       'bak': _bakPath,
@@ -531,9 +537,9 @@ class LocalStore {
     bool overrideQuarantine = false,
   }) {
     if (isQuarantined && !overrideQuarantine) return Future<bool>.value(false);
-    final completer = Completer<bool>();
-    _writeQueue = _writeQueue.then<void>(
-      (_) async {
+    final write = _writeQueue.then<bool>((_) async {
+      if (isQuarantined && !overrideQuarantine) return false;
+      try {
         // 请求在真正执行时才快照可信状态，避免排队期间的陈旧判断。
         final request = _SaveRequest(
           directoryPath: directory.path,
@@ -545,19 +551,16 @@ class LocalStore {
         if (outcome.ok) {
           _loadSource = outcome.loadSource;
           _lastSavedFingerprint = outcome.fingerprint;
-        } else {
-          _loadSource = null;
-          _lastSavedFingerprint = null;
+          return true;
         }
-        if (!completer.isCompleted) completer.complete(outcome.ok);
-      },
-      onError: (Object _, StackTrace _) {
-        _loadSource = null;
-        _lastSavedFingerprint = null;
-        if (!completer.isCompleted) completer.complete(false);
-      },
-    );
-    return completer.future;
+      } on Object {
+        // isolate 启动或通信异常由当前请求承担，不能让当前等待者卡住或吞掉下一笔。
+      }
+      _lastSavedFingerprint = null;
+      return false;
+    });
+    _writeQueue = write.then<void>((_) {});
+    return write;
   }
 
   bool save(StoreDocument document, {bool overrideQuarantine = false}) {
@@ -608,24 +611,14 @@ class LocalStore {
         }
       }
 
-      // Windows 上 rename 覆盖已存在文件会失败：先删主文件再 rename。
-      // 不用 `writeAsStringSync` 退化——它是先截断再写，进程中途被杀就留下
-      // 半截主文件，比「主文件缺失、仍可从 .bak 回退」更糟。
-      try {
-        if (main.existsSync()) main.deleteSync();
-        tmp.renameSync(_mainPath);
-      } on FileSystemException {
-        _loadSource = null;
-        _lastSavedFingerprint = null;
-        return false;
-      }
+      // 与异步路径一致：改名失败保留原件，不截断或预删主文件。
+      tmp.renameSync(_mainPath);
       // 本次写入成功后 main 就是最新可信副本，后续轮转恢复正常。
       _loadSource = 'main';
       _lastSavedFingerprint = fingerprint;
       return true;
     } on Object {
-      // 写入失败：主文件状态未知，下次保存不再把它当作可信源。
-      _loadSource = null;
+      // 保留隔离/备份回退标记，失败后重试也不得轮转损坏的主文档。
       _lastSavedFingerprint = null;
       return false;
     }

@@ -245,4 +245,50 @@ void main() {
     expect(result.document!.records.single.hours, 2);
     expect(result.document!.records.single.remark, 'second');
   });
+
+  test('重复冲刷不重复排队，替换前能保留最近一次的完整内容', () async {
+    final store = container.read(storeProvider);
+    ctrl().saveDay('2026-08-10', 5, '导入前');
+    final write = ctrl().flushPendingPersist();
+    // 待写内容只入队一次；第二次冲刷时已无待写内容，直接返回。
+    expect(await ctrl().flushPendingPersist(), isTrue);
+    expect(await write, isTrue);
+    expect(ctrl().replaceAll(backup()), isTrue);
+    expect(store.load().document!.records, isEmpty);
+    expect(store.backupFile.readAsStringSync(), contains('导入前'));
+  });
+
+  test('写盘途中销毁容器不再访问失效的状态', () async {
+    final store = container.read(storeProvider);
+    final second = ProviderContainer(
+      overrides: [storeProvider.overrideWithValue(store)],
+    );
+    final controller = second.read(appControllerProvider.notifier);
+    controller.saveDay('2026-08-10', 5, '已提交');
+    final saving = controller.flushPendingPersist();
+    second.dispose();
+    expect(await saving, isTrue);
+    expect(store.load().document!.records.single.remark, '已提交');
+  });
+
+  test('启动自动对账不得丢弃同一轮新编辑', () async {
+    final store = container.read(storeProvider);
+    store.save(
+      const StoreDocument(
+        records: [
+          WorkDayRecord(date: '2026-08-10', hours: 5, rate: 12, settled: true),
+        ],
+        entries: [],
+        customCategories: [],
+        workProfiles: [],
+        budgetTargets: BudgetTargets(),
+      ),
+    );
+    ctrl().saveDay('2026-08-11', 3, '新工作');
+    await Future<void>.delayed(Duration.zero);
+    expect(await ctrl().flushPendingPersist(), isTrue);
+    final result = store.load().document!;
+    expect(result.records.last.remark, '新工作');
+    if (!kHoursOnly) expect(result.entries.single.amount, 60);
+  });
 }

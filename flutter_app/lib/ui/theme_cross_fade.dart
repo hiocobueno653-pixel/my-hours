@@ -96,6 +96,15 @@ class _ThemeCrossFadeState extends State<ThemeCrossFade>
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (MediaQuery.maybeDisableAnimationsOf(context) ?? false) {
+      _controller.stop();
+      _clearSnapshot(notify: false);
+    }
+  }
+
+  @override
   void didUpdateWidget(covariant ThemeCrossFade oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.signature != widget.signature) {

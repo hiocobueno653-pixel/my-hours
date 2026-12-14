@@ -35,7 +35,32 @@ class _BackupPageState extends ConsumerState<BackupPage> {
   String? _status;
   MigrationReport? _report;
   List<LocalSnapshot> _snapshots = const [];
-  bool _busy = false;
+  String? _operation;
+
+  bool _begin(String label) {
+    if (_operation != null) return false;
+    setState(() {
+      _operation = label;
+      _report = null;
+      _status = null;
+    });
+    return true;
+  }
+
+  void _finish() {
+    if (mounted) setState(() => _operation = null);
+  }
+
+  Future<bool> _prepareReplacement(AppController controller) async {
+    final saved = await controller.flushPendingPersist();
+    if (!mounted || ModalRoute.isCurrentOf(context) == false) return false;
+    if (!saved && controller.canWrite) {
+      setState(() => _status = '最近的修改尚未保存，已暂停替换。请先重试保存或导出备份。');
+      return false;
+    }
+    ref.read(timerProvider.notifier).discard();
+    return true;
+  }
 
   @override
   void initState() {
@@ -52,8 +77,7 @@ class _BackupPageState extends ConsumerState<BackupPage> {
   }
 
   Future<void> _exportJson() async {
-    if (_busy) return;
-    _busy = true;
+    if (!_begin('正在准备备份')) return;
     try {
       final state = ref.read(appControllerProvider);
       final payload = createBackupPayload(
@@ -73,13 +97,12 @@ class _BackupPageState extends ConsumerState<BackupPage> {
     } on Object {
       if (mounted) setState(() => _status = '导出失败，请稍后重试');
     } finally {
-      _busy = false;
+      _finish();
     }
   }
 
   Future<void> _exportCsv(String kind) async {
-    if (_busy) return;
-    _busy = true;
+    if (!_begin('正在准备报表')) return;
     try {
       final state = ref.read(appControllerProvider);
       final csv = switch (kind) {
@@ -116,13 +139,12 @@ class _BackupPageState extends ConsumerState<BackupPage> {
     } on Object {
       if (mounted) setState(() => _status = '导出失败，请稍后重试');
     } finally {
-      _busy = false;
+      _finish();
     }
   }
 
   Future<void> _import() async {
-    if (_busy) return;
-    _busy = true;
+    if (!_begin('正在导入备份')) return;
     try {
       PickedBackup? picked;
       try {
@@ -163,8 +185,8 @@ class _BackupPageState extends ConsumerState<BackupPage> {
       if (confirmed != true || !mounted) return;
 
       try {
-        ref.read(timerProvider.notifier).discard();
         final controller = ref.read(appControllerProvider.notifier);
+        if (!await _prepareReplacement(controller) || !mounted) return;
         // 对账基准必须是「预期终态」而不是备份原文：replaceAll 会顺手对账
         // （补/删工资账目），拿原文比对必然把正确结果判成不一致。
         final expected = resolveImportedState(parsed);
@@ -189,21 +211,17 @@ class _BackupPageState extends ConsumerState<BackupPage> {
         if (mounted) setState(() => _status = '导入失败，数据未替换，请重试');
       }
     } finally {
-      _busy = false;
+      _finish();
     }
   }
 
   Future<void> _restoreSnapshot(LocalSnapshot snapshot) async {
-    if (_busy) return;
-    _busy = true;
+    if (!_begin('正在恢复快照')) return;
     try {
       ParsedBackupData parsed;
       try {
         final rawText = await snapshot.file.readAsString();
-        parsed = parseBackupText(
-          rawText,
-          byteLength: snapshot.bytes,
-        );
+        parsed = parseBackupText(rawText, byteLength: snapshot.bytes);
       } on BackupParseException catch (error) {
         if (mounted) setState(() => _status = '快照不可用：${error.message}');
         return;
@@ -227,8 +245,8 @@ class _BackupPageState extends ConsumerState<BackupPage> {
       if (confirmed != true || !mounted) return;
 
       try {
-        ref.read(timerProvider.notifier).discard();
         final controller = ref.read(appControllerProvider.notifier);
+        if (!await _prepareReplacement(controller) || !mounted) return;
         final expected = resolveImportedState(parsed);
         final written = controller.replaceAll(parsed);
         if (!mounted) return;
@@ -250,7 +268,7 @@ class _BackupPageState extends ConsumerState<BackupPage> {
         if (mounted) setState(() => _status = '恢复失败，当前数据未替换');
       }
     } finally {
-      _busy = false;
+      _finish();
     }
   }
 
@@ -319,15 +337,9 @@ class _BackupPageState extends ConsumerState<BackupPage> {
                               ),
                               if (!kHoursOnly)
                                 _Count(label: '账目', value: entryCount),
-                              _Count(
-                                label: '工作',
-                                value: workCount,
-                              ),
+                              _Count(label: '工作', value: workCount),
                               if (!kHoursOnly)
-                                _Count(
-                                  label: '自定义分类',
-                                  value: categoryCount,
-                                ),
+                                _Count(label: '自定义分类', value: categoryCount),
                             ],
                           ),
                         ],
@@ -471,7 +483,8 @@ class _BackupPageState extends ConsumerState<BackupPage> {
                             endIndent: 16,
                           ),
                           ListRow(
-                            title: '导出 ${formatMonthLabel(ref.watch(selectedMonthProvider))} ${context.unit.quantity}表（CSV）',
+                            title:
+                                '导出 ${formatMonthLabel(ref.watch(selectedMonthProvider))} ${context.unit.quantity}表（CSV）',
                             subtitle: '含星期、${context.unit.name}、备注与月总计',
                             leading: LineIconBadge(
                               icon: Icons.table_rows_rounded,
@@ -487,7 +500,8 @@ class _BackupPageState extends ConsumerState<BackupPage> {
                               endIndent: 16,
                             ),
                             ListRow(
-                              title: '导出 ${formatMonthLabel(ref.watch(selectedMonthProvider))} 账本（CSV）',
+                              title:
+                                  '导出 ${formatMonthLabel(ref.watch(selectedMonthProvider))} 账本（CSV）',
                               subtitle: '含类型、分类、金额与月结余',
                               leading: const LineIconBadge(
                                 icon: Icons.receipt_long_rounded,
@@ -679,7 +693,10 @@ class _BackupPageState extends ConsumerState<BackupPage> {
               top: 0,
               left: 0,
               right: 0,
-              child: PinnedSubHeader(title: '数据与备份', onBack: widget.onBack),
+              child: PinnedSubHeader(
+                title: _operation ?? '数据与备份',
+                onBack: widget.onBack,
+              ),
             ),
           ],
         ),

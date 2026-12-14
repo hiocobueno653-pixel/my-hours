@@ -547,7 +547,8 @@ class _LiquidGlassSurfaceState extends State<LiquidGlassSurface>
             highContrast: highContrast,
           )
         : colors.page.withValues(alpha: colors.isDark ? 0.86 : 0.90);
-    final plainFill = widget.tintColor ??
+    final plainFill =
+        widget.tintColor ??
         (inHeader
             ? headerFog
             : AppGlassTokens.chromeFill(
@@ -2204,18 +2205,50 @@ class LiquidSwitchRow extends StatelessWidget {
   static void _noopToggle(bool _) {}
 
   static const ColorFilter _identityColorFilter = ColorFilter.matrix(<double>[
-    1, 0, 0, 0, 0,
-    0, 1, 0, 0, 0,
-    0, 0, 1, 0, 0,
-    0, 0, 0, 1, 0,
+    1,
+    0,
+    0,
+    0,
+    0,
+    0,
+    1,
+    0,
+    0,
+    0,
+    0,
+    0,
+    1,
+    0,
+    0,
+    0,
+    0,
+    0,
+    1,
+    0,
   ]);
 
   static const ColorFilter _desaturatedColorFilter = ColorFilter.matrix(
     <double>[
-      0.2126, 0.7152, 0.0722, 0, 0,
-      0.2126, 0.7152, 0.0722, 0, 0,
-      0.2126, 0.7152, 0.0722, 0, 0,
-      0, 0, 0, 1, 0,
+      0.2126,
+      0.7152,
+      0.0722,
+      0,
+      0,
+      0.2126,
+      0.7152,
+      0.0722,
+      0,
+      0,
+      0.2126,
+      0.7152,
+      0.0722,
+      0,
+      0,
+      0,
+      0,
+      0,
+      1,
+      0,
     ],
   );
 
@@ -2228,16 +2261,10 @@ class LiquidSwitchRow extends StatelessWidget {
       opacity: enabled ? 1 : 0.48,
       child: Container(
         constraints: const BoxConstraints(minHeight: 58),
-        padding: const EdgeInsets.symmetric(
-          horizontal: Gaps.lg,
-          vertical: 10,
-        ),
+        padding: const EdgeInsets.symmetric(horizontal: Gaps.lg, vertical: 10),
         child: Row(
           children: [
-            if (leading != null) ...[
-              leading!,
-              const SizedBox(width: Gaps.md),
-            ],
+            if (leading != null) ...[leading!, const SizedBox(width: Gaps.md)],
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -2454,6 +2481,33 @@ class _MonthArrowButton extends StatelessWidget {
   }
 }
 
+/// AnimatedSize 在布局期间启动零时长动画会再次触发布局。关闭动效时直接排版。
+class MotionSize extends StatelessWidget {
+  const MotionSize({
+    super.key,
+    required this.duration,
+    required this.child,
+    this.curve = Curves2.out,
+    this.alignment = Alignment.topCenter,
+  });
+
+  final Duration duration;
+  final Widget child;
+  final Curve curve;
+  final AlignmentGeometry alignment;
+
+  @override
+  Widget build(BuildContext context) {
+    if (duration == Duration.zero) return child;
+    return AnimatedSize(
+      duration: duration,
+      curve: curve,
+      alignment: alignment,
+      child: child,
+    );
+  }
+}
+
 /// 月份文本切换：旧月份淡出上移，新月份淡入落定。
 class AnimatedMonthLabel extends StatefulWidget {
   const AnimatedMonthLabel({
@@ -2519,7 +2573,7 @@ class _AnimatedMonthLabelState extends State<AnimatedMonthLabel>
   @override
   Widget build(BuildContext context) {
     final disable = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
-    return AnimatedSize(
+    return MotionSize(
       duration: motionDuration(Timings.base, disableAnimations: disable),
       curve: Curves2.out,
       alignment: widget.alignment,
@@ -2527,7 +2581,7 @@ class _AnimatedMonthLabelState extends State<AnimatedMonthLabel>
         animation: _controller,
         builder: (context, _) {
           final t = _controller.value;
-          final showingPrevious = _previous != null && t < _split;
+          final showingPrevious = !disable && _previous != null && t < _split;
           final opacity = showingPrevious
               ? (1 - t / _split).clamp(0.0, 1.0)
               : ((t - _split) / (1 - _split)).clamp(0.0, 1.0);
@@ -2599,15 +2653,17 @@ class _RevealOnMountState extends State<RevealOnMount>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (_started) return;
-    _started = true;
     // 读 MediaQuery 而不是 platformDispatcher：应用内的「减少动效」会被
     // main.dart 合成进 MediaQuery.disableAnimations，只读系统开关会漏掉它。
     final disable = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
     if (disable) {
+      _started = true;
+      _startTimer?.cancel();
       _controller.value = 1;
       return;
     }
+    if (_started) return;
+    _started = true;
     if (widget.delay == Duration.zero) {
       _controller.forward();
       return;

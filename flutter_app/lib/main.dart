@@ -313,10 +313,10 @@ class _MyHoursAppState extends State<MyHoursApp> {
               unit: settings.measureUnit,
               child: MediaQuery(
                 data: media.copyWith(
-                  textScaler: (!settings.followSystemText && !settings.largeText)
-                      ? TextScaler.linear(
-                          settings.customTextScale,
-                        ).clamp(maxScaleFactor: 1.30)
+                  textScaler:
+                      (!settings.followSystemText && !settings.largeText)
+                      ? TextScaler.linear(settings.customTextScale)
+                            .clamp(maxScaleFactor: 1.30)
                       : AppTextScaler(
                           media.textScaler,
                           settings.textScale,
@@ -325,22 +325,23 @@ class _MyHoursAppState extends State<MyHoursApp> {
                   // 内容延伸到系统栏下方后，三页的吸顶栏自己消费 padding.top；
                   // 这里保留原始 padding，不做二次扣减。
                 ),
-                child: child ?? const SizedBox.shrink(),
+                // 主题快照也要服从合并后的应用内「减少动效」。
+                child: ThemeCrossFade(
+                  signature: Object.hash(
+                    isDark,
+                    settings.pureBlack,
+                    settings.accentColor.toARGB32(),
+                    settings.colorStyle,
+                    settings.fontFamily,
+                  ),
+                  child: child ?? const SizedBox.shrink(),
+                ),
               ),
             );
             final gestureAwareContent = Listener(
               behavior: HitTestBehavior.translucent,
               onPointerDown: (event) => MotionOrigin.record(event.position),
-              child: ThemeCrossFade(
-                signature: Object.hash(
-                  isDark,
-                  settings.pureBlack,
-                  settings.accentColor.toARGB32(),
-                  settings.colorStyle,
-                  settings.fontFamily,
-                ),
-                child: appContent,
-              ),
+              child: appContent,
             );
             // 状态栏图标颜色必须跟随主题，否则深色模式会出现"黑底黑字"。
             return GlassLightScope(

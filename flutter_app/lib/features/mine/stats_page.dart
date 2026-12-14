@@ -57,9 +57,17 @@ class _StatsPageState extends ConsumerState<StatsPage> {
     });
   }
 
+  void _selectMonth(String month) {
+    if (parseMonthKey(month) == null) return;
+    ref.read(selectedMonthProvider.notifier).setMonth(month);
+  }
+
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
+    final disable =
+        MediaQuery.disableAnimationsOf(context) ||
+        MediaQuery.highContrastOf(context);
     final yearStats = ref.watch(yearStatsProvider(_year));
     final entries = ref.watch(entriesProvider);
     final hoursTrend = yearStats.hoursTrend;
@@ -136,20 +144,21 @@ class _StatsPageState extends ConsumerState<StatsPage> {
                   key: const ValueKey('stats-year-hero'),
                   duration: motionDuration(
                     Timings.base,
-                    disableAnimations:
-                        MediaQuery.maybeDisableAnimationsOf(context) ?? false,
+                    disableAnimations: disable,
                   ),
                   switchInCurve: Curves2.linear,
                   switchOutCurve: Curves2.linear,
                   layoutBuilder: (currentChild, previousChildren) => Stack(
                     alignment: Alignment.topCenter,
-                    children: [...previousChildren, ?currentChild],
+                    children: [
+                      for (final previous in previousChildren)
+                        ExcludeSemantics(child: IgnorePointer(child: previous)),
+                      ?currentChild,
+                    ],
                   ),
                   // 旧卡先退、新卡后进，配合水平位移表达年份方向；
                   // 用 drive(CurveTween) 避免每次重建泄漏 CurvedAnimation 监听器。
                   transitionBuilder: (child, animation) {
-                    final disable =
-                        MediaQuery.maybeDisableAnimationsOf(context) ?? false;
                     if (disable) return child;
                     final isCurrent =
                         child.key == ValueKey('stats-year-card-$_year');
@@ -159,14 +168,15 @@ class _StatsPageState extends ConsumerState<StatsPage> {
                       ),
                     );
                     final offsetSign = isCurrent ? _yearDir : -_yearDir;
-                    final slide = Tween<Offset>(
-                      begin: Offset(0.08 * offsetSign, 0),
-                      end: Offset.zero,
-                    ).animate(
-                      animation.drive(
-                        CurveTween(curve: LiquidSprings.snappyCurve),
-                      ),
-                    );
+                    final slide =
+                        Tween<Offset>(
+                          begin: Offset(0.08 * offsetSign, 0),
+                          end: Offset.zero,
+                        ).animate(
+                          animation.drive(
+                            CurveTween(curve: LiquidSprings.snappyCurve),
+                          ),
+                        );
                     return FadeTransition(
                       opacity: fade,
                       child: SlideTransition(position: slide, child: child),
@@ -217,12 +227,14 @@ class _StatsPageState extends ConsumerState<StatsPage> {
                               size: 16,
                             ),
                             const SizedBox(width: 6),
-                            Text(
-                              '每月${context.unit.quantity}趋势',
-                              style: TextStyle(
-                                fontSize: 14,
-                                fontWeight: FontWeight.w600,
-                                color: colors.text,
+                            Expanded(
+                              child: Text(
+                                '每月${context.unit.quantity}趋势',
+                                style: TextStyle(
+                                  fontSize: TypeScale.title,
+                                  fontWeight: FontWeight.w600,
+                                  color: colors.text,
+                                ),
                               ),
                             ),
                           ],
@@ -266,12 +278,15 @@ class _StatsPageState extends ConsumerState<StatsPage> {
                               size: 16,
                             ),
                             const SizedBox(width: 6),
-                            Text(
-                              '按工作构成（$_year 年）',
-                              style: TextStyle(
-                                fontSize: 14,
-                                fontWeight: FontWeight.w600,
-                                color: colors.text,
+                            Expanded(
+                              child: Text(
+                                '按工作构成（$_year 年）',
+                                style: TextStyle(
+                                  fontSize: TypeScale.title,
+                                  fontWeight: FontWeight.w600,
+                                  color: colors.text,
+                                  fontFeatures: tabularFigures,
+                                ),
                               ),
                             ),
                           ],
@@ -312,28 +327,39 @@ class _StatsPageState extends ConsumerState<StatsPage> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Row(
+                        OverflowBar(
+                          alignment: MainAxisAlignment.spaceBetween,
+                          spacing: Gaps.sm,
+                          overflowSpacing: Gaps.sm,
                           children: [
-                            Icon(
-                              Icons.bar_chart_rounded,
-                              color: colors.income,
-                              size: 16,
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  Icons.bar_chart_rounded,
+                                  color: colors.text2,
+                                  size: 16,
+                                ),
+                                const SizedBox(width: 6),
+                                Text(
+                                  '每月收支对比',
+                                  style: TextStyle(
+                                    fontSize: TypeScale.title,
+                                    fontWeight: FontWeight.w600,
+                                    color: colors.text,
+                                  ),
+                                ),
+                              ],
                             ),
-                            const SizedBox(width: 6),
-                            Text(
-                              '每月收支对比',
-                              style: TextStyle(
-                                fontSize: 14,
-                                fontWeight: FontWeight.w600,
-                                color: colors.text,
+                            if (hasLedgerData)
+                              Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  _Legend(color: colors.income, label: '收入'),
+                                  const SizedBox(width: Gaps.md),
+                                  _Legend(color: colors.expense, label: '支出'),
+                                ],
                               ),
-                            ),
-                            const Spacer(),
-                            if (hasLedgerData) ...[
-                              _Legend(color: colors.income, label: '收入'),
-                              const SizedBox(width: Gaps.md),
-                              _Legend(color: colors.expense, label: '支出'),
-                            ],
                           ],
                         ),
                         const SizedBox(height: Gaps.md),
@@ -358,9 +384,7 @@ class _StatsPageState extends ConsumerState<StatsPage> {
                               if (index < 0 || index >= ledgerTrend.length) {
                                 return;
                               }
-                              ref
-                                  .read(selectedMonthProvider.notifier)
-                                  .setMonth(ledgerTrend[index].yearMonth);
+                              _selectMonth(ledgerTrend[index].yearMonth);
                             },
                           )
                         else
@@ -410,88 +434,15 @@ class _StatsPageState extends ConsumerState<StatsPage> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Row(
+                        OverflowBar(
+                          alignment: MainAxisAlignment.spaceBetween,
+                          overflowAlignment: OverflowBarAlignment.center,
+                          spacing: Gaps.sm,
+                          overflowSpacing: Gaps.xs,
                           children: [
-                            Icon(
-                              Icons.donut_large_rounded,
-                              color: _categoryType == LedgerType.expense
-                                  ? colors.expense
-                                  : colors.income,
-                              size: 16,
-                            ),
-                            const SizedBox(width: 6),
-                            Expanded(
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Pressable(
-                                    onTap: () {
-                                      final next = shiftMonth(
-                                        categoryMonth,
-                                        -1,
-                                      );
-                                      final nextParsed = parseMonthKey(next);
-                                      if (nextParsed == null) return;
-                                      setState(
-                                        () => _year = nextParsed.year
-                                            .clamp(_minYear, _maxYear)
-                                            .toInt(),
-                                      );
-                                      ref
-                                          .read(selectedMonthProvider.notifier)
-                                          .setMonth(next);
-                                    },
-                                    shape: Radii.pillShape,
-                                    pressedScale: 0.88,
-                                    child: Padding(
-                                      padding: const EdgeInsets.all(2),
-                                      child: Icon(
-                                        Icons.chevron_left_rounded,
-                                        size: 17,
-                                        color: colors.text2,
-                                      ),
-                                    ),
-                                  ),
-                                  Flexible(
-                                    child: Text(
-                                      '${parseMonthKey(categoryMonth)?.month ?? 1}月 '
-                                      '${_categoryType == LedgerType.expense ? '支出' : '收入'}',
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        fontSize: 14,
-                                        fontWeight: FontWeight.w600,
-                                        color: colors.text,
-                                      ),
-                                    ),
-                                  ),
-                                  Pressable(
-                                    onTap: () {
-                                      final next = shiftMonth(categoryMonth, 1);
-                                      final nextParsed = parseMonthKey(next);
-                                      if (nextParsed == null) return;
-                                      setState(
-                                        () => _year = nextParsed.year
-                                            .clamp(_minYear, _maxYear)
-                                            .toInt(),
-                                      );
-                                      ref
-                                          .read(selectedMonthProvider.notifier)
-                                          .setMonth(next);
-                                    },
-                                    shape: Radii.pillShape,
-                                    pressedScale: 0.88,
-                                    child: Padding(
-                                      padding: const EdgeInsets.all(2),
-                                      child: Icon(
-                                        Icons.chevron_right_rounded,
-                                        size: 17,
-                                        color: colors.text2,
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
+                            _CategoryMonthSwitch(
+                              month: categoryMonth,
+                              onChanged: _selectMonth,
                             ),
                             _CategoryTypeToggle(
                               value: _categoryType,
@@ -512,99 +463,110 @@ class _StatsPageState extends ConsumerState<StatsPage> {
                         else
                           LayoutBuilder(
                             builder: (context, constraints) {
+                              final stacked =
+                                  constraints.maxWidth <
+                                      300 *
+                                          MediaQuery.textScalerOf(context)
+                                              .scale(13) /
+                                          13 ||
+                                  formatAmount(categoryTotal).length > 10;
                               final donutSize = math.min(
                                 138.0,
-                                constraints.maxWidth * 0.40,
+                                constraints.maxWidth * (stacked ? 0.65 : 0.40),
                               );
-                              return Row(
+                              final donut = DonutChart(
+                                size: donutSize,
+                                values: [
+                                  for (final row in categories) row.total,
+                                ],
+                                colors: [
+                                  for (var i = 0; i < categories.length; i++)
+                                    colors.chart[i % colors.chart.length],
+                                ],
+                                labels: [
+                                  for (final row in categories) row.name,
+                                ],
+                                semanticLabel:
+                                    '${formatMonthLabel(categoryMonth)} '
+                                    '${_categoryType == LedgerType.expense ? '支出' : '收入'}分类占比',
+                                centerValue: formatAmount(
+                                  categoryTotal,
+                                  withSymbol: true,
+                                ),
+                                centerLabel: _categoryType == LedgerType.expense
+                                    ? '总支出'
+                                    : '总收入',
+                              );
+                              final legend = Column(
                                 children: [
-                                  DonutChart(
-                                    size: donutSize,
-                                    values: [
-                                      for (final row in categories) row.total,
-                                    ],
-                                    colors: [
-                                      for (
-                                        var i = 0;
-                                        i < categories.length;
-                                        i++
-                                      )
-                                        colors.chart[i % colors.chart.length],
-                                    ],
-                                    labels: [
-                                      for (final row in categories) row.name,
-                                    ],
-                                    semanticLabel:
-                                        '${formatMonthLabel(categoryMonth)} '
-                                        '${_categoryType == LedgerType.expense ? '支出' : '收入'}分类占比',
-                                    centerValue: formatAmount(
-                                      categoryTotal,
-                                      withSymbol: true,
-                                    ),
-                                    centerLabel:
-                                        _categoryType == LedgerType.expense
-                                        ? '总支出'
-                                        : '总收入',
-                                  ),
-                                  const SizedBox(width: Gaps.lg),
-                                  Expanded(
-                                    child: Column(
-                                      children: [
-                                        for (
-                                          var i = 0;
-                                          i < categories.length;
-                                          i++
-                                        )
-                                          Padding(
-                                            padding: const EdgeInsets.symmetric(
-                                              vertical: 3.5,
-                                            ),
-                                            child: Row(
-                                              children: [
-                                                Container(
-                                                  width: 8,
-                                                  height: 8,
-                                                  decoration: BoxDecoration(
-                                                    color:
-                                                        colors.chart[i %
-                                                            colors
-                                                                .chart
-                                                                .length],
-                                                    shape: BoxShape.circle,
-                                                  ),
-                                                ),
-                                                const SizedBox(width: 6),
-                                                Expanded(
-                                                  child: Text(
-                                                    categories[i].name,
-                                                    maxLines: 1,
-                                                    overflow:
-                                                        TextOverflow.ellipsis,
-                                                    style: TextStyle(
-                                                      fontSize: 12.5,
-                                                      color: colors.text,
-                                                    ),
-                                                  ),
-                                                ),
-                                                Text(
-                                                  formatAmount(
-                                                    categories[i].total,
-                                                    withSymbol: true,
-                                                  ),
-                                                  style: TextStyle(
-                                                    fontSize: 12.5,
-                                                    fontWeight: FontWeight.w600,
-                                                    color: colors.text,
-                                                    fontFeatures:
-                                                        tabularFigures,
-                                                  ),
-                                                ),
-                                              ],
+                                  for (var i = 0; i < categories.length; i++)
+                                    Padding(
+                                      padding: const EdgeInsets.symmetric(
+                                        vertical: 3.5,
+                                      ),
+                                      child: Row(
+                                        children: [
+                                          Container(
+                                            width: 8,
+                                            height: 8,
+                                            decoration: BoxDecoration(
+                                              color:
+                                                  colors.chart[i %
+                                                      colors.chart.length],
+                                              shape: BoxShape.circle,
                                             ),
                                           ),
-                                      ],
+                                          const SizedBox(width: 6),
+                                          Expanded(
+                                            child: Text(
+                                              categories[i].name,
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: TextStyle(
+                                                fontSize: 12.5,
+                                                color: colors.text,
+                                              ),
+                                            ),
+                                          ),
+                                          const SizedBox(width: Gaps.xs),
+                                          Expanded(
+                                            flex: 2,
+                                            child: FittedBox(
+                                              fit: BoxFit.scaleDown,
+                                              alignment: Alignment.centerRight,
+                                              child: Text(
+                                                formatAmount(
+                                                  categories[i].total,
+                                                  withSymbol: true,
+                                                ),
+                                                style: TextStyle(
+                                                  fontSize: TypeScale.label,
+                                                  fontWeight: FontWeight.w600,
+                                                  color: colors.text,
+                                                  fontFeatures: tabularFigures,
+                                                ),
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
                                     ),
-                                  ),
+                                ],
+                              );
+                              if (stacked) {
+                                return Column(
+                                  children: [
+                                    donut,
+                                    const SizedBox(height: Gaps.md),
+                                    legend,
+                                  ],
+                                );
+                              }
+                              return Row(
+                                children: [
+                                  donut,
+                                  const SizedBox(width: Gaps.lg),
+                                  Expanded(child: legend),
                                 ],
                               );
                             },
@@ -662,61 +624,68 @@ class _WorkBreakdownBar extends StatelessWidget {
         ? 0.0
         : (row.hours / totalHours).clamp(0.0, 1.0);
     final percent = (ratio * 100).round();
-    return Row(
-      children: [
-        Container(
-          width: 8,
-          height: 8,
-          margin: const EdgeInsets.only(right: 8),
-          decoration: BoxDecoration(color: color, shape: BoxShape.circle),
-        ),
-        Expanded(
-          child: Text(
-            row.name,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              fontSize: 13.5,
-              fontWeight: FontWeight.w600,
-              color: colors.text,
-            ),
+    final detail =
+        '${formatHoursValue(row.hours)}$unitName'
+        '${!kHoursOnly && row.pay > 0 ? ' · ${formatAmount(row.pay, withSymbol: true)}' : ''}';
+    return MergeSemantics(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 8,
+                height: 8,
+                margin: const EdgeInsets.only(right: 8),
+                decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+              ),
+              Expanded(
+                child: Text(
+                  row.name,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: TypeScale.label,
+                    fontWeight: FontWeight.w600,
+                    color: colors.text,
+                  ),
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 6.5,
+                  vertical: 2,
+                ),
+                decoration: ShapeDecoration(
+                  color: colors.block,
+                  shape: Radii.shape(6),
+                ),
+                child: Text(
+                  '$percent%',
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                    color: colors.text2,
+                    fontFeatures: tabularFigures,
+                  ),
+                ),
+              ),
+            ],
           ),
-        ),
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 6.5, vertical: 2),
-          decoration: ShapeDecoration(
-            color: colors.block,
-            shape: Radii.shape(6),
-          ),
-          child: Text(
-            '$percent%',
-            style: TextStyle(
-              fontSize: 11,
-              fontWeight: FontWeight.w600,
-              color: colors.text2,
-              fontFeatures: tabularFigures,
-            ),
-          ),
-        ),
-        const SizedBox(width: 8),
-        Flexible(
-          child: FittedBox(
-            fit: BoxFit.scaleDown,
-            alignment: Alignment.centerRight,
+          Padding(
+            padding: const EdgeInsets.only(left: Gaps.lg, top: Gaps.xs),
             child: Text(
-              '${formatHoursValue(row.hours)}$unitName'
-              '${!kHoursOnly && row.pay > 0 ? ' · ${formatAmount(row.pay, withSymbol: true)}' : ''}',
-              maxLines: 1,
+              detail,
               style: TextStyle(
-                fontSize: 12.5,
+                fontSize: TypeScale.label,
                 fontWeight: FontWeight.w600,
-                color: colors.text,
+                color: colors.text2,
                 fontFeatures: tabularFigures,
               ),
             ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 }
@@ -772,13 +741,96 @@ class _CategoryTypeToggle extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return SizedBox(
-      width: 118,
+      width: math.max(
+        118.0,
+        MediaQuery.textScalerOf(context).scale(13) * 4 + 40,
+      ),
       child: Segmented<LedgerType>(
         values: const [LedgerType.expense, LedgerType.income],
         selected: value,
         labelOf: (type) => type == LedgerType.expense ? '支出' : '收入',
         onChanged: onChanged,
       ),
+    );
+  }
+}
+
+class _DateStep extends StatelessWidget {
+  const _DateStep({
+    required this.label,
+    required this.next,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool next;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: true,
+      enabled: onTap != null,
+      label: label,
+      onTap: onTap,
+      excludeSemantics: true,
+      child: Pressable(
+        onTap: onTap,
+        shape: Radii.pillShape,
+        pressedScale: 0.92,
+        child: SizedBox.square(
+          dimension: 44,
+          child: Icon(
+            next ? Icons.chevron_right_rounded : Icons.chevron_left_rounded,
+            size: 18,
+            color: onTap == null ? context.colors.text3 : context.colors.text2,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _CategoryMonthSwitch extends StatelessWidget {
+  const _CategoryMonthSwitch({required this.month, required this.onChanged});
+
+  final String month;
+  final ValueChanged<String> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final previous = shiftMonth(month, -1);
+    final next = shiftMonth(month, 1);
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        _DateStep(
+          label: '上个月',
+          next: false,
+          onTap: parseMonthKey(previous) == null
+              ? null
+              : () => onChanged(previous),
+        ),
+        Flexible(
+          child: Semantics(
+            liveRegion: true,
+            child: Text(
+              formatMonthLabel(month),
+              style: TextStyle(
+                fontSize: TypeScale.title,
+                fontWeight: FontWeight.w600,
+                color: context.colors.text,
+                fontFeatures: tabularFigures,
+              ),
+            ),
+          ),
+        ),
+        _DateStep(
+          label: '下个月',
+          next: true,
+          onTap: parseMonthKey(next) == null ? null : () => onChanged(next),
+        ),
+      ],
     );
   }
 }
@@ -793,25 +845,6 @@ class _YearSwitchPill extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = context.colors;
     final disable = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
-    Widget step(IconData icon, String label, int delta) {
-      return Semantics(
-        button: true,
-        label: label,
-        onTap: () => onShift(delta),
-        excludeSemantics: true,
-        child: Pressable(
-          onTap: () => onShift(delta),
-          shape: Radii.pillShape,
-          pressedScale: 0.92,
-          child: SizedBox(
-            width: 44,
-            height: 44,
-            child: Icon(icon, size: 18, color: colors.text2),
-          ),
-        ),
-      );
-    }
-
     return HeaderGlassSurface(
       height: 44,
       radius: Radii.pill,
@@ -820,29 +853,48 @@ class _YearSwitchPill extends StatelessWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          step(Icons.chevron_left_rounded, '上一年', -1),
+          _DateStep(
+            label: '上一年',
+            next: false,
+            onTap: year > minSupportedYear ? () => onShift(-1) : null,
+          ),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 6),
-            child: AnimatedSwitcher(
-              duration: motionDuration(
-                Timings.fast,
-                disableAnimations: disable,
-              ),
-              switchInCurve: Curves2.out,
-              switchOutCurve: Curves2.out,
-              child: Text(
-                '$year 年',
-                key: ValueKey(year),
-                style: TextStyle(
-                  fontSize: 13.5,
-                  fontWeight: FontWeight.w600,
-                  color: colors.text,
-                  fontFeatures: tabularFigures,
+            child: Semantics(
+              liveRegion: true,
+              label: '$year 年',
+              excludeSemantics: true,
+              child: AnimatedSwitcher(
+                duration: motionDuration(
+                  Timings.fast,
+                  disableAnimations: disable,
+                ),
+                switchInCurve: Curves2.out,
+                switchOutCurve: Curves2.out,
+                child: ConstrainedBox(
+                  key: ValueKey(year),
+                  constraints: const BoxConstraints(maxWidth: 100),
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      '$year 年',
+                      style: TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w600,
+                        color: colors.text,
+                        fontFeatures: tabularFigures,
+                      ),
+                    ),
+                  ),
                 ),
               ),
             ),
           ),
-          step(Icons.chevron_right_rounded, '下一年', 1),
+          _DateStep(
+            label: '下一年',
+            next: true,
+            onTap: year < maxSupportedYear ? () => onShift(1) : null,
+          ),
         ],
       ),
     );
@@ -852,92 +904,74 @@ class _YearSwitchPill extends StatelessWidget {
 class _YearMetric extends StatelessWidget {
   const _YearMetric({
     required this.label,
-    required this.numericValue,
-    required this.formatter,
-    required this.unit,
+    required this.amount,
     required this.color,
-    this.dotColor,
-    this.labelColor,
-    this.compact = false,
+    required this.dotColor,
+    required this.stacked,
   });
 
   final String label;
-  final num numericValue;
-  final String Function(num value) formatter;
-  final String unit;
+  final double amount;
   final Color color;
-  final Color? dotColor;
-  final Color? labelColor;
-  final bool compact;
+  final Color dotColor;
+  final bool stacked;
 
   @override
   Widget build(BuildContext context) {
-    final colors = context.colors;
+    final caption = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          width: 5,
+          height: 5,
+          decoration: BoxDecoration(color: dotColor, shape: BoxShape.circle),
+        ),
+        const SizedBox(width: 5),
+        Text(
+          label,
+          style: TextStyle(
+            fontSize: TypeScale.caption,
+            color: context.colors.text2,
+          ),
+        ),
+      ],
+    );
+    final value = FittedBox(
+      fit: BoxFit.scaleDown,
+      alignment: stacked ? Alignment.centerRight : Alignment.centerLeft,
+      child: AnimatedNumericText(
+        value: amount,
+        formatter: (v) => formatAmount(v.toDouble(), withSymbol: true),
+        style: TextStyle(
+          fontSize: TypeScale.body,
+          fontWeight: FontWeight.w700,
+          color: color,
+        ),
+      ),
+    );
+    if (stacked) {
+      return Row(
+        children: [
+          caption,
+          const SizedBox(width: Gaps.sm),
+          Expanded(child: value),
+        ],
+      );
+    }
     return Expanded(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (dotColor != null) ...[
-                Container(
-                  width: 5,
-                  height: 5,
-                  decoration: BoxDecoration(
-                    color: dotColor,
-                    shape: BoxShape.circle,
-                  ),
-                ),
-                const SizedBox(width: 5),
-              ],
-              Flexible(
-                child: Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 11.5,
-                    color: labelColor ?? colors.text3,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 3),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.baseline,
-            textBaseline: TextBaseline.alphabetic,
-            children: [
-              Flexible(
-                child: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  alignment: Alignment.centerLeft,
-                  child: AnimatedNumericText(
-                    value: numericValue,
-                    formatter: formatter,
-                    style: TextStyle(
-                      fontSize: compact ? 16 : 20,
-                      fontWeight: FontWeight.w700,
-                      letterSpacing: 0,
-                      color: color,
-                    ),
-                  ),
-                ),
-              ),
-              if (unit.isNotEmpty) ...[
-                const SizedBox(width: 2),
-                Text(unit, style: TextStyle(fontSize: 11, color: colors.text3)),
-              ],
-            ],
-          ),
+          caption,
+          const SizedBox(height: Gaps.xs),
+          value,
         ],
       ),
     );
   }
 }
 
-/// 年度收支条：轻量呈现在成就卡下方，全年收入 / 支出 / 净结余一排并列。
+/// 宽度不足或金额较长时，三列切成三行，不把金额挤成小字。
 class _YearLedgerStrip extends StatelessWidget {
   const _YearLedgerStrip({required this.year, required this.summary});
 
@@ -960,43 +994,47 @@ class _YearLedgerStrip extends StatelessWidget {
             ),
           ),
           const SizedBox(height: Gaps.sm),
-          Row(
-            children: [
-              _YearMetric(
-                label: '全年收入',
-                dotColor: colors.income,
-                numericValue: summary.totalIncome,
-                formatter: (v) => formatAmount(v.toDouble(), withSymbol: true),
-                unit: '',
-                color: colors.text,
-                labelColor: colors.text3,
-                compact: true,
-              ),
-              const SizedBox(width: 8),
-              _YearMetric(
-                label: '全年支出',
-                dotColor: colors.expense,
-                numericValue: summary.totalExpense,
-                formatter: (v) => formatAmount(v.toDouble(), withSymbol: true),
-                unit: '',
-                color: colors.text,
-                labelColor: colors.text3,
-                compact: true,
-              ),
-              const SizedBox(width: 8),
-              _YearMetric(
-                label: '年度净结余',
-                dotColor: colors.primary,
-                numericValue: summary.totalIncome - summary.totalExpense,
-                formatter: (v) => formatAmount(v.toDouble(), withSymbol: true),
-                unit: '',
-                color: summary.totalIncome >= summary.totalExpense
-                    ? colors.text
-                    : colors.expense,
-                labelColor: colors.text3,
-                compact: true,
-              ),
-            ],
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final net = summary.totalIncome - summary.totalExpense;
+              final amounts = [summary.totalIncome, summary.totalExpense, net];
+              final stacked =
+                  constraints.maxWidth <
+                      MediaQuery.textScalerOf(context)
+                              .scale(TypeScale.caption) *
+                          23 ||
+                  amounts.any(
+                    (value) =>
+                        formatAmount(value, withSymbol: true).length > 10,
+                  );
+              return Flex(
+                direction: stacked ? Axis.vertical : Axis.horizontal,
+                spacing: Gaps.sm,
+                children: [
+                  _YearMetric(
+                    label: '全年收入',
+                    amount: summary.totalIncome,
+                    dotColor: colors.income,
+                    color: colors.text,
+                    stacked: stacked,
+                  ),
+                  _YearMetric(
+                    label: '全年支出',
+                    amount: summary.totalExpense,
+                    dotColor: colors.expense,
+                    color: colors.text,
+                    stacked: stacked,
+                  ),
+                  _YearMetric(
+                    label: '年度净结余',
+                    amount: net,
+                    dotColor: colors.primary,
+                    color: net < 0 ? colors.expense : colors.text,
+                    stacked: stacked,
+                  ),
+                ],
+              );
+            },
           ),
         ],
       ),
@@ -1055,9 +1093,7 @@ class _ChartEmptyHint extends StatelessWidget {
                 width: 38,
                 height: 38,
                 decoration: ShapeDecoration(
-                  color: colors.isDark
-                      ? colors.block
-                      : const Color(0xFFF1F3F7),
+                  color: colors.isDark ? colors.block : const Color(0xFFF1F3F7),
                   shape: Radii.shape(12),
                 ),
                 child: Icon(icon, size: 19, color: colors.text2),
@@ -1174,11 +1210,7 @@ class _MonthNarrativeCard extends StatelessWidget {
                 color: colors.primaryContainer,
                 shape: Radii.shape(11),
               ),
-              child: Icon(
-                Icons.flag_outlined,
-                size: 18,
-                color: colors.primary,
-              ),
+              child: Icon(Icons.flag_outlined, size: 18, color: colors.primary),
             ),
             const SizedBox(width: 11),
             Expanded(
@@ -1188,8 +1220,6 @@ class _MonthNarrativeCard extends StatelessWidget {
                 children: [
                   Text(
                     '$monthLabel 变现对照',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       fontSize: 13.5,
                       fontWeight: FontWeight.w600,
@@ -1199,7 +1229,6 @@ class _MonthNarrativeCard extends StatelessWidget {
                   const SizedBox(height: 2),
                   Text(
                     '记录${context.unit.quantity}或设定心愿目标，直观跟踪达成进度',
-                    maxLines: 2,
                     style: TextStyle(
                       fontSize: 11.5,
                       color: colors.text3,
@@ -1215,6 +1244,8 @@ class _MonthNarrativeCard extends StatelessWidget {
               shape: Radii.pillShape,
               pressedScale: 0.94,
               child: Container(
+                constraints: const BoxConstraints(minHeight: 44),
+                alignment: Alignment.center,
                 padding: const EdgeInsets.symmetric(
                   horizontal: 11,
                   vertical: 6,
@@ -1240,7 +1271,9 @@ class _MonthNarrativeCard extends StatelessWidget {
 
     final wishName = budgetTargets.wishName ?? '';
     final wishAmount = budgetTargets.wishAmount ?? 0;
-    final wishRatio = wishAmount <= 0 ? 0.0 : (earned / wishAmount).clamp(0.0, 1.0);
+    final wishRatio = wishAmount <= 0
+        ? 0.0
+        : (earned / wishAmount).clamp(0.0, 1.0);
     final wishPercent = (wishRatio * 100).round().clamp(0, 100);
     final wishRemaining = (wishAmount - earned).clamp(0.0, double.infinity);
     final wishHoursLeft = effectiveHourlyRate > 0
@@ -1251,7 +1284,10 @@ class _MonthNarrativeCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
+          OverflowBar(
+            spacing: Gaps.sm,
+            overflowSpacing: Gaps.xs,
+            alignment: MainAxisAlignment.spaceBetween,
             children: [
               Text(
                 '本月变现对照',
@@ -1261,7 +1297,6 @@ class _MonthNarrativeCard extends StatelessWidget {
                   color: colors.text,
                 ),
               ),
-              const Spacer(),
               Text(
                 monthLabel,
                 style: TextStyle(fontSize: 12, color: colors.text3),
@@ -1269,30 +1304,44 @@ class _MonthNarrativeCard extends StatelessWidget {
             ],
           ),
           const SizedBox(height: Gaps.md),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: _NarrativeMetric(
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final income = formatAmount(earned, withSymbol: true);
+              final remainder = formatAmount(balance, withSymbol: true);
+              final stacked =
+                  constraints.maxWidth <
+                      20 *
+                          MediaQuery.textScalerOf(context)
+                              .scale(TypeScale.caption) ||
+                  income.length > 11 ||
+                  remainder.length > 11;
+              final metrics = [
+                _NarrativeMetric(
                   label: '应得工资',
-                  value: formatAmount(earned, withSymbol: true),
+                  value: income,
                   detail: pending > 0
                       ? '已结算 ${formatAmount(settled, withSymbol: true)}'
                       : (earned > 0 ? '已全部结算' : '暂未记录工资'),
                   emphasize: true,
                 ),
-              ),
-              const SizedBox(width: Gaps.md),
-              Expanded(
-                child: _NarrativeMetric(
+                _NarrativeMetric(
                   label: '本月结余',
-                  value: formatAmount(balance, withSymbol: true),
+                  value: remainder,
                   detail: '支出 ${formatAmount(expense, withSymbol: true)}',
                   emphasize: false,
                   negative: balance < 0,
                 ),
-              ),
-            ],
+              ];
+              return Flex(
+                direction: stacked ? Axis.vertical : Axis.horizontal,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                spacing: Gaps.md,
+                children: [
+                  for (final metric in metrics)
+                    if (stacked) metric else Expanded(child: metric),
+                ],
+              );
+            },
           ),
           if (hasWish) ...[
             const SizedBox(height: Gaps.md),
@@ -1316,24 +1365,17 @@ class _MonthNarrativeCard extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Row(
+                    OverflowBar(
+                      alignment: MainAxisAlignment.spaceBetween,
+                      spacing: Gaps.sm,
+                      overflowSpacing: Gaps.xs,
                       children: [
-                        Icon(
-                          Icons.flag_outlined,
-                          size: 14,
-                          color: colors.primary,
-                        ),
-                        const SizedBox(width: 5),
-                        Expanded(
-                          child: Text(
-                            '本月心愿 · $wishName',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 12.5,
-                              fontWeight: FontWeight.w600,
-                              color: colors.text,
-                            ),
+                        Text(
+                          '本月心愿 · $wishName',
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w600,
+                            color: colors.text,
                           ),
                         ),
                         Text(
@@ -1352,7 +1394,9 @@ class _MonthNarrativeCard extends StatelessWidget {
                     const SizedBox(height: 7),
                     ProgressBar(
                       ratio: wishRatio,
-                      color: wishRemaining <= 0 ? colors.income : colors.primary,
+                      color: wishRemaining <= 0
+                          ? colors.income
+                          : colors.primary,
                       height: 6,
                     ),
                     const SizedBox(height: 6),
@@ -1395,13 +1439,12 @@ class _MonthNarrativeCard extends StatelessWidget {
                   onTap: onOpenBudget,
                   shape: Radii.pillShape,
                   pressedScale: 0.94,
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 6,
-                      vertical: 3,
-                    ),
+                  child: Container(
+                    constraints: const BoxConstraints(minHeight: 44),
+                    alignment: Alignment.center,
+                    padding: const EdgeInsets.symmetric(horizontal: Gaps.sm),
                     child: Text(
-                      '设心愿 ›',
+                      '设心愿',
                       style: TextStyle(
                         fontSize: 11.5,
                         fontWeight: FontWeight.w600,
@@ -1461,8 +1504,6 @@ class _NarrativeMetric extends StatelessWidget {
         const SizedBox(height: 2),
         Text(
           detail,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
           style: TextStyle(
             fontSize: 11.5,
             color: emphasize ? colors.text2 : colors.text3,

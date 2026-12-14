@@ -265,7 +265,7 @@ class _TodayWorkspaceCard extends ConsumerStatefulWidget {
 }
 
 class _TodayWorkspaceCardState extends ConsumerState<_TodayWorkspaceCard>
-    with TickerProviderStateMixin {
+    with TickerProviderStateMixin, WidgetsBindingObserver {
   /// 达成瞬间的香槟金扫光（进度环）。
   late final AnimationController _celebrate = AnimationController(
     vsync: this,
@@ -288,18 +288,49 @@ class _TodayWorkspaceCardState extends ConsumerState<_TodayWorkspaceCard>
   Timer? _hapticTimer;
   bool _lastActive = false;
   bool _disableAnimations = false;
+  bool _tickerEnabled = true;
+  bool _appResumed = true;
+
+  bool get _visible => _appResumed && _tickerEnabled;
+  bool get _animate => _visible && !_disableAnimations;
 
   @override
   void initState() {
     super.initState();
+    final binding = WidgetsBinding.instance;
+    binding.addObserver(this);
+    final state = binding.lifecycleState;
+    _appResumed = state == null || state == AppLifecycleState.resumed;
     _lastActive = ref.read(timerProvider) != null;
     _focusMorph.value = _lastActive ? 1.0 : 0.0;
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final resumed = state == AppLifecycleState.resumed;
+    if (_appResumed == resumed) return;
+    setState(() => _appResumed = resumed);
+    _syncVisibility();
+  }
+
+  @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    _tickerEnabled = TickerMode.valuesOf(context).enabled;
     _disableAnimations = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    _syncVisibility();
+  }
+
+  void _syncVisibility() {
+    if (!_visible) {
+      _whisperTimer?.cancel();
+      _whisper = null;
+    }
+    if (!_animate) {
+      _hapticTimer?.cancel();
+      _celebrate.reset();
+      _focusMorph.value = _lastActive ? 1 : 0;
+    }
   }
 
   @override
@@ -307,11 +338,15 @@ class _TodayWorkspaceCardState extends ConsumerState<_TodayWorkspaceCard>
     super.didUpdateWidget(oldWidget);
     final before = oldWidget.record?.hours ?? 0.0;
     final after = widget.record?.hours ?? 0.0;
-    if (before < 8.0 && after >= 8.0) _celebrateNow();
+    final target = context.unit.quickSteps.last;
+    if (widget.date == oldWidget.date && before < target && after >= target) {
+      _celebrateNow();
+    }
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _whisperTimer?.cancel();
     _hapticTimer?.cancel();
     _focusCurved.dispose();
@@ -323,7 +358,7 @@ class _TodayWorkspaceCardState extends ConsumerState<_TodayWorkspaceCard>
   void _syncFocusMorph(bool active) {
     if (_lastActive == active) return;
     _lastActive = active;
-    if (_disableAnimations) {
+    if (!_animate) {
       _focusMorph.value = active ? 1.0 : 0.0;
     } else if (active) {
       unawaited(_focusMorph.forward());
@@ -333,16 +368,17 @@ class _TodayWorkspaceCardState extends ConsumerState<_TodayWorkspaceCard>
   }
 
   void _celebrateNow() {
-    if (_disableAnimations) return;
+    if (!_animate) return;
     HapticFeedback.lightImpact();
     _hapticTimer?.cancel();
     _hapticTimer = Timer(Timings.micro, () {
-      if (mounted) HapticFeedback.lightImpact();
+      if (mounted && _animate) HapticFeedback.lightImpact();
     });
     unawaited(_celebrate.forward(from: 0));
   }
 
   void _whisperFor({required bool ending}) {
+    if (!_visible) return;
     final hour = DateTime.now().hour;
     final late = hour >= 23 || hour <= 4;
     final early = hour >= 5 && hour <= 7;
@@ -352,7 +388,7 @@ class _TodayWorkspaceCardState extends ConsumerState<_TodayWorkspaceCard>
         : (ending ? '早安，今日已记录' : '早安');
     _whisperTimer?.cancel();
     setState(() => _whisper = text);
-    _whisperTimer = Timer(const Duration(milliseconds: 4500), () {
+    _whisperTimer = Timer(Timings.sheet * 9, () {
       if (mounted) setState(() => _whisper = null);
     });
   }
@@ -381,6 +417,8 @@ class _TodayWorkspaceCardState extends ConsumerState<_TodayWorkspaceCard>
   }
 
   Future<void> _discardTimer() async {
+    final session = ref.read(timerProvider);
+    if (session == null) return;
     final confirmed = await showConfirmDialog(
       context,
       title: '放弃本次计时？',
@@ -388,7 +426,9 @@ class _TodayWorkspaceCardState extends ConsumerState<_TodayWorkspaceCard>
       confirmLabel: '放弃',
       danger: true,
     );
-    if (confirmed != true || !mounted) return;
+    if (confirmed != true || !mounted || ref.read(timerProvider) != session) {
+      return;
+    }
     ref.read(timerProvider.notifier).discard();
   }
 
@@ -412,11 +452,7 @@ class _TodayWorkspaceCardState extends ConsumerState<_TodayWorkspaceCard>
     );
     if (!kHoursOnly && record?.settled == true) {
       if (mounted) {
-        AppToast.show(
-          context,
-          '该日已结算，请先撤销结算再结束计时',
-          tone: AppToastTone.warning,
-        );
+        AppToast.show(context, '该日已结算，请先撤销结算再结束计时', tone: AppToastTone.warning);
       }
       return;
     }
@@ -427,7 +463,7 @@ class _TodayWorkspaceCardState extends ConsumerState<_TodayWorkspaceCard>
       if (mounted) {
         AppToast.show(
           context,
-          '不足 1 分钟，暂未写入记录',
+          '计时时长四舍五入后为 0，未写入记录',
           tone: AppToastTone.info,
           icon: Icons.schedule_rounded,
         );
@@ -560,7 +596,6 @@ class _TodayWorkspaceCardState extends ConsumerState<_TodayWorkspaceCard>
     final current = widget.record;
     final pay = current == null ? 0.0 : recordPay(current, widget.profiles);
     final settled = !kHoursOnly && current?.settled == true;
-    final canQuickEdit = !settled;
     final activeProfile =
         getWorkById(widget.profiles, current?.workId) ??
         getWorkById(widget.profiles, defaultWorkId) ??
@@ -585,8 +620,9 @@ class _TodayWorkspaceCardState extends ConsumerState<_TodayWorkspaceCard>
                         ?.hourlyRate ??
                     0));
     final readOnly = ref.watch(archiveReadOnlyProvider);
+    final canQuickEdit = !settled && !readOnly;
     final streak = ref.watch(currentStreakProvider);
-    final disable = _disableAnimations;
+    final disable = !_animate;
     final running = timer?.running ?? false;
     final active = timer != null;
     final paused = active && !running;
@@ -650,7 +686,8 @@ class _TodayWorkspaceCardState extends ConsumerState<_TodayWorkspaceCard>
             : colors.block;
         final ringColor = overTarget ? colors.warning : hero.accent;
 
-        final idleSubtitle = _whisper ??
+        final idleSubtitle =
+            _whisper ??
             _contextualCompanion(
               now: DateTime.now(),
               parsedDate: parsedDate,
@@ -737,58 +774,62 @@ class _TodayWorkspaceCardState extends ConsumerState<_TodayWorkspaceCard>
                       Row(
                         children: [
                           Expanded(
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
+                            child: Wrap(
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              spacing: 6,
+                              runSpacing: 3,
                               children: [
-                                if (!active) ...[
-                                  Flexible(
-                                    child: Text(
-                                      dateLabel,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        color: hero.foreground,
-                                        fontSize: 13.5,
-                                        fontWeight: FontWeight.w600,
-                                      ),
+                                if (!active)
+                                  Text(
+                                    dateLabel,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      color: hero.foreground,
+                                      fontSize: 13.5,
+                                      fontWeight: FontWeight.w600,
                                     ),
                                   ),
-                                  const SizedBox(width: 6),
-                                ],
                                 if (active ||
                                     settled ||
                                     (current != null && current.hours > 0))
-                                  AnimatedContainer(
-                                    duration: motionDuration(
-                                      Timings.fast,
-                                      disableAnimations: disable,
-                                    ),
-                                    curve: Curves2.soft,
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 8,
-                                      vertical: 3,
-                                    ),
-                                    decoration: ShapeDecoration(
-                                      color: statusBg,
-                                      shape: Radii.pillShape,
-                                    ),
-                                    child: Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        LiveStatusDot(
-                                          color: statusColor,
-                                          pulsing: active && running,
+                                  Semantics(
+                                    liveRegion: active,
+                                    child: FittedBox(
+                                      fit: BoxFit.scaleDown,
+                                      child: AnimatedContainer(
+                                        duration: motionDuration(
+                                          Timings.fast,
+                                          disableAnimations: disable,
                                         ),
-                                        const SizedBox(width: 4),
-                                        Text(
-                                          statusText,
-                                          style: TextStyle(
-                                            color: statusColor,
-                                            fontSize: 11,
-                                            fontWeight: FontWeight.w600,
-                                          ),
+                                        curve: Curves2.soft,
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 8,
+                                          vertical: 3,
                                         ),
-                                      ],
+                                        decoration: ShapeDecoration(
+                                          color: statusBg,
+                                          shape: Radii.pillShape,
+                                        ),
+                                        child: Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            LiveStatusDot(
+                                              color: statusColor,
+                                              pulsing: active && running,
+                                            ),
+                                            const SizedBox(width: 4),
+                                            Text(
+                                              statusText,
+                                              style: TextStyle(
+                                                color: statusColor,
+                                                fontSize: 11,
+                                                fontWeight: FontWeight.w600,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
                                     ),
                                   )
                                 else
@@ -802,8 +843,7 @@ class _TodayWorkspaceCardState extends ConsumerState<_TodayWorkspaceCard>
                                       fontWeight: FontWeight.w500,
                                     ),
                                   ),
-                                if (crossDay) ...[
-                                  const SizedBox(width: 6),
+                                if (crossDay)
                                   Container(
                                     padding: const EdgeInsets.symmetric(
                                       horizontal: 7,
@@ -824,7 +864,6 @@ class _TodayWorkspaceCardState extends ConsumerState<_TodayWorkspaceCard>
                                       ),
                                     ),
                                   ),
-                                ],
                               ],
                             ),
                           ),
@@ -871,7 +910,9 @@ class _TodayWorkspaceCardState extends ConsumerState<_TodayWorkspaceCard>
                           ] else if (!kHoursOnly && activeProfile != null) ...[
                             Flexible(
                               child: ConstrainedBox(
-                                constraints: const BoxConstraints(maxWidth: 146),
+                                constraints: const BoxConstraints(
+                                  maxWidth: 146,
+                                ),
                                 child: Pressable(
                                   onTap: widget.onOpenWorkManager,
                                   shape: Radii.pillShape,
@@ -957,20 +998,27 @@ class _TodayWorkspaceCardState extends ConsumerState<_TodayWorkspaceCard>
                                 onTap: widget.onOpenToday,
                                 shape: const CircleBorder(),
                                 pressedScale: 0.90,
-                                child: Container(
-                                  width: 28,
-                                  height: 28,
-                                  alignment: Alignment.center,
-                                  decoration: BoxDecoration(
-                                    color: inFocusLook
-                                        ? Colors.white.withValues(alpha: 0.10)
-                                        : hero.well,
-                                    shape: BoxShape.circle,
-                                  ),
-                                  child: Icon(
-                                    Icons.edit_outlined,
-                                    size: 14,
-                                    color: hero.foreground2,
+                                child: SizedBox.square(
+                                  dimension: 44,
+                                  child: Center(
+                                    child: Container(
+                                      width: 32,
+                                      height: 32,
+                                      alignment: Alignment.center,
+                                      decoration: BoxDecoration(
+                                        color: inFocusLook
+                                            ? Colors.white.withValues(
+                                                alpha: 0.10,
+                                              )
+                                            : hero.well,
+                                        shape: BoxShape.circle,
+                                      ),
+                                      child: Icon(
+                                        Icons.edit_outlined,
+                                        size: 16,
+                                        color: hero.foreground2,
+                                      ),
+                                    ),
                                   ),
                                 ),
                               ),
@@ -986,16 +1034,16 @@ class _TodayWorkspaceCardState extends ConsumerState<_TodayWorkspaceCard>
                           Timings.slow,
                           disableAnimations: disable,
                         ),
-                        switchInCurve: Curves.linear,
-                        switchOutCurve: Curves.linear,
+                        switchInCurve: Curves2.linear,
+                        switchOutCurve: Curves2.linear,
                         transitionBuilder: (child, animation) {
-                          if (disable) return child;
                           final isCurrent = active
                               ? child.key ==
                                     const ValueKey('today-readout-timer')
                               : child.key ==
                                     const ValueKey('today-readout-hours');
                           if (!isCurrent) {
+                            if (disable) return const SizedBox.shrink();
                             // 退场子组件：animation 1.0 → 0.0，在 1.0 → 0.62 区间快速收净。
                             final outFade = animation.drive(
                               CurveTween(
@@ -1006,7 +1054,14 @@ class _TodayWorkspaceCardState extends ConsumerState<_TodayWorkspaceCard>
                                 ),
                               ),
                             );
-                            return FadeTransition(opacity: outFade, child: child);
+                            return ExcludeSemantics(
+                              child: IgnorePointer(
+                                child: FadeTransition(
+                                  opacity: outFade,
+                                  child: child,
+                                ),
+                              ),
+                            );
                           }
                           final inFade = animation.drive(
                             CurveTween(
@@ -1017,23 +1072,26 @@ class _TodayWorkspaceCardState extends ConsumerState<_TodayWorkspaceCard>
                               ),
                             ),
                           );
-                          final inScale = Tween<double>(
-                            begin: 0.965,
-                            end: 1.0,
-                          ).animate(
-                            animation.drive(
-                              CurveTween(
-                                curve: Interval(
-                                  0.52,
-                                  1.0,
-                                  curve: LiquidSprings.snappyCurve,
+                          final inScale = Tween<double>(begin: 0.965, end: 1.0)
+                              .animate(
+                                animation.drive(
+                                  CurveTween(
+                                    curve: Interval(
+                                      0.52,
+                                      1.0,
+                                      curve: LiquidSprings.snappyCurve,
+                                    ),
+                                  ),
                                 ),
-                              ),
-                            ),
-                          );
+                              );
+                          // 切换减少动效或切回页签时保持子树身份，保留收益显隐状态。
+                          const settled = AlwaysStoppedAnimation<double>(1);
                           return FadeTransition(
-                            opacity: inFade,
-                            child: ScaleTransition(scale: inScale, child: child),
+                            opacity: disable ? settled : inFade,
+                            child: ScaleTransition(
+                              scale: disable ? settled : inScale,
+                              child: child,
+                            ),
                           );
                         },
                         child: active
@@ -1066,74 +1124,90 @@ class _TodayWorkspaceCardState extends ConsumerState<_TodayWorkspaceCard>
                                           crossAxisAlignment:
                                               CrossAxisAlignment.start,
                                           children: [
-                                            Row(
+                                            Wrap(
+                                              spacing: 8,
+                                              runSpacing: 4,
                                               crossAxisAlignment:
-                                                  CrossAxisAlignment.baseline,
-                                              textBaseline:
-                                                  TextBaseline.alphabetic,
+                                                  WrapCrossAlignment.center,
                                               children: [
-                                                Flexible(
-                                                  child: FittedBox(
-                                                    fit: BoxFit.scaleDown,
-                                                    alignment:
-                                                        Alignment.centerLeft,
-                                                    child: current == null
-                                                        ? Text(
-                                                            '0',
-                                                            style:
-                                                                bigNumberStyle,
-                                                          )
-                                                        : AnimatedNumericText(
-                                                            value:
-                                                                current.hours,
-                                                            formatter: (v) =>
-                                                                formatHoursValue(
-                                                                  v.toDouble(),
-                                                                ),
-                                                            style:
-                                                                bigNumberStyle,
-                                                          ),
-                                                  ),
-                                                ),
-                                                const SizedBox(width: 6),
-                                                Text(
-                                                  context.unit.name,
-                                                  style: TextStyle(
-                                                    color: hero.foreground2,
-                                                    fontSize: 14,
-                                                    fontWeight: FontWeight.w500,
-                                                  ),
-                                                ),
-                                                if (!kHoursOnly && pay > 0) ...[
-                                                  const SizedBox(width: 8),
-                                                  Container(
-                                                    padding:
-                                                        const EdgeInsets.symmetric(
-                                                          horizontal: 7,
-                                                          vertical: 2,
-                                                        ),
-                                                    decoration: ShapeDecoration(
-                                                      color: colors.incomeSoft,
-                                                      shape: Radii.pillShape,
+                                                Row(
+                                                  mainAxisSize:
+                                                      MainAxisSize.min,
+                                                  crossAxisAlignment:
+                                                      CrossAxisAlignment
+                                                          .baseline,
+                                                  textBaseline:
+                                                      TextBaseline.alphabetic,
+                                                  children: [
+                                                    Flexible(
+                                                      child: FittedBox(
+                                                        fit: BoxFit.scaleDown,
+                                                        alignment: Alignment
+                                                            .centerLeft,
+                                                        child: current == null
+                                                            ? Text(
+                                                                '0',
+                                                                style:
+                                                                    bigNumberStyle,
+                                                              )
+                                                            : AnimatedNumericText(
+                                                                value: current
+                                                                    .hours,
+                                                                formatter: (v) =>
+                                                                    formatHoursValue(
+                                                                      v.toDouble(),
+                                                                    ),
+                                                                style:
+                                                                    bigNumberStyle,
+                                                              ),
+                                                      ),
                                                     ),
-                                                    child: AnimatedNumericText(
-                                                      value: pay,
-                                                      formatter: (v) =>
-                                                          formatAmount(
-                                                            v.toDouble(),
-                                                            withSymbol: true,
-                                                          ),
+                                                    const SizedBox(width: 6),
+                                                    Text(
+                                                      context.unit.name,
                                                       style: TextStyle(
-                                                        color: colors.income,
-                                                        fontSize: 11.5,
+                                                        color: hero.foreground2,
+                                                        fontSize: 14,
                                                         fontWeight:
-                                                            FontWeight.w600,
-                                                        fontFeatures:
-                                                            tabularFigures,
+                                                            FontWeight.w500,
+                                                      ),
+                                                    ),
+                                                  ],
+                                                ),
+                                                if (!kHoursOnly && pay > 0)
+                                                  FittedBox(
+                                                    fit: BoxFit.scaleDown,
+                                                    child: Container(
+                                                      padding:
+                                                          const EdgeInsets.symmetric(
+                                                            horizontal: 7,
+                                                            vertical: 2,
+                                                          ),
+                                                      decoration:
+                                                          ShapeDecoration(
+                                                            color: colors
+                                                                .incomeSoft,
+                                                            shape:
+                                                                Radii.pillShape,
+                                                          ),
+                                                      child: AnimatedNumericText(
+                                                        value: pay,
+                                                        formatter: (v) =>
+                                                            formatAmount(
+                                                              v.toDouble(),
+                                                              withSymbol: true,
+                                                            ),
+                                                        style: TextStyle(
+                                                          color: colors.income,
+                                                          fontSize: 11.5,
+                                                          fontWeight:
+                                                              FontWeight.w600,
+                                                          fontFeatures:
+                                                              tabularFigures,
+                                                        ),
                                                       ),
                                                     ),
                                                   ),
-                                                ],
                                               ],
                                             ),
                                             const SizedBox(height: 4),
@@ -1161,7 +1235,9 @@ class _TodayWorkspaceCardState extends ConsumerState<_TodayWorkspaceCard>
                                     trackColor: hero.foreground3.withValues(
                                       alpha: colors.isDark ? 0.22 : 0.16,
                                     ),
-                                    label: overTarget ? overLabel : '$progressPct%',
+                                    label: overTarget
+                                        ? overLabel
+                                        : '$progressPct%',
                                     labelColor: hero.foreground,
                                     celebrate: _celebrate,
                                   ),
@@ -1169,7 +1245,7 @@ class _TodayWorkspaceCardState extends ConsumerState<_TodayWorkspaceCard>
                               ),
                       ),
                       // 低干扰快捷工时辅助微条：进入专注态时平滑收拢。
-                      AnimatedSize(
+                      MotionSize(
                         duration: motionDuration(
                           Timings.slow,
                           disableAnimations: disable,

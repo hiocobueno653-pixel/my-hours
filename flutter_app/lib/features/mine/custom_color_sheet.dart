@@ -154,7 +154,7 @@ class _CustomColorSheetState extends State<_CustomColorSheet> {
             onChanged: (mode) => setState(() => _mode = mode),
           ),
           const SizedBox(height: Gaps.lg),
-          AnimatedSize(
+          MotionSize(
             duration: motionDuration(Timings.base, disableAnimations: disable),
             curve: Curves2.out,
             alignment: Alignment.topCenter,
@@ -1017,6 +1017,7 @@ class _ImmediatePickArea extends StatelessWidget {
             size,
           );
         }
+
         return RawGestureDetector(
           behavior: HitTestBehavior.opaque,
           gestures: {

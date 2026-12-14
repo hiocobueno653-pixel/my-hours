@@ -306,7 +306,9 @@ class _AboutPageState extends ConsumerState<AboutPage>
   /// 时光印记彩蛋：相伴天数、历史总工时与等价换算。
   Future<void> _showTimeImprint() {
     final records = ref.read(recordsProvider);
-    final entries = kHoursOnly ? const <LedgerEntry>[] : ref.read(entriesProvider);
+    final entries = kHoursOnly
+        ? const <LedgerEntry>[]
+        : ref.read(entriesProvider);
     DateTime? earliest;
     var totalHours = 0.0;
     for (final record in records) {
@@ -397,6 +399,18 @@ class _AboutPageState extends ConsumerState<AboutPage>
 }
 
 const List<(String, List<String>)> _changelog = [
+  (
+    '1.8.12',
+    [
+      '账本检索升级：空格组合条件（分类 / 备注 / 金额 / 日期 / 心情）即时收窄，筛选后显示笔数与净额，搜索时收起月概览把空间留给流水',
+      '记一笔计算器改为「算式 + 超大结果」两行显示，支持退格撤销运算符；短屏把金额与分类并入同一滚动区，输入法收起后才放回数字键盘',
+      '快捷「+」在悬浮、固定、平板侧栏三套导航中统一可用，纯工时版直达今日记录；取消记账不再切换阅读月份',
+      '卡片短屏与大字适配：月历抬头、单日净额、我的页结算、筛选小计、日期分组与分类网格均可换行或自适应列数，不再被截断',
+      '交互健壮性：弹窗/弹层按返回先读实时草稿再确认，内层弹层退场不误关外层；隐藏页签不再抢返回与焦点；水滴菜单退场后回调失效自动跳过',
+      '存储收敛：后台写队列只保留一笔完成；启动对账不再丢弃同轮新编辑；备份损坏回退后重试绝不轮转坏主文件；导入与清空前先冲刷并等待写入',
+      '统计与动效：年度成就卡正文不再被表盘刻纹压住，短屏常驻翻面/隐藏金额/保存操作，内嵌卡横向倾斜让出竖向滚动；减少动效下主题快照立即释放',
+    ],
+  ),
   (
     '1.8.11',
     [

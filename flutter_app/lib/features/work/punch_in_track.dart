@@ -8,6 +8,7 @@ library;
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/gestures.dart' show DragStartBehavior;
 import 'package:flutter/material.dart';
 import 'package:flutter/physics.dart';
 import 'package:flutter/services.dart';
@@ -20,6 +21,12 @@ import '../../data/dates.dart';
 import '../../data/records.dart';
 import '../../state/timer_controller.dart';
 import '../../ui/widgets.dart';
+
+// 从后台恢复时，新建组件可能已经错过上一条生命周期通知。
+bool get _initiallyResumed {
+  final state = WidgetsBinding.instance.lifecycleState;
+  return state == null || state == AppLifecycleState.resumed;
+}
 
 /// 状态指示点：计时运行时带柔和脉冲光晕，隐藏页签或开启减少动效时自动静止。
 class LiveStatusDot extends StatefulWidget {
@@ -40,7 +47,7 @@ class _LiveStatusDotState extends State<LiveStatusDot>
   );
   bool _tickerEnabled = true;
   bool _disableAnimations = false;
-  bool _appResumed = true;
+  bool _appResumed = _initiallyResumed;
 
   @override
   void initState() {
@@ -169,7 +176,7 @@ class _FocusEdgeGlowState extends State<FocusEdgeGlow>
   );
   bool _tickerEnabled = true;
   bool _disableAnimations = false;
-  bool _appResumed = true;
+  bool _appResumed = _initiallyResumed;
 
   @override
   void initState() {
@@ -524,8 +531,8 @@ class FocusTimerHeroReadout extends StatefulWidget {
 class _FocusTimerHeroReadoutState extends State<FocusTimerHeroReadout>
     with WidgetsBindingObserver {
   Timer? _ticker;
-  bool _tickerEnabled = true;
-  bool _appResumed = true;
+  bool _tickerEnabled = false;
+  bool _appResumed = _initiallyResumed;
   bool _hidePay = false;
   late final ValueNotifier<Duration> _elapsed = ValueNotifier(
     widget.timer.elapsed,
@@ -535,7 +542,6 @@ class _FocusTimerHeroReadoutState extends State<FocusTimerHeroReadout>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _syncTicker();
   }
 
   @override
@@ -564,6 +570,8 @@ class _FocusTimerHeroReadoutState extends State<FocusTimerHeroReadout>
   @override
   void didUpdateWidget(covariant FocusTimerHeroReadout oldWidget) {
     super.didUpdateWidget(oldWidget);
+    // 卡片颜色插值每帧都会更新父级，读数只跟计时快照和秒钟走。
+    if (widget.timer == oldWidget.timer) return;
     _elapsed.value = widget.timer.elapsed;
     _syncTicker();
   }
@@ -589,12 +597,17 @@ class _FocusTimerHeroReadoutState extends State<FocusTimerHeroReadout>
   }
 
   static String _formatClock(Duration d) {
-    final total = d.inSeconds.clamp(0, 359999);
+    final total = math.max(0, d.inSeconds);
     final h = total ~/ 3600;
     final m = (total % 3600) ~/ 60;
     final s = total % 60;
     String two(int v) => v.toString().padLeft(2, '0');
     return '${two(h)}:${two(m)}:${two(s)}';
+  }
+
+  void _togglePay() {
+    HapticFeedback.selectionClick();
+    setState(() => _hidePay = !_hidePay);
   }
 
   @override
@@ -607,100 +620,109 @@ class _FocusTimerHeroReadoutState extends State<FocusTimerHeroReadout>
       child: ValueListenableBuilder<Duration>(
         valueListenable: _elapsed,
         builder: (context, duration, _) {
-          final livePay = showPay
-              ? roundMoney((duration.inMilliseconds / 3600000) * widget.activeRate)
+          final livePay = showPay && !_hidePay
+              ? roundMoney(
+                  (duration.inMilliseconds / 3600000) * widget.activeRate,
+                )
               : 0.0;
           final payStr = _hidePay
               ? '+¥•••'
               : '+${formatAmount(livePay, withSymbol: true)}';
-          final subText = widget.whisper ??
-              (widget.crossDay
-                  ? '归属 ${formatDateLabel(widget.timer.date)} · ${running ? '计时中' : '已暂停'}'
-                  : (running ? '专注计时中' : '计时已暂停'));
+          final payAction = _hidePay ? '显示实时收益' : '隐藏实时收益';
+          final subText = widget.crossDay
+              ? '归属 ${formatDateLabel(widget.timer.date)} · ${running ? '计时中' : '已暂停'}'
+              : (running ? widget.whisper ?? '专注计时中' : '计时已暂停');
 
           return Column(
             crossAxisAlignment: CrossAxisAlignment.center,
             children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                crossAxisAlignment: CrossAxisAlignment.baseline,
-                textBaseline: TextBaseline.alphabetic,
+              // 主读数优先；长金额或大字号时收益独占一行，避免把时钟挤没。
+              Wrap(
+                alignment: WrapAlignment.center,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 10,
+                runSpacing: 6,
                 children: [
-                  Flexible(
-                    child: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: Text(
-                        _formatClock(duration),
-                        maxLines: 1,
-                        style: TextStyle(
-                          color: hero.foreground,
-                          fontSize: 40,
-                          height: 1.0,
-                          fontWeight: FontWeight.w700,
-                          letterSpacing: 0.6,
-                          fontFeatures: tabularFigures,
-                        ),
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      _formatClock(duration),
+                      maxLines: 1,
+                      style: TextStyle(
+                        color: hero.foreground,
+                        fontSize: 40,
+                        height: 1.0,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: 0.6,
+                        fontFeatures: tabularFigures,
                       ),
                     ),
                   ),
-                  if (showPay) ...[
-                    const SizedBox(width: 10),
-                    GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      onTap: () {
-                        HapticFeedback.selectionClick();
-                        setState(() => _hidePay = !_hidePay);
-                      },
+                  if (showPay)
+                    Semantics(
+                      container: true,
+                      button: true,
+                      label: payAction,
+                      value: _hidePay ? null : payStr,
+                      onTap: _togglePay,
+                      excludeSemantics: true,
                       child: Tooltip(
-                        message: _hidePay ? '显示实时收益' : '隐藏实时收益',
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 3.5,
-                          ),
-                          decoration: ShapeDecoration(
-                            color: Colors.white.withValues(alpha: 0.09),
-                            shape: Radii.pillShape.copyWith(
-                              side: BorderSide(
-                                color: Colors.white.withValues(alpha: 0.12),
-                                width: 0.6,
+                        message: payAction,
+                        child: GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: _togglePay,
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 3.5,
                               ),
-                            ),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Text(
-                                payStr,
-                                style: TextStyle(
-                                  color: running
-                                      ? const Color(0xFF7BE3AC)
-                                      : hero.accent,
-                                  fontSize: 12.5,
-                                  fontWeight: FontWeight.w600,
-                                  fontFeatures: tabularFigures,
+                              decoration: ShapeDecoration(
+                                color: Colors.white.withValues(alpha: 0.09),
+                                shape: Radii.pillShape.copyWith(
+                                  side: BorderSide(
+                                    color: Colors.white.withValues(alpha: 0.12),
+                                    width: 0.6,
+                                  ),
                                 ),
                               ),
-                              const SizedBox(width: 3),
-                              Icon(
-                                _hidePay
-                                    ? Icons.visibility_off_outlined
-                                    : Icons.visibility_outlined,
-                                size: 12,
-                                color: hero.foreground3,
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    payStr,
+                                    style: TextStyle(
+                                      color: running
+                                          ? const Color(0xFF7BE3AC)
+                                          : hero.accent,
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w600,
+                                      fontFeatures: tabularFigures,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 3),
+                                  Icon(
+                                    _hidePay
+                                        ? Icons.visibility_off_outlined
+                                        : Icons.visibility_outlined,
+                                    size: 12,
+                                    color: hero.foreground3,
+                                  ),
+                                ],
                               ),
-                            ],
+                            ),
                           ),
                         ),
                       ),
                     ),
-                  ],
                 ],
               ),
               const SizedBox(height: 6),
               Text(
                 subText,
-                maxLines: 1,
+                textAlign: TextAlign.center,
+                maxLines: widget.crossDay ? 2 : 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
                   color: hero.foreground3,
@@ -788,10 +810,21 @@ class _PunchInTrackState extends State<PunchInTrack>
 
   bool _dragging = false;
   bool _midHapticFired = false;
-  bool _locked = false;
   bool _tickerEnabled = true;
   bool _disableAnimations = false;
-  bool _appResumed = true;
+  bool _appResumed = _initiallyResumed;
+  Timer? _actionGuard;
+
+  bool get _visible => _tickerEnabled && _appResumed;
+  bool get _animate => _visible && !_disableAnimations;
+  bool get _interactive =>
+      _visible && !_mode.isAnimating && _actionGuard == null;
+  bool get _canStart =>
+      _interactive &&
+      !widget.active &&
+      !widget.disabled &&
+      widget.onStart != null;
+
   // 缓存最近一次激活态按钮外观：收工退场动画期间保持原「暂停 + 完成」造型，
   // 杜绝 timer 置空瞬间闪现红色「× 放弃」与「▶ 继续」按钮的穿帮。
   late bool _cachedRunning = widget.running;
@@ -812,9 +845,8 @@ class _PunchInTrackState extends State<PunchInTrack>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     final resumed = state == AppLifecycleState.resumed;
     if (_appResumed == resumed) return;
-    _appResumed = resumed;
-    _syncChevron();
-    _syncHourWatch();
+    setState(() => _appResumed = resumed);
+    _syncVisibility();
   }
 
   @override
@@ -822,6 +854,21 @@ class _PunchInTrackState extends State<PunchInTrack>
     super.didChangeDependencies();
     _tickerEnabled = TickerMode.valuesOf(context).enabled;
     _disableAnimations = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    _syncVisibility();
+  }
+
+  void _syncVisibility() {
+    if (!_visible) {
+      _actionGuard?.cancel();
+      _actionGuard = null;
+      _dragging = false;
+    }
+    if (!_animate) {
+      _mode.value = widget.active ? 1 : 0;
+      if (!_dragging) _slide.value = 0;
+      _celebrate.reset();
+      _hapticTimer?.cancel();
+    }
     _syncChevron();
     _syncHourWatch();
   }
@@ -834,35 +881,37 @@ class _PunchInTrackState extends State<PunchInTrack>
       _cachedFinishLabel = widget.finishLabel;
       _cachedFinishPositive = widget.finishPositive;
     }
+    if (widget.disabled || widget.onStart == null || widget.active) {
+      _dragging = false;
+    }
     if (oldWidget.active != widget.active) {
-      if (_disableAnimations) {
+      if (!_animate) {
         _mode.value = widget.active ? 1.0 : 0.0;
       } else if (widget.active) {
         unawaited(_mode.forward());
       } else {
         unawaited(_mode.reverse());
       }
-      if (!widget.active) {
-        _dragging = false;
-        _midHapticFired = false;
-        _locked = false;
-        _slide.value = 0.0;
-      }
+    }
+    if (!widget.active &&
+        (oldWidget.active || widget.disabled || widget.onStart == null)) {
+      _slide.value = 0;
+    }
+    if (oldWidget.active != widget.active ||
+        oldWidget.disabled != widget.disabled ||
+        (oldWidget.onStart == null) != (widget.onStart == null)) {
       _syncChevron();
     }
-    if (oldWidget.running != widget.running ||
-        oldWidget.disabled != widget.disabled) {
-      _syncChevron();
+    if (oldWidget.timer != widget.timer ||
+        oldWidget.active != widget.active ||
+        oldWidget.running != widget.running) {
+      if (!widget.running) _celebrate.reset();
       _syncHourWatch();
     }
   }
 
   bool get _shouldAnimateChevron =>
-      !widget.active &&
-      !widget.disabled &&
-      _tickerEnabled &&
-      !_disableAnimations &&
-      _appResumed;
+      _animate && !widget.active && !widget.disabled && widget.onStart != null;
 
   void _onChevronStatus(AnimationStatus status) {
     if (status != AnimationStatus.completed) return;
@@ -895,9 +944,7 @@ class _PunchInTrackState extends State<PunchInTrack>
     _hourWatch?.cancel();
     _hourWatch = null;
     final timer = widget.timer;
-    final needed =
-        widget.running && timer != null && _tickerEnabled && _appResumed;
-    if (!needed) return;
+    if (!_animate || !widget.active || !widget.running || timer == null) return;
     final elapsedMs = timer.elapsed.inMilliseconds;
     _lastWholeHours = elapsedMs ~/ 3600000;
     final remainingMs = ((_lastWholeHours + 1) * 3600000 - elapsedMs).clamp(
@@ -908,7 +955,7 @@ class _PunchInTrackState extends State<PunchInTrack>
       _hourWatch = null;
       if (!mounted) return;
       final active = widget.timer;
-      if (active == null || !widget.running || !_tickerEnabled || !_appResumed) {
+      if (active == null || !widget.active || !widget.running || !_animate) {
         return;
       }
       final nextWhole = active.elapsed.inMilliseconds ~/ 3600000;
@@ -929,36 +976,78 @@ class _PunchInTrackState extends State<PunchInTrack>
   void _doubleLightHaptic() {
     HapticFeedback.lightImpact();
     _hapticTimer?.cancel();
+    if (!_animate) return;
     _hapticTimer = Timer(Timings.micro, () {
-      if (mounted) HapticFeedback.lightImpact();
+      if (mounted && _animate) HapticFeedback.lightImpact();
     });
   }
 
-  void _triggerTapLaunch() {
-    if (widget.disabled || widget.active || widget.onStart == null) return;
-    HapticFeedback.mediumImpact();
-    _locked = true;
-    if (_disableAnimations) {
-      _slide.value = 1.0;
+  // 触控、滑动与读屏动作共用同一把锁。跨越父级切态的一小段时间，
+  // 避免第二下点到刚出现的「完成」。若父级未启动计时，拨块也能复位重试。
+  void _guardAction() {
+    _dragging = false;
+    setState(() {
+      _actionGuard = Timer(Timings.slow, () {
+        if (!mounted) return;
+        setState(() => _actionGuard = null);
+        if (!widget.active) _slide.value = 0;
+      });
+    });
+  }
+
+  void _settleSlide(double target, double velocity) {
+    if (!_animate) {
+      _slide.value = target;
     } else {
-      _slide.animateWith(
-        SpringSimulation(LiquidSprings.snappy, _slide.value, 1.0, 2.4),
+      unawaited(
+        _slide.animateWith(
+          SpringSimulation(
+            LiquidSprings.snappy,
+            _slide.value,
+            target,
+            velocity,
+          ),
+        ),
       );
     }
+  }
+
+  void _launch({double? dragVelocity}) {
+    if (!_canStart || (_dragging && dragVelocity == null)) return;
+    _guardAction();
+    if (dragVelocity == null) {
+      HapticFeedback.mediumImpact();
+    } else {
+      HapticFeedback.heavyImpact();
+    }
+    _settleSlide(1, dragVelocity ?? 2.4);
     widget.onStart!();
   }
 
+  void _togglePause() {
+    if (!_interactive || !widget.active || widget.onTogglePause == null) return;
+    _guardAction();
+    HapticFeedback.selectionClick();
+    widget.onTogglePause!();
+  }
+
+  void _finish() {
+    if (!_interactive || !widget.active || widget.onFinish == null) return;
+    _guardAction();
+    _doubleLightHaptic();
+    widget.onFinish!();
+  }
+
   void _onDragStart(DragStartDetails details) {
-    if (widget.disabled || widget.active || widget.onStart == null) return;
+    if (!_canStart) return;
     _slide.stop();
     _dragging = true;
     _midHapticFired = false;
-    _locked = false;
     HapticFeedback.selectionClick();
   }
 
   void _onDragUpdate(DragUpdateDetails details, double travel) {
-    if (!_dragging || _locked || travel <= 1) return;
+    if (!_dragging || !_canStart || travel <= 1) return;
     final next = (_slide.value + details.delta.dx / travel).clamp(0.0, 1.0);
     _slide.value = next;
     if (!_midHapticFired && next >= 0.45) {
@@ -966,64 +1055,34 @@ class _PunchInTrackState extends State<PunchInTrack>
       HapticFeedback.mediumImpact();
     }
     if (next >= _lockThreshold) {
-      _locked = true;
-      _dragging = false;
-      HapticFeedback.heavyImpact();
-      if (_disableAnimations) {
-        _slide.value = 1.0;
-      } else {
-        _slide.animateWith(
-          SpringSimulation(LiquidSprings.snappy, next, 1.0, 2.2),
-        );
-      }
-      widget.onStart?.call();
+      _launch(dragVelocity: 2.2);
     }
   }
 
   void _onDragEnd(DragEndDetails details, double travel) {
     if (!_dragging) return;
     _dragging = false;
-    if (_locked) return;
-    final velocity = travel > 1 ? details.velocity.pixelsPerSecond.dx / travel : 0.0;
+    final velocity = travel > 1
+        ? details.velocity.pixelsPerSecond.dx / travel
+        : 0.0;
     if (_slide.value >= _lockThreshold ||
         (_slide.value >= 0.52 && velocity > 2.2)) {
-      _locked = true;
-      HapticFeedback.heavyImpact();
-      if (_disableAnimations) {
-        _slide.value = 1.0;
-      } else {
-        _slide.animateWith(
-          SpringSimulation(LiquidSprings.snappy, _slide.value, 1.0, velocity),
-        );
-      }
-      widget.onStart?.call();
+      _launch(dragVelocity: velocity);
       return;
     }
-    if (_disableAnimations) {
-      _slide.value = 0.0;
-    } else {
-      _slide.animateWith(
-        SpringSimulation(LiquidSprings.snappy, _slide.value, 0.0, velocity),
-      );
-    }
+    _settleSlide(0, velocity);
   }
 
   void _onDragCancel() {
     if (!_dragging) return;
     _dragging = false;
-    if (_locked) return;
-    if (_disableAnimations) {
-      _slide.value = 0.0;
-    } else {
-      _slide.animateWith(
-        SpringSimulation(LiquidSprings.snappy, _slide.value, 0.0, 0.0),
-      );
-    }
+    _settleSlide(0, 0);
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _actionGuard?.cancel();
     _chevronPause?.cancel();
     _chevronPause = null;
     _hourWatch?.cancel();
@@ -1056,19 +1115,25 @@ class _PunchInTrackState extends State<PunchInTrack>
               fit: StackFit.expand,
               children: [
                 if (showIdle)
-                  IgnorePointer(
-                    ignoring: widget.active,
-                    child: Opacity(
-                      opacity: idleOpacity,
-                      child: _buildIdleTrack(colors),
+                  ExcludeSemantics(
+                    excluding: widget.active,
+                    child: IgnorePointer(
+                      ignoring: !_canStart,
+                      child: Opacity(
+                        opacity: idleOpacity,
+                        child: _buildIdleTrack(colors),
+                      ),
                     ),
                   ),
                 if (showActive)
-                  IgnorePointer(
-                    ignoring: !widget.active,
-                    child: Opacity(
-                      opacity: activeOpacity,
-                      child: _buildActiveControls(colors),
+                  ExcludeSemantics(
+                    excluding: !widget.active,
+                    child: IgnorePointer(
+                      ignoring: !widget.active || !_interactive,
+                      child: Opacity(
+                        opacity: activeOpacity,
+                        child: _buildActiveControls(colors),
+                      ),
                     ),
                   ),
               ],
@@ -1080,7 +1145,7 @@ class _PunchInTrackState extends State<PunchInTrack>
   }
 
   Widget _buildIdleTrack(AppColors colors) {
-    final disabled = widget.disabled;
+    final disabled = widget.disabled || widget.onStart == null;
     final isDark = colors.isDark;
     final primary = colors.primary;
     final trackBg = disabled
@@ -1099,22 +1164,25 @@ class _PunchInTrackState extends State<PunchInTrack>
       builder: (context, constraints) {
         final width = constraints.maxWidth;
         final travel = math.max(0.0, width - _puckInset * 2 - _puckSize);
+        final guideWidth = MediaQuery.textScalerOf(context).scale(13) * 7;
+        final showArrows = !disabled && width >= guideWidth + 94;
         return Semantics(
+          container: true,
           button: true,
-          enabled: !disabled,
+          enabled: _canStart,
           label: widget.idleSemanticsLabel,
-          onTap: disabled ? null : _triggerTapLaunch,
+          hint: disabled ? widget.disabledLabel : null,
+          onTap: _canStart ? _launch : null,
           excludeSemantics: true,
           child: GestureDetector(
             behavior: HitTestBehavior.opaque,
-            onTap: disabled ? null : _triggerTapLaunch,
+            dragStartBehavior: DragStartBehavior.down,
+            onTap: disabled ? null : _launch,
             onHorizontalDragStart: disabled ? null : _onDragStart,
             onHorizontalDragUpdate: disabled
                 ? null
                 : (d) => _onDragUpdate(d, travel),
-            onHorizontalDragEnd: disabled
-                ? null
-                : (d) => _onDragEnd(d, travel),
+            onHorizontalDragEnd: disabled ? null : (d) => _onDragEnd(d, travel),
             onHorizontalDragCancel: disabled ? null : _onDragCancel,
             child: ClipPath(
               clipper: const ShapeBorderClipper(shape: Radii.pillShape),
@@ -1141,7 +1209,11 @@ class _PunchInTrackState extends State<PunchInTrack>
                             begin: Alignment.topCenter,
                             end: Alignment.bottomCenter,
                             colors: [
-                              Color.lerp(trackBg, Colors.black, isDark ? 0.16 : 0.03)!,
+                              Color.lerp(
+                                trackBg,
+                                Colors.black,
+                                isDark ? 0.16 : 0.03,
+                              )!,
                               trackBg,
                             ],
                           ),
@@ -1164,9 +1236,12 @@ class _PunchInTrackState extends State<PunchInTrack>
                                 begin: Alignment.centerLeft,
                                 end: Alignment.centerRight,
                                 colors: [
-                                  primary.withValues(alpha: isDark ? 0.22 : 0.14),
                                   primary.withValues(
-                                    alpha: (isDark ? 0.42 : 0.28) +
+                                    alpha: isDark ? 0.22 : 0.14,
+                                  ),
+                                  primary.withValues(
+                                    alpha:
+                                        (isDark ? 0.42 : 0.28) +
                                         progress * 0.16,
                                   ),
                                 ],
@@ -1188,30 +1263,36 @@ class _PunchInTrackState extends State<PunchInTrack>
                       // 中央流动微光引导箭与提示文案。
                       Center(
                         child: Padding(
-                          padding: const EdgeInsets.only(left: 30, right: 14),
+                          padding: const EdgeInsets.only(
+                            left: _trackHeight + 2,
+                            right: 14,
+                          ),
                           child: Opacity(
                             opacity: guideAlpha,
                             child: Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
                                 Flexible(
-                                  child: Text(
-                                    disabled
-                                        ? widget.disabledLabel
-                                        : '轻点或右滑开工',
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      fontSize: 13,
-                                      fontWeight: FontWeight.w600,
-                                      letterSpacing: 0.15,
-                                      color: disabled
-                                          ? colors.text3
-                                          : colors.text2,
+                                  child: FittedBox(
+                                    fit: BoxFit.scaleDown,
+                                    child: Text(
+                                      disabled
+                                          ? widget.disabledLabel
+                                          : '轻点或右滑开工',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w600,
+                                        letterSpacing: 0.15,
+                                        color: disabled
+                                            ? colors.text3
+                                            : colors.text2,
+                                      ),
                                     ),
                                   ),
                                 ),
-                                if (!disabled) ...[
+                                if (showArrows) ...[
                                   const SizedBox(width: 8),
                                   RepaintBoundary(
                                     child: SizedBox(
@@ -1295,15 +1376,15 @@ class _PunchInTrackState extends State<PunchInTrack>
                                     ),
                                   ),
                                 ),
-                                Icon(
-                                  disabled
-                                      ? Icons.lock_outline_rounded
-                                      : Icons.play_arrow_rounded,
-                                  size: disabled ? 16 : 20,
-                                  color: disabled
-                                      ? colors.text3
-                                      : colors.onPrimary,
-                                ),
+                              Icon(
+                                disabled
+                                    ? Icons.lock_outline_rounded
+                                    : Icons.play_arrow_rounded,
+                                size: disabled ? 16 : 20,
+                                color: disabled
+                                    ? colors.text3
+                                    : colors.onPrimary,
+                              ),
                             ],
                           ),
                         ),
@@ -1321,6 +1402,9 @@ class _PunchInTrackState extends State<PunchInTrack>
 
   Widget _buildActiveControls(AppColors colors) {
     final running = widget.active ? widget.running : _cachedRunning;
+    final canToggle =
+        _interactive && widget.active && widget.onTogglePause != null;
+    final canFinish = _interactive && widget.active && widget.onFinish != null;
     final finishLabel = widget.active ? widget.finishLabel : _cachedFinishLabel;
     final finishPositive = widget.active
         ? widget.finishPositive
@@ -1367,12 +1451,15 @@ class _PunchInTrackState extends State<PunchInTrack>
               children: [
                 Expanded(
                   child: Semantics(
+                    container: true,
                     button: true,
                     label: running ? '暂停计时' : '继续计时',
-                    onTap: widget.onTogglePause,
+                    enabled: canToggle,
+                    onTap: canToggle ? _togglePause : null,
                     excludeSemantics: true,
                     child: Pressable(
-                      onTap: widget.onTogglePause,
+                      onTap: canToggle ? _togglePause : null,
+                      haptic: false,
                       shape: Radii.pillShape,
                       pressedScale: 0.96,
                       child: Container(
@@ -1384,39 +1471,41 @@ class _PunchInTrackState extends State<PunchInTrack>
                           shape: Radii.pillShape.copyWith(
                             side: BorderSide(
                               color: paused
-                                  ? const Color(0xFFF0B45A).withValues(
-                                      alpha: 0.34,
-                                    )
+                                  ? const Color(0xFFF0B45A)
+                                        .withValues(alpha: 0.34)
                                   : Colors.white.withValues(alpha: 0.12),
                               width: 0.7,
                             ),
                           ),
                         ),
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            Icon(
-                              running
-                                  ? Icons.pause_rounded
-                                  : Icons.play_arrow_rounded,
-                              size: 18,
-                              color: paused
-                                  ? const Color(0xFFF5C97B)
-                                  : hero.foreground,
-                            ),
-                            const SizedBox(width: 5),
-                            Text(
-                              running ? '暂停' : '继续',
-                              maxLines: 1,
-                              style: TextStyle(
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                running
+                                    ? Icons.pause_rounded
+                                    : Icons.play_arrow_rounded,
+                                size: 18,
                                 color: paused
                                     ? const Color(0xFFF5C97B)
                                     : hero.foreground,
-                                fontSize: 14,
-                                fontWeight: FontWeight.w600,
                               ),
-                            ),
-                          ],
+                              const SizedBox(width: 5),
+                              Text(
+                                running ? '暂停' : '继续',
+                                maxLines: 1,
+                                style: TextStyle(
+                                  color: paused
+                                      ? const Color(0xFFF5C97B)
+                                      : hero.foreground,
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
                       ),
                     ),
@@ -1425,16 +1514,14 @@ class _PunchInTrackState extends State<PunchInTrack>
                 const SizedBox(width: 6),
                 Expanded(
                   child: Semantics(
+                    container: true,
                     button: true,
                     label: finishPositive ? '收工完成' : finishLabel,
-                    onTap: widget.onFinish,
+                    enabled: canFinish,
+                    onTap: canFinish ? _finish : null,
+                    excludeSemantics: true,
                     child: Pressable(
-                      onTap: widget.onFinish == null
-                          ? null
-                          : () {
-                              _doubleLightHaptic();
-                              widget.onFinish?.call();
-                            },
+                      onTap: canFinish ? _finish : null,
                       haptic: false,
                       shape: Radii.pillShape,
                       pressedScale: 0.96,
@@ -1460,27 +1547,30 @@ class _PunchInTrackState extends State<PunchInTrack>
                             ),
                           ],
                         ),
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            Icon(
-                              finishPositive
-                                  ? Icons.check_rounded
-                                  : Icons.close_rounded,
-                              size: 17,
-                              color: finishFg,
-                            ),
-                            const SizedBox(width: 5),
-                            Text(
-                              finishLabel,
-                              maxLines: 1,
-                              style: TextStyle(
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                finishPositive
+                                    ? Icons.check_rounded
+                                    : Icons.close_rounded,
+                                size: 17,
                                 color: finishFg,
-                                fontSize: 14,
-                                fontWeight: FontWeight.w700,
                               ),
-                            ),
-                          ],
+                              const SizedBox(width: 5),
+                              Text(
+                                finishLabel,
+                                maxLines: 1,
+                                style: TextStyle(
+                                  color: finishFg,
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
                       ),
                     ),

@@ -45,7 +45,60 @@ class MonthView extends ConsumerStatefulWidget {
 class _MonthViewState extends ConsumerState<MonthView> {
   bool _dayFlowOpen = false;
   String? _selectedDate;
+  final GlobalKey _selectionKey = GlobalKey();
   bool _editingLayout = false;
+
+  void _openLedger(String date) {
+    if (date.compareTo(todayISO()) > 0) return;
+    final open = widget.onOpenLedger;
+    if (open != null) {
+      open(date);
+    } else {
+      unawaited(showLedgerEditor(context, presetDate: date));
+    }
+  }
+
+  void _selectDay(String date) {
+    setState(() => _selectedDate = date);
+    // 小屏或六行月历时，选中日经常落在悬浮导航下方。只滚动实际被挡住的部分。
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final selection = _selectionKey.currentContext;
+      if (selection == null ||
+          !mounted ||
+          _selectedDate != date ||
+          !TickerMode.valuesOf(context).enabled) {
+        return;
+      }
+      final box = selection.findRenderObject();
+      final position = Scrollable.maybeOf(selection)?.position;
+      if (box is! RenderBox ||
+          !box.hasSize ||
+          position == null ||
+          !position.hasContentDimensions) {
+        return;
+      }
+      final bottom = box.localToGlobal(Offset(0, box.size.height)).dy;
+      final obscured =
+          bottom + pageBottomInset(context) - MediaQuery.sizeOf(context).height;
+      if (obscured <= 1) return;
+      final target = math.min(
+        position.maxScrollExtent,
+        position.pixels + obscured,
+      );
+      if (target <= position.pixels) return;
+      if (MediaQuery.disableAnimationsOf(context)) {
+        position.jumpTo(target);
+      } else {
+        unawaited(
+          position.animateTo(
+            target,
+            duration: Timings.base,
+            curve: Curves2.out,
+          ),
+        );
+      }
+    });
+  }
 
   void _changeMonth(String next) {
     if (parseMonthKey(next) == null) return;
@@ -251,8 +304,8 @@ class _MonthViewState extends ConsumerState<MonthView> {
                       workdays: workdays,
                       onOpenLedger: kHoursOnly
                           ? null
-                          : () => showLedgerEditor(context, presetDate: today),
-                      onOpenToday: () => _openDay(today),
+                          : () => _openLedger(today),
+                      onOpenToday: () => _openDay(today, directEdit: true),
                       onQuickAmount: _quickSaveToday,
                       onOpenMonthDetail: () => showMonthDetail(context, month),
                       onOpenWage: kHoursOnly
@@ -271,32 +324,33 @@ class _MonthViewState extends ConsumerState<MonthView> {
                   child: RevealOnMount(
                     delay: Timings.base,
                     child: _SwipeableCalendar(
-                    month: month,
-                    allRecords: records,
-                    allEntries: entries,
-                    today: today,
-                    selectedDate: activeDate,
-                    onTapDate: (date) {
-                      HapticFeedback.selectionClick();
-                      if (date == activeDate) {
-                        _openDay(date);
-                      } else {
-                        setState(() => _selectedDate = date);
-                      }
-                    },
-                    onLongPressDate: (date, globalPos) => _showDayContextMenu(
-                      context,
-                      date: date,
-                      record: recordsByDate[date],
-                      globalPosition: globalPos,
-                    ),
-                    onOpenDetail: () => showMonthDetail(context, month),
-                    onSelectMonth: _changeMonth,
+                      month: month,
+                      allRecords: records,
+                      allEntries: entries,
+                      today: today,
+                      selectedDate: activeDate,
+                      onTapDate: (date) {
+                        HapticFeedback.selectionClick();
+                        if (date == activeDate && date.compareTo(today) <= 0) {
+                          _openDay(date);
+                        } else {
+                          _selectDay(date);
+                        }
+                      },
+                      onLongPressDate: (date, globalPos) => _showDayContextMenu(
+                        context,
+                        date: date,
+                        record: recordsByDate[date],
+                        globalPosition: globalPos,
+                      ),
+                      onOpenDetail: () => showMonthDetail(context, month),
+                      onSelectMonth: _changeMonth,
                     ),
                   ),
                 ),
                 const SizedBox(height: Gaps.cardGap),
                 AnimatedSwitcher(
+                  key: _selectionKey,
                   duration: motionDuration(
                     Timings.fast,
                     disableAnimations:
@@ -307,7 +361,8 @@ class _MonthViewState extends ConsumerState<MonthView> {
                   layoutBuilder: (currentChild, previousChildren) => Stack(
                     alignment: Alignment.topCenter,
                     children: [
-                      ...previousChildren,
+                      for (final child in previousChildren)
+                        ExcludeSemantics(child: IgnorePointer(child: child)),
                       ?currentChild,
                     ],
                   ),
@@ -315,14 +370,15 @@ class _MonthViewState extends ConsumerState<MonthView> {
                     final fade = animation.drive(
                       CurveTween(curve: Curves2.out),
                     );
-                    final slide = Tween<Offset>(
-                      begin: const Offset(0, 0.04),
-                      end: Offset.zero,
-                    ).animate(
-                      animation.drive(
-                        CurveTween(curve: LiquidSprings.snappyCurve),
-                      ),
-                    );
+                    final slide =
+                        Tween<Offset>(
+                          begin: const Offset(0, 0.04),
+                          end: Offset.zero,
+                        ).animate(
+                          animation.drive(
+                            CurveTween(curve: LiquidSprings.snappyCurve),
+                          ),
+                        );
                     return FadeTransition(
                       opacity: fade,
                       child: SlideTransition(position: slide, child: child),
@@ -341,8 +397,7 @@ class _MonthViewState extends ConsumerState<MonthView> {
                         : () => _openDay(activeDate),
                     onAddLedger: kHoursOnly
                         ? null
-                        : () =>
-                              showLedgerEditor(context, presetDate: activeDate),
+                        : () => _openLedger(activeDate),
                   ),
                 ),
               ],
@@ -419,14 +474,11 @@ class _MonthViewState extends ConsumerState<MonthView> {
                             includeLedger: !kHoursOnly,
                           ),
                         ),
-                        if (!kHoursOnly)
+                        if (!kHoursOnly && activeDate.compareTo(today) <= 0)
                           GlassMenuAction(
                             label: '快速记一笔账',
                             icon: Icons.add_card_rounded,
-                            onSelected: () => showLedgerEditor(
-                              context,
-                              presetDate: activeDate,
-                            ),
+                            onSelected: () => _openLedger(activeDate),
                           ),
                         GlassMenuAction(
                           label: kHoursOnly
@@ -560,7 +612,9 @@ class _MonthViewState extends ConsumerState<MonthView> {
               showArchiveReadOnlyMessage(context);
               return;
             }
-            ref.read(appControllerProvider.notifier).saveDay(date, quickFull, '');
+            ref
+                .read(appControllerProvider.notifier)
+                .saveDay(date, quickFull, '');
           },
         ),
       if (record != null)
@@ -595,7 +649,7 @@ class _MonthViewState extends ConsumerState<MonthView> {
         GlassMenuAction(
           label: '记一笔账',
           icon: Icons.add_card_rounded,
-          onSelected: () => showLedgerEditor(context, presetDate: date),
+          onSelected: () => _openLedger(date),
         ),
       if (record != null)
         GlassMenuAction(
@@ -611,9 +665,7 @@ class _MonthViewState extends ConsumerState<MonthView> {
             final confirmed = await showConfirmDialog(
               context,
               title: '删除 ${formatDateLabel(date)} 的记录？',
-              description: kHoursOnly
-                  ? '删除后可随时重新补录。'
-                  : '已结算的工资账目也会一并移除。',
+              description: kHoursOnly ? '删除后可随时重新补录。' : '已结算的工资账目也会一并移除。',
               confirmLabel: '删除',
               danger: true,
             );
@@ -738,23 +790,22 @@ class _SelectedDayCard extends StatelessWidget {
           Row(
             children: [
               Expanded(
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
+                child: Wrap(
+                  spacing: 6,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
-                    Flexible(
-                      child: Text(
-                        '${formatDateLabel(date)} $weekday',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w700,
-                          color: colors.text,
-                        ),
+                    Text(
+                      '${formatDateLabel(date)} $weekday',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w700,
+                        color: colors.text,
                       ),
                     ),
                     if (isToday) ...[
-                      const SizedBox(width: 6),
                       Container(
                         padding: const EdgeInsets.symmetric(
                           horizontal: 7,
@@ -775,7 +826,6 @@ class _SelectedDayCard extends StatelessWidget {
                       ),
                     ],
                     if (settled) ...[
-                      const SizedBox(width: 6),
                       Text(
                         '已结算',
                         style: TextStyle(
@@ -822,42 +872,53 @@ class _SelectedDayCard extends StatelessWidget {
               style: TextStyle(fontSize: 12.5, color: colors.text3),
             )
           else ...[
-            Row(
+            Wrap(
+              spacing: 10,
+              runSpacing: 4,
+              alignment: WrapAlignment.spaceBetween,
               children: [
                 if (record != null)
-                  Expanded(
-                    child: Text(
-                      record!.hours == 0
-                          ? '休息日'
-                          : '${formatHoursValue(record!.hours)} ${context.unit.name}'
-                                '${!kHoursOnly && pay > 0 ? ' · ${formatAmount(pay, withSymbol: true)}' : ''}'
-                                '${workName.isNotEmpty ? ' · $workName' : ''}',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w500,
-                        color: colors.text,
-                        fontFeatures: tabularFigures,
-                      ),
+                  Text(
+                    record!.hours == 0
+                        ? '休息日'
+                        : '${formatHoursValue(record!.hours)} ${context.unit.name}'
+                              '${!kHoursOnly && pay > 0 ? ' · ${formatAmount(pay, withSymbol: true)}' : ''}'
+                              '${workName.isNotEmpty ? ' · $workName' : ''}',
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w500,
+                      color: colors.text,
+                      fontFeatures: tabularFigures,
                     ),
                   )
                 else
-                  Expanded(
-                    child: Text(
-                      '未记录${context.unit.quantity}',
-                      style: TextStyle(fontSize: 12.5, color: colors.text3),
-                    ),
+                  Text(
+                    '未记录${context.unit.quantity}',
+                    style: TextStyle(fontSize: 12.5, color: colors.text3),
                   ),
                 if (!kHoursOnly && entries.isNotEmpty)
-                  Text(
-                    '账目 ${entries.length} 笔 (${netLedger >= 0 ? '+' : ''}${formatAmount(netLedger, withSymbol: true)})',
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                      color: netLedger >= 0 ? colors.income : colors.expense,
-                      fontFeatures: tabularFigures,
-                    ),
+                  Wrap(
+                    spacing: 5,
+                    runSpacing: 2,
+                    children: [
+                      Text(
+                        '账目 ${entries.length} 笔',
+                        style: TextStyle(fontSize: 12, color: colors.text2),
+                      ),
+                      Text(
+                        '${netLedger >= 0 ? '+' : ''}${formatAmount(netLedger, withSymbol: true)}',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: netLedger >= 0
+                              ? colors.income
+                              : colors.expense,
+                          fontFeatures: tabularFigures,
+                        ),
+                      ),
+                    ],
                   ),
               ],
             ),
@@ -1179,16 +1240,19 @@ class _SwipeableCalendarState extends State<_SwipeableCalendar> {
                   ),
                 ),
                 const SizedBox(width: 6),
-                Text(
-                  '· 已记 $recordedCount 天',
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w500,
-                    color: colors.text3,
-                    fontFeatures: tabularFigures,
+                Expanded(
+                  child: Text(
+                    '已记 $recordedCount 天',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w500,
+                      color: colors.text3,
+                      fontFeatures: tabularFigures,
+                    ),
                   ),
                 ),
-                const Spacer(),
                 Pressable(
                   onTap: widget.onOpenDetail,
                   shape: Radii.shape(8),
@@ -1328,34 +1392,36 @@ class _SwipeableCalendarState extends State<_SwipeableCalendar> {
           const SizedBox(height: 8),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 12),
-            child: Row(
+            child: Wrap(
+              spacing: 8,
+              runSpacing: 5,
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
               children: [
-                if (!kHoursOnly) ...[
-                  _CalendarLegendDot(color: colors.income, label: '收入'),
-                  const SizedBox(width: 8),
-                  _CalendarLegendDot(color: colors.expense, label: '支出'),
-                  const SizedBox(width: 8),
-                  _CalendarLegendDot(
-                    color: colors.income,
-                    label: '已结算',
-                    pill: true,
-                  ),
-                  const SizedBox(width: 8),
-                ],
-                _CalendarLegendDot(
-                  color: colors.warning,
-                  label: context.unit.id == 'hours' ? '加班' : '超额',
-                  pill: true,
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 5,
+                  children: [
+                    if (!kHoursOnly) ...[
+                      _CalendarLegendDot(color: colors.income, label: '收入'),
+                      _CalendarLegendDot(color: colors.expense, label: '支出'),
+                      _CalendarLegendDot(
+                        color: colors.income,
+                        label: '已结算',
+                        pill: true,
+                      ),
+                    ],
+                    _CalendarLegendDot(
+                      color: colors.warning,
+                      label: context.unit.id == 'hours' ? '加班' : '超额',
+                      pill: true,
+                    ),
+                  ],
                 ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    '左右滑动切月 · 长按快记',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    textAlign: TextAlign.right,
-                    style: TextStyle(fontSize: 10.5, color: colors.text3),
-                  ),
+                Text(
+                  '左右滑动切月 · 长按快记',
+                  textAlign: TextAlign.right,
+                  style: TextStyle(fontSize: 10.5, color: colors.text3),
                 ),
               ],
             ),
@@ -1523,12 +1589,16 @@ class _CalendarCell extends StatelessWidget {
 
     final BorderSide cellSide = isSelected
         ? BorderSide(
-            color: colors.primary.withValues(alpha: colors.isDark ? 0.72 : 0.58),
+            color: colors.primary.withValues(
+              alpha: colors.isDark ? 0.72 : 0.58,
+            ),
             width: 1.35,
           )
         : isToday
         ? BorderSide(
-            color: colors.primary.withValues(alpha: colors.isDark ? 0.42 : 0.32),
+            color: colors.primary.withValues(
+              alpha: colors.isDark ? 0.42 : 0.32,
+            ),
             width: 0.95,
           )
         : BorderSide.none;
@@ -1538,6 +1608,15 @@ class _CalendarCell extends StatelessWidget {
       button: true,
       selected: isSelected,
       label: '${day.day}日',
+      value: [
+        if (isToday) '今天',
+        if (isFuture) '未来日期',
+        if (isRest) '休息日',
+        if (hasWorkHours) '${formatHoursValue(hours)}${context.unit.name}',
+        if (isSettled) '已结算',
+        if (!kHoursOnly && income > 0) '收入${formatAmount(income)}元',
+        if (!kHoursOnly && expense > 0) '支出${formatAmount(expense)}元',
+      ].join('，'),
       onTap: onTap,
       excludeSemantics: true,
       child: GestureDetector(
@@ -2230,6 +2309,7 @@ class _DayEditorSheetState extends ConsumerState<DayEditorSheet> {
   }
 
   void _save() {
+    if (_submitted || ModalRoute.isCurrentOf(context) == false) return;
     final parsed = parseHoursInput(_hours.text);
     if (parsed is! HoursInputOk) {
       setState(() => _error = (parsed as HoursInputError).message);
@@ -2276,6 +2356,7 @@ class _DayEditorSheetState extends ConsumerState<DayEditorSheet> {
           fixedPay: fixedPay,
           settled: pay > 0 && _settled,
         );
+    ref.read(selectedMonthProvider.notifier).setMonth(_date.substring(0, 7));
     HapticFeedback.mediumImpact();
     _submitted = true;
     Navigator.of(context).pop();

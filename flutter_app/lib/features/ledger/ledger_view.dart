@@ -14,8 +14,10 @@ import '../../core/theme_tokens.dart';
 import '../../data/constants.dart';
 import '../../data/dates.dart';
 import '../../data/ledger.dart';
+import '../../data/ledger_search.dart';
 import '../../data/models.dart';
 import '../../data/wage_entries.dart';
+import '../../platform/back_navigation.dart';
 import '../../state/app_controller.dart';
 import '../../ui/date_wheel.dart';
 import '../../ui/dialog.dart';
@@ -33,7 +35,9 @@ import 'category_manager.dart';
 
 /// 账本页：月份切换与工时页统一 + 收支汇总 + 预算进度 + 按日分组流水。
 class LedgerView extends ConsumerStatefulWidget {
-  const LedgerView({super.key});
+  const LedgerView({super.key, this.backNavigation});
+
+  final BackNavigation? backNavigation;
 
   @override
   ConsumerState<LedgerView> createState() => _LedgerViewState();
@@ -50,10 +54,50 @@ class _LedgerViewState extends ConsumerState<LedgerView> {
 
   @override
   void dispose() {
+    widget.backNavigation?.unregister(this);
     _search.dispose();
     _undoTimer?.cancel();
     _searchTimer?.cancel();
     super.dispose();
+  }
+
+  void _openSearch() {
+    if (_searching) return;
+    widget.backNavigation?.register(this, _dismissSearch);
+    setState(() => _searching = true);
+    // 从长流水中间发起搜索时，首个结果和筛选小计必须可见。
+    final scroll = PrimaryScrollController.maybeOf(context);
+    if (scroll == null || !scroll.hasClients) return;
+    if (MediaQuery.disableAnimationsOf(context)) {
+      scroll.jumpTo(0);
+    } else {
+      unawaited(
+        scroll.animateTo(0, duration: Timings.fast, curve: Curves2.out),
+      );
+    }
+  }
+
+  bool _dismissSearch() {
+    if (!_searching) return false;
+    _resetSearch();
+    return true;
+  }
+
+  void _resetSearch({bool stayOpen = false, bool clearFilter = false}) {
+    _searchTimer?.cancel();
+    _search.clear();
+    if (!stayOpen) widget.backNavigation?.unregister(this);
+    setState(() {
+      _searchQuery = '';
+      _searching = stayOpen;
+      if (clearFilter) _categoryFilter = '';
+    });
+  }
+
+  void _clearFilters() => _resetSearch(clearFilter: true);
+
+  void _selectFilter(String key) {
+    setState(() => _categoryFilter = _categoryFilter == key ? '' : key);
   }
 
   void _onSearchChanged(String value) {
@@ -226,7 +270,6 @@ class _LedgerViewState extends ConsumerState<LedgerView> {
   @override
   Widget build(BuildContext context) {
     final month = ref.watch(selectedMonthProvider);
-    final allEntries = ref.watch(entriesProvider);
     final recordsByDate = ref.watch(recordsByDateProvider);
     final monthLedger = ref.watch(currentMonthLedgerViewDataProvider);
     final settings = maybeWatchSettings(ref);
@@ -239,32 +282,8 @@ class _LedgerViewState extends ConsumerState<LedgerView> {
     final budgetTargets = ref.watch(budgetTargetsProvider);
     final budget = budgetTargets.monthlyExpenseBudget;
     final keyword = _searchQuery;
-    final baseEntries = getLedgerMonthEntries(allEntries, month);
-    final filteredByCategory = baseEntries.where((entry) {
-      if (_categoryFilter.isEmpty) return true;
-      if (_categoryFilter.startsWith('type:')) {
-        return entry.type ==
-            parseLedgerType(_categoryFilter.substring('type:'.length));
-      }
-      if (_categoryFilter.startsWith('cat:')) {
-        final rest = _categoryFilter.substring('cat:'.length);
-        final split = rest.indexOf(':');
-        if (split <= 0) return true;
-        final type = parseLedgerType(rest.substring(0, split));
-        final name = rest.substring(split + 1);
-        return entry.type == type && entry.category == name;
-      }
-      return true;
-    });
-    final monthEntries = filteredByCategory.where((entry) {
-      if (keyword.isEmpty) return true;
-      final normalizedKeyword = keyword.toLowerCase();
-      final dateKeyword = keyword.replaceAll('-', '');
-      return entry.category.toLowerCase().contains(normalizedKeyword) ||
-          entry.remark.toLowerCase().contains(normalizedKeyword) ||
-          entry.date.replaceAll('-', '').contains(dateKeyword) ||
-          formatAmount(entry.amount).contains(keyword);
-    }).toList();
+    final baseEntries = ref.watch(currentMonthTimelineProvider);
+    final search = keyword.isEmpty ? null : LedgerSearch(keyword);
 
     final seenCategories = <String>{};
     final categoryChips = <({String key, String label, LedgerType? type})>[];
@@ -283,12 +302,8 @@ class _LedgerViewState extends ConsumerState<LedgerView> {
 
     final today = todayISO();
     final yesterday = shiftDate(today, -1);
-    final todayEntries = month == currentMonthKey()
-        ? (monthLedger.entriesByDate[today] ?? const <LedgerEntry>[])
-        : [
-            for (final entry in allEntries)
-              if (entry.date == today) entry,
-          ];
+    final todayEntries =
+        monthLedger.entriesByDate[today] ?? const <LedgerEntry>[];
     var todayIncome = 0.0;
     var todayExpense = 0.0;
     for (final entry in todayEntries) {
@@ -304,7 +319,17 @@ class _LedgerViewState extends ConsumerState<LedgerView> {
     final entriesByDate = <String, List<LedgerEntry>>{};
     var filteredIncome = 0.0;
     var filteredExpense = 0.0;
-    for (final entry in monthEntries) {
+    var matchCount = 0;
+    for (final entry in baseEntries) {
+      if (_categoryFilter.isNotEmpty) {
+        final type = ledgerTypeValue(entry.type);
+        if (_categoryFilter != 'type:$type' &&
+            _categoryFilter != 'cat:$type:${entry.category}') {
+          continue;
+        }
+      }
+      if (search != null && !search.matches(entry)) continue;
+      matchCount++;
       if (entry.type == LedgerType.income) {
         filteredIncome += entry.amount;
       } else {
@@ -319,9 +344,13 @@ class _LedgerViewState extends ConsumerState<LedgerView> {
     final hasActiveFilter = _categoryFilter.isNotEmpty || keyword.isNotEmpty;
 
     final bottomPad = MediaQuery.paddingOf(context).bottom;
+    final listInset = pageBottomInset(context);
     final disable = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
     // 撤销条停在悬浮 Dock 之上；Dock 圆钮已承担新增入口，页面内不再有第二个加号。
-    final dockClearance = math.max(14.0, bottomPad + 8.0) + 60 + 16;
+    final dockClearance = math.max(
+      math.max(14.0, bottomPad + 8.0) + 60 + 16,
+      MediaQuery.viewInsetsOf(context).bottom + Gaps.sm,
+    );
 
     Widget buildScaffold(BuildContext context) => LiquidBackdropScaffold(
       body: CustomScrollView(
@@ -341,7 +370,7 @@ class _LedgerViewState extends ConsumerState<LedgerView> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  if (month != currentMonthKey()) ...[
+                  if (!_searching && month != currentMonthKey()) ...[
                     Padding(
                       padding: const EdgeInsets.symmetric(horizontal: Gaps.lg),
                       child: _LedgerPastMonthBanner(
@@ -353,41 +382,75 @@ class _LedgerViewState extends ConsumerState<LedgerView> {
                     ),
                     const SizedBox(height: Gaps.sm),
                   ],
-                  // 首进错峰：结余卡先落位，筛选行与空态依次浮入。
-                  // 只包区块级 widget，明细 SliverList 的每一行绝不包。
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: Gaps.lg),
-                    child: RepaintBoundary(
-                      child: RevealOnMount(
-                        delay: Duration.zero,
-                        child: _BalanceSummaryCard(
-                          month: month,
-                          summary: summary,
-                          budget: budget,
-                          budgetTargets: budgetTargets,
-                          activeTypeFilter: _categoryFilter == 'type:income'
-                              ? LedgerType.income
-                              : _categoryFilter == 'type:expense'
-                              ? LedgerType.expense
-                              : null,
-                          entryCount: baseEntries.length,
-                          todayCount: todayEntries.length,
-                          todayIncome: todayIncome,
-                          todayExpense: todayExpense,
-                          onSelectTypeFilter: (type) {
-                            HapticFeedback.selectionClick();
-                            final target = type == LedgerType.income
-                                ? 'type:income'
-                                : 'type:expense';
-                            setState(() {
-                              _categoryFilter =
-                                  _categoryFilter == target ? '' : target;
-                            });
-                          },
-                          onOpenBudget: () => showBudgetPanel(context),
-                        ),
-                      ),
+                  // 搜索时收起月概览，让键盘上方留给命中的流水。
+                  MotionSize(
+                    duration: motionDuration(
+                      Timings.base,
+                      disableAnimations: disable,
                     ),
+                    child: _searching
+                        ? Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: Gaps.lg,
+                            ),
+                            child: Wrap(
+                              spacing: Gaps.sm,
+                              runSpacing: 4,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                Text(
+                                  formatMonthLabel(month),
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w600,
+                                    color: context.colors.text2,
+                                  ),
+                                ),
+                                if (keyword.isEmpty)
+                                  Text(
+                                    '用空格组合关键词，如「餐饮 午饭」',
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      color: context.colors.text3,
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          )
+                        : Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: Gaps.lg,
+                            ),
+                            child: RepaintBoundary(
+                              child: RevealOnMount(
+                                delay: Duration.zero,
+                                child: _BalanceSummaryCard(
+                                  month: month,
+                                  summary: summary,
+                                  budget: budget,
+                                  budgetTargets: budgetTargets,
+                                  activeTypeFilter:
+                                      _categoryFilter == 'type:income'
+                                      ? LedgerType.income
+                                      : _categoryFilter == 'type:expense'
+                                      ? LedgerType.expense
+                                      : null,
+                                  entryCount: baseEntries.length,
+                                  todayCount: todayEntries.length,
+                                  todayIncome: todayIncome,
+                                  todayExpense: todayExpense,
+                                  onSelectTypeFilter: (type) {
+                                    HapticFeedback.selectionClick();
+                                    final target = type == LedgerType.income
+                                        ? 'type:income'
+                                        : 'type:expense';
+                                    _selectFilter(target);
+                                  },
+                                  onOpenBudget: () => showBudgetPanel(context),
+                                ),
+                              ),
+                            ),
+                          ),
                   ),
                   const SizedBox(height: Gaps.cardGap),
                   RevealOnMount(
@@ -426,10 +489,8 @@ class _LedgerViewState extends ConsumerState<LedgerView> {
                                       ).icon,
                                 selected:
                                     _categoryFilter == filterChips[index].key,
-                                onTap: () => setState(
-                                  () =>
-                                      _categoryFilter = filterChips[index].key,
-                                ),
+                                onTap: () =>
+                                    _selectFilter(filterChips[index].key),
                               ),
                             ),
                           ],
@@ -437,23 +498,15 @@ class _LedgerViewState extends ConsumerState<LedgerView> {
                       ),
                     ),
                   ),
-                  if (hasActiveFilter && monthEntries.isNotEmpty) ...[
+                  if (hasActiveFilter && matchCount > 0) ...[
                     const SizedBox(height: Gaps.sm),
                     Padding(
                       padding: const EdgeInsets.symmetric(horizontal: Gaps.lg),
                       child: _FilteredSubtotalBar(
-                        count: monthEntries.length,
+                        count: matchCount,
                         income: filteredIncome,
                         expense: filteredExpense,
-                        onClear: () {
-                          _searchTimer?.cancel();
-                          _search.clear();
-                          setState(() {
-                            _categoryFilter = '';
-                            _searchQuery = '';
-                            _searching = false;
-                          });
-                        },
+                        onClear: _clearFilters,
                       ),
                     ),
                   ],
@@ -461,20 +514,15 @@ class _LedgerViewState extends ConsumerState<LedgerView> {
               ),
             ),
           ),
-          if (monthEntries.isEmpty)
+          if (matchCount == 0)
             SliverPadding(
-              padding: EdgeInsets.fromLTRB(
-                Gaps.lg,
-                0,
-                Gaps.lg,
-                pageBottomInset(context),
-              ),
+              padding: EdgeInsets.fromLTRB(Gaps.lg, 0, Gaps.lg, listInset),
               sliver: SliverToBoxAdapter(
                 child: RevealOnMount(
                   delay: Timings.micro,
                   child: GlassCard(
                     padding: const EdgeInsets.fromLTRB(18, 22, 18, 20),
-                    child: baseEntries.isEmpty
+                    child: baseEntries.isEmpty && !hasActiveFilter
                         ? _LedgerQuickStartEmpty(
                             monthLabel: formatMonthLabel(month),
                             unitQuantity: context.unit.quantity,
@@ -492,15 +540,7 @@ class _LedgerViewState extends ConsumerState<LedgerView> {
                             description: '换个关键词或筛选条件试试',
                             action: GhostButton(
                               label: '清除筛选',
-                              onPressed: () {
-                                _searchTimer?.cancel();
-                                _search.clear();
-                                setState(() {
-                                  _categoryFilter = '';
-                                  _searchQuery = '';
-                                  _searching = false;
-                                });
-                              },
+                              onPressed: _clearFilters,
                             ),
                           ),
                   ),
@@ -509,12 +549,7 @@ class _LedgerViewState extends ConsumerState<LedgerView> {
             )
           else
             SliverPadding(
-              padding: EdgeInsets.fromLTRB(
-                Gaps.lg,
-                0,
-                Gaps.lg,
-                pageBottomInset(context),
-              ),
+              padding: EdgeInsets.fromLTRB(Gaps.lg, 0, Gaps.lg, listInset),
               sliver: SliverList.builder(
                 itemCount: groupedDates.length,
                 itemBuilder: (context, index) {
@@ -587,14 +622,16 @@ class _LedgerViewState extends ConsumerState<LedgerView> {
             title: '账本',
             searching: _searching,
             controller: _search,
-            hintText: '搜索分类、备注、金额或日期',
-            onSearchingChanged: (value) => setState(() => _searching = value),
-            onQueryChanged: _onSearchChanged,
-            onClearQuery: () {
-              _searchTimer?.cancel();
-              _search.clear();
-              setState(() => _searchQuery = '');
+            hintText: '分类、备注、金额、日期或心情',
+            onSearchingChanged: (value) {
+              if (value) {
+                _openSearch();
+              } else {
+                _dismissSearch();
+              }
             },
+            onQueryChanged: _onSearchChanged,
+            onClearQuery: () => _resetSearch(stayOpen: true),
             idleActionCluster: GlassActionGroup(
               height: 44,
               children: [
@@ -616,10 +653,7 @@ class _LedgerViewState extends ConsumerState<LedgerView> {
                 GlassGroupIconAction(
                   icon: Icons.search_rounded,
                   tooltip: '搜索',
-                  onTap: () {
-                    HapticFeedback.selectionClick();
-                    setState(() => _searching = true);
-                  },
+                  onTap: _openSearch,
                 ),
                 GlassMenuButton(
                   clustered: true,
@@ -659,13 +693,7 @@ class _LedgerViewState extends ConsumerState<LedgerView> {
                         label: '清除筛选',
                         icon: Icons.filter_alt_off_rounded,
                         dividerBefore: true,
-                        onSelected: () => setState(() {
-                          _searchTimer?.cancel();
-                          _categoryFilter = '';
-                          _search.clear();
-                          _searchQuery = '';
-                          _searching = false;
-                        }),
+                        onSelected: _clearFilters,
                       ),
                   ],
                 ),
@@ -750,14 +778,8 @@ class _BalanceSummaryCard extends StatelessWidget {
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
           colors: colors.isDark
-              ? [
-                  Color.lerp(colors.card, Colors.white, 0.03)!,
-                  colors.card,
-                ]
-              : [
-                  Colors.white,
-                  Color.lerp(Colors.white, glowTone, 0.03)!,
-                ],
+              ? [Color.lerp(colors.card, Colors.white, 0.03)!, colors.card]
+              : [Colors.white, Color.lerp(Colors.white, glowTone, 0.03)!],
         ),
         shadows: context.shadows,
       ),
@@ -806,7 +828,7 @@ class _BalanceSummaryCard extends StatelessWidget {
                           Expanded(
                             child: Text(
                               statusText,
-                              maxLines: 1,
+                              maxLines: 2,
                               overflow: TextOverflow.ellipsis,
                               textAlign: TextAlign.right,
                               style: TextStyle(
@@ -904,38 +926,35 @@ class _BalanceSummaryCard extends StatelessWidget {
                           ? Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Row(
+                                Wrap(
+                                  alignment: WrapAlignment.spaceBetween,
+                                  crossAxisAlignment: WrapCrossAlignment.center,
+                                  spacing: 8,
+                                  runSpacing: 4,
                                   children: [
-                                    Expanded(
-                                      child: Text(
-                                        overBudget
-                                            ? '已超预算 ${formatAmount(summary.expense - budget, withSymbol: true)}'
-                                            : '支出预算已用 ${((summary.expense / budget) * 100).round()}%',
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: TextStyle(
-                                          fontSize: 12,
-                                          fontWeight: FontWeight.w500,
-                                          color: overBudget
-                                              ? colors.expense
-                                              : colors.text2,
-                                          fontFeatures: tabularFigures,
-                                        ),
+                                    Text(
+                                      overBudget
+                                          ? '已超预算 ${formatAmount(summary.expense - budget, withSymbol: true)}'
+                                          : '支出预算已用 ${((summary.expense / budget) * 100).round()}%',
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w500,
+                                        color: overBudget
+                                            ? colors.expense
+                                            : colors.text2,
+                                        fontFeatures: tabularFigures,
                                       ),
                                     ),
-                                    const SizedBox(width: 8),
-                                    Flexible(
-                                      child: FittedBox(
-                                        fit: BoxFit.scaleDown,
-                                        alignment: Alignment.centerRight,
-                                        child: Text(
-                                          '${formatAmount(summary.expense, withSymbol: true)} / ${formatAmount(budget, withSymbol: true)}',
-                                          maxLines: 1,
-                                          style: TextStyle(
-                                            fontSize: 11.5,
-                                            color: colors.text3,
-                                            fontFeatures: tabularFigures,
-                                          ),
+                                    FittedBox(
+                                      fit: BoxFit.scaleDown,
+                                      alignment: Alignment.centerRight,
+                                      child: Text(
+                                        '${formatAmount(summary.expense, withSymbol: true)} / ${formatAmount(budget, withSymbol: true)}',
+                                        maxLines: 1,
+                                        style: TextStyle(
+                                          fontSize: 11.5,
+                                          color: colors.text3,
+                                          fontFeatures: tabularFigures,
                                         ),
                                       ),
                                     ),
@@ -1104,7 +1123,7 @@ class _SideMetric extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = context.colors;
     final disable = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
-    final valueColor = value == 0 ? colors.text3 : colors.text;
+    final valueColor = colors.text;
     final shape = Radii.shape(Radii.md);
     return Pressable(
       onTap: onTap,
@@ -1230,11 +1249,7 @@ class _LedgerQuickStartEmpty extends StatelessWidget {
         Text(
           '记录日常收支，或从$unitQuantity页结算工资',
           textAlign: TextAlign.center,
-          style: TextStyle(
-            fontSize: 12.5,
-            height: 1.45,
-            color: colors.text3,
-          ),
+          style: TextStyle(fontSize: 12.5, height: 1.45, color: colors.text3),
         ),
         const SizedBox(height: 16),
         Wrap(
@@ -1290,11 +1305,7 @@ class _LedgerQuickStartEmpty extends StatelessWidget {
           ],
         ),
         const SizedBox(height: 16),
-        PrimaryButton(
-          label: '记一笔',
-          icon: Icons.add_rounded,
-          onPressed: onAdd,
-        ),
+        PrimaryButton(label: '记一笔', icon: Icons.add_rounded, onPressed: onAdd),
       ],
     );
   }
@@ -1332,7 +1343,7 @@ class _FilterChipPill extends StatelessWidget {
             disableAnimations:
                 MediaQuery.maybeDisableAnimationsOf(context) ?? false,
           ),
-          curve: LiquidSprings.snappyCurve,
+          curve: Curves2.out,
           padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 7),
           decoration: ShapeDecoration(
             color: selected ? null : colors.card,
@@ -1463,12 +1474,13 @@ class _FilteredSubtotalBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = context.colors;
     final parts = <String>[
-      '共 $count 笔',
       if (income > 0) '收 ${formatAmount(income, withSymbol: true)}',
       if (expense > 0) '支 ${formatAmount(expense, withSymbol: true)}',
     ];
+    final balance = roundMoney(income - expense);
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      key: const ValueKey('ledger-subtotal'),
+      padding: const EdgeInsets.fromLTRB(12, 7, 6, 7),
       decoration: ShapeDecoration(
         color: colors.card,
         shape: Radii.shape(Radii.md)
@@ -1476,18 +1488,53 @@ class _FilteredSubtotalBar extends StatelessWidget {
       ),
       child: Row(
         children: [
-          Icon(Icons.filter_list_rounded, size: 15, color: colors.primary),
-          const SizedBox(width: 7),
           Expanded(
-            child: Text(
-              parts.join(' · '),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: 12.5,
-                fontWeight: FontWeight.w500,
-                color: colors.text2,
-                fontFeatures: tabularFigures,
+            child: Semantics(
+              liveRegion: true,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Wrap(
+                    spacing: 10,
+                    runSpacing: 3,
+                    children: [
+                      Text(
+                        '共 $count 笔',
+                        style: TextStyle(
+                          fontSize: 13,
+                          color: colors.text,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      if (parts.length > 1)
+                        Text(
+                          '净额 ${formatAmount(balance, withSymbol: true)}',
+                          style: TextStyle(
+                            fontSize: 13,
+                            color: balance < 0 ? colors.expense : colors.text,
+                            fontWeight: FontWeight.w600,
+                            fontFeatures: tabularFigures,
+                          ),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 3),
+                  Wrap(
+                    spacing: 12,
+                    runSpacing: 2,
+                    children: [
+                      for (final part in parts)
+                        Text(
+                          part,
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: colors.text2,
+                            fontFeatures: tabularFigures,
+                          ),
+                        ),
+                    ],
+                  ),
+                ],
               ),
             ),
           ),
@@ -1495,8 +1542,10 @@ class _FilteredSubtotalBar extends StatelessWidget {
             onTap: onClear,
             shape: Radii.pillShape,
             pressedScale: 0.92,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+            child: Container(
+              alignment: Alignment.center,
+              constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+              padding: const EdgeInsets.symmetric(horizontal: 6),
               child: Text(
                 '清除',
                 style: TextStyle(
@@ -1564,58 +1613,71 @@ class _DateGroupSection extends StatelessWidget {
           children: [
             Padding(
               padding: const EdgeInsets.fromLTRB(4, 0, 4, 6),
-              child: Row(
+              child: Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 8,
+                runSpacing: 4,
                 children: [
-                  if (relativeTag != null) ...[
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 6.5,
-                        vertical: 2,
-                      ),
-                      decoration: ShapeDecoration(
-                        color: date == today ? colors.primary : colors.block,
-                        shape: Radii.shape(6),
-                      ),
-                      child: Text(
-                        relativeTag,
-                        style: TextStyle(
-                          fontSize: 10.5,
-                          fontWeight: FontWeight.w600,
-                          color: date == today
-                              ? colors.onPrimary
-                              : colors.text2,
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (relativeTag != null) ...[
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6.5,
+                            vertical: 2,
+                          ),
+                          decoration: ShapeDecoration(
+                            color: date == today
+                                ? colors.primary
+                                : colors.block,
+                            shape: Radii.shape(6),
+                          ),
+                          child: Text(
+                            relativeTag,
+                            style: TextStyle(
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w600,
+                              color: date == today
+                                  ? colors.onPrimary
+                                  : colors.text2,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                      ],
+                      Flexible(
+                        child: Text(
+                          '${formatDateLabel(date)} · $weekday',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: colors.text2,
+                            letterSpacing: 0,
+                          ),
                         ),
                       ),
-                    ),
-                    const SizedBox(width: 6),
-                  ],
-                  Flexible(
-                    child: Text(
-                      '${formatDateLabel(date)} · $weekday',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                        color: colors.text2,
-                        letterSpacing: 0,
-                      ),
-                    ),
+                    ],
                   ),
-                  const SizedBox(width: 8),
-                  Flexible(
-                    child: Text(
-                      summaryParts.join(' · '),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      textAlign: TextAlign.right,
-                      style: TextStyle(
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w500,
-                        color: colors.text3,
-                        fontFeatures: tabularFigures,
-                      ),
-                    ),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 2,
+                    children: [
+                      for (final part in summaryParts)
+                        Text(
+                          part,
+                          textAlign: TextAlign.right,
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w500,
+                            color: colors.text3,
+                            fontFeatures: tabularFigures,
+                          ),
+                        ),
+                    ],
                   ),
                 ],
               ),
@@ -1790,7 +1852,9 @@ class _EntryRow extends StatelessWidget {
         label:
             '${entry.category}，${isIncome ? '收入' : '支出'} '
             '${formatAmount(entry.amount)}，${formatDateLabel(entry.date)}'
-            '${managed ? '，由结算自动生成' : ''}',
+            '${managed ? '，由结算自动生成' : ''}'
+            '${entry.remark.isEmpty ? '' : '，${entry.remark}'}'
+            '${entry.mood == null ? '' : '，${expenseMoodLabel(entry.mood!)}'}',
         onTap: onTap,
         customSemanticsActions: {
           CustomSemanticsAction(label: deleteLabel): onDelete,
@@ -1806,6 +1870,7 @@ class _EntryRow extends StatelessWidget {
             child: Padding(
               padding: const EdgeInsets.symmetric(vertical: 10),
               child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   EntityIcon(
                     iconKey:
@@ -1822,22 +1887,22 @@ class _EntryRow extends StatelessWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Row(
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 2,
+                          crossAxisAlignment: WrapCrossAlignment.center,
                           children: [
-                            Flexible(
-                              child: Text(
-                                entry.category,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontSize: 14.5,
-                                  fontWeight: FontWeight.w600,
-                                  color: colors.text,
-                                ),
+                            Text(
+                              entry.category,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 14.5,
+                                fontWeight: FontWeight.w600,
+                                color: colors.text,
                               ),
                             ),
                             if (managed) ...[
-                              const SizedBox(width: 6),
                               Container(
                                 padding: const EdgeInsets.symmetric(
                                   horizontal: 5,
@@ -1857,7 +1922,6 @@ class _EntryRow extends StatelessWidget {
                                 ),
                               ),
                             ] else if (!isIncome && entry.mood != null) ...[
-                              const SizedBox(width: 6),
                               _MoodTinyBadge(mood: entry.mood!),
                             ],
                           ],
@@ -1882,29 +1946,41 @@ class _EntryRow extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(width: 10),
-                  Text.rich(
-                    TextSpan(
-                      children: [
+                  ConstrainedBox(
+                    constraints: BoxConstraints(
+                      maxWidth: MediaQuery.sizeOf(context).width * 0.42,
+                    ),
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerRight,
+                      child: Text.rich(
                         TextSpan(
-                          text: isIncome ? '+¥' : '-¥',
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w500,
-                            color: isIncome
-                                ? colors.income.withValues(alpha: 0.85)
-                                : colors.text2,
-                          ),
+                          children: [
+                            TextSpan(
+                              text: isIncome ? '+¥' : '-¥',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w500,
+                                color: isIncome
+                                    ? colors.income.withValues(alpha: 0.85)
+                                    : colors.text2,
+                              ),
+                            ),
+                            TextSpan(
+                              text: formatAmount(
+                                entry.amount,
+                                withSymbol: false,
+                              ),
+                              style: TextStyle(
+                                fontSize: 15.5,
+                                fontWeight: FontWeight.w700,
+                                color: isIncome ? colors.income : colors.text,
+                                fontFeatures: tabularFigures,
+                              ),
+                            ),
+                          ],
                         ),
-                        TextSpan(
-                          text: formatAmount(entry.amount, withSymbol: false),
-                          style: TextStyle(
-                            fontSize: 15.5,
-                            fontWeight: FontWeight.w700,
-                            color: isIncome ? colors.income : colors.text,
-                            fontFeatures: tabularFigures,
-                          ),
-                        ),
-                      ],
+                      ),
                     ),
                   ),
                 ],
@@ -2041,9 +2117,8 @@ class _LedgerEditorSheetState extends ConsumerState<LedgerEditorSheet> {
   }
 
   bool _rejects(String next) {
-    if (next.length > 9) return true;
     final dot = next.indexOf('.');
-    return dot >= 0 && next.length - dot - 1 > 2;
+    return dot < 0 ? next.length > 9 : dot > 9 || next.length - dot - 1 > 2;
   }
 
   void _pressDigit(String digit) {
@@ -2100,7 +2175,9 @@ class _LedgerEditorSheetState extends ConsumerState<LedgerEditorSheet> {
         final accum = _accum;
         _op = null;
         _accum = null;
-        _operand = (accum == null || accum <= 0) ? '' : formatAmountInput(accum);
+        _operand = (accum == null || accum <= 0)
+            ? ''
+            : formatAmountInput(accum);
       }
     });
   }
@@ -2116,6 +2193,15 @@ class _LedgerEditorSheetState extends ConsumerState<LedgerEditorSheet> {
   }
 
   void _save() {
+    if (_submitted || ModalRoute.isCurrentOf(context) == false) return;
+    if (!isValidDateISO(_date) || _date.compareTo(todayISO()) > 0) {
+      setState(() => _error = '请选择今天或更早的日期');
+      return;
+    }
+    if (_op != null && _operand.isEmpty) {
+      setState(() => _error = '请补全算式，或退格取消运算');
+      return;
+    }
     final parsed = parseAmountInput(_amountText);
     if (parsed is! AmountInputOk) {
       setState(() => _error = (parsed as AmountInputError).message);
@@ -2179,88 +2265,97 @@ class _LedgerEditorSheetState extends ConsumerState<LedgerEditorSheet> {
     final categories = getAvailableLedgerCategories(
       _type,
       customCategories,
-      extraCategory: widget.entry?.type == _type ? widget.entry?.category : null,
+      extraCategory: widget.entry?.type == _type
+          ? widget.entry?.category
+          : null,
     );
     final expression = _op == null
         ? ''
         : '${formatAmountInput(_accum ?? 0)} $_op';
 
     Widget buildSheet(BuildContext context) => SheetScaffold(
-        title: widget.entry == null ? '记一笔' : '编辑账目',
-        guard: () => _isDirty && !_submitted,
-        // 固定头部：分段 + 大号金额 + 单行快捷金额，永远不被列表滚动挤压。
-        header: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Segmented<LedgerType>(
-              values: const [LedgerType.expense, LedgerType.income],
-              selected: _type,
-              labelOf: (type) => type == LedgerType.expense ? '支出' : '收入',
-              onChanged: (type) => setState(() {
-                _type = type;
-                _category = defaultCategoriesOf(type).first;
-                if (type == LedgerType.income) _mood = null;
-              }),
+      title: widget.entry == null ? '记一笔' : '编辑账目',
+      maxHeightFactor: MediaQuery.sizeOf(context).height < 740 ? 0.96 : 0.88,
+      guard: () => _isDirty && !_submitted,
+      // 常规屏固定金额，短屏由 SheetScaffold 将其与分类并入同一滚动区域。
+      header: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Segmented<LedgerType>(
+            values: const [LedgerType.expense, LedgerType.income],
+            selected: _type,
+            labelOf: (type) => type == LedgerType.expense ? '支出' : '收入',
+            onChanged: (type) => setState(() {
+              _type = type;
+              _category = defaultCategoriesOf(type).first;
+              if (type == LedgerType.income) _mood = null;
+            }),
+          ),
+          const SizedBox(height: Gaps.md),
+          _AmountDisplay(
+            operand: _operand,
+            expression: expression,
+            result: _amountText,
+          ),
+          if (_error != null) ...[
+            const SizedBox(height: Gaps.xs),
+            Text(
+              _error!,
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 12.5, color: colors.expense),
             ),
-            const SizedBox(height: Gaps.md),
-            _AmountDisplay(operand: _operand, expression: expression),
-            if (_error != null) ...[
-              const SizedBox(height: Gaps.xs),
-              Text(
-                _error!,
-                textAlign: TextAlign.center,
-                style: TextStyle(fontSize: 12.5, color: colors.expense),
-              ),
-            ],
+          ],
+          const SizedBox(height: Gaps.sm),
+          QuickChipStrip(
+            values: const [10, 20, 50, 100, 200, 500],
+            onSelect: _applyQuickAmount,
+          ),
+        ],
+      ),
+      // 始终保留 _EditorToolbar 在 footer 中，备注聚焦时只收起内置数字键盘，
+      // 绝不卸载备注输入框本身。
+      footer: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          _EditorToolbar(
+            date: _date,
+            remarkController: _remark,
+            remarkFocus: _remarkFocus,
+            remarkFocused: _remarkFocused,
+            onPickDate: _pickDate,
+            isExpense: _type == LedgerType.expense,
+            mood: _mood,
+            onMoodChanged: (next) {
+              HapticFeedback.selectionClick();
+              setState(() => _mood = _mood == next ? null : next);
+            },
+          ),
+          // 输入法收起是异步的。等可视区域恢复再放回数字键盘，避免两副键盘叠在一起。
+          if (!_remarkFocused &&
+              MediaQuery.viewInsetsOf(context).bottom == 0) ...[
             const SizedBox(height: Gaps.sm),
-            QuickChipStrip(
-              values: const [10, 20, 50, 100, 200, 500],
-              onSelect: _applyQuickAmount,
+            _AmountKeypad(
+              onDigit: _pressDigit,
+              onDot: _pressDot,
+              onOperator: _pressOperator,
+              onBackspace: _pressBackspace,
+              onConfirm: _save,
             ),
           ],
-        ),
-        // 始终保留 _EditorToolbar 在 footer 中，备注聚焦时只收起内置数字键盘，
-        // 绝不卸载备注输入框本身。
-        footer: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            _EditorToolbar(
-              date: _date,
-              remarkController: _remark,
-              remarkFocus: _remarkFocus,
-              remarkFocused: _remarkFocused,
-              onPickDate: _pickDate,
-              isExpense: _type == LedgerType.expense,
-              mood: _mood,
-              onMoodChanged: (next) {
-                HapticFeedback.selectionClick();
-                setState(() => _mood = _mood == next ? null : next);
-              },
-            ),
-            if (!_remarkFocused) ...[
-              const SizedBox(height: Gaps.sm),
-              _AmountKeypad(
-                onDigit: _pressDigit,
-                onDot: _pressDot,
-                onOperator: _pressOperator,
-                onBackspace: _pressBackspace,
-                onConfirm: _save,
-              ),
-            ],
-          ],
-        ),
-        child: _CategoryGrid(
-          categories: categories,
-          selected: _category,
-          iconKeyOf: (category) => _iconKeyOf(settings, category),
-          onSelect: (category) {
-            HapticFeedback.selectionClick();
-            setState(() => _category = category);
-          },
-          onManage: () => showCategoryManager(context),
-        ),
-      );
+        ],
+      ),
+      child: _CategoryGrid(
+        categories: categories,
+        selected: _category,
+        iconKeyOf: (category) => _iconKeyOf(settings, category),
+        onSelect: (category) {
+          HapticFeedback.selectionClick();
+          setState(() => _category = category);
+        },
+        onManage: () => showCategoryManager(context),
+      ),
+    );
     if (settings == null) return buildSheet(context);
     return ListenableBuilder(
       listenable: settings,
@@ -2398,51 +2493,44 @@ class _EditorToolbar extends StatelessWidget {
           onSelect: onMoodChanged,
         );
 
-        if (remarkFocused) {
-          return Row(
-            children: [
-              remarkBox,
-              const SizedBox(width: 8),
-              donePill,
-            ],
-          );
-        }
-
-        if (!isExpense || inlineMood) {
-          return Row(
-            children: [
-              datePill,
-              const SizedBox(width: 6),
-              remarkBox,
-              if (inlineMood) ...[
-                const SizedBox(width: 6),
-                moodStrip,
-              ],
-            ],
-          );
-        }
         return Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Row(
               children: [
-                datePill,
-                const SizedBox(width: 6),
-                remarkBox,
-              ],
-            ),
-            const SizedBox(height: 6),
-            Row(
-              children: [
-                Text(
-                  '消费心情',
-                  style: TextStyle(fontSize: 11.5, color: colors.text3),
+                if (!remarkFocused) ...[datePill, const SizedBox(width: 6)],
+                KeyedSubtree(
+                  key: const ValueKey('remark-box'),
+                  child: remarkBox,
                 ),
-                const Spacer(),
-                moodStrip,
+                if (remarkFocused) ...[
+                  const SizedBox(width: 8),
+                  donePill,
+                ] else if (inlineMood) ...[
+                  const SizedBox(width: 6),
+                  moodStrip,
+                ],
               ],
             ),
+            if (!remarkFocused && isExpense && !inlineMood) ...[
+              const SizedBox(height: 6),
+              Row(
+                children: [
+                  if (constraints.maxWidth >= 270)
+                    Text(
+                      '消费心情',
+                      style: TextStyle(fontSize: 11.5, color: colors.text3),
+                    ),
+                  Expanded(
+                    child: Align(
+                      alignment: Alignment.centerRight,
+                      child: FittedBox(fit: BoxFit.scaleDown, child: moodStrip),
+                    ),
+                  ),
+                ],
+              ),
+            ],
           ],
         );
       },
@@ -2452,10 +2540,7 @@ class _EditorToolbar extends StatelessWidget {
 
 /// 支出备注行右侧的 3 枚极克制消费心情单选标签（超满足 / 平常 / 小后悔）。
 class _MoodSelectorStrip extends StatelessWidget {
-  const _MoodSelectorStrip({
-    required this.selected,
-    required this.onSelect,
-  });
+  const _MoodSelectorStrip({required this.selected, required this.onSelect});
 
   final ExpenseMood? selected;
   final ValueChanged<ExpenseMood?> onSelect;
@@ -2472,10 +2557,7 @@ class _MoodSelectorStrip extends StatelessWidget {
     return Container(
       height: 38,
       padding: const EdgeInsets.all(3),
-      decoration: ShapeDecoration(
-        color: colors.block,
-        shape: Radii.pillShape,
-      ),
+      decoration: ShapeDecoration(color: colors.block, shape: Radii.pillShape),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -2522,7 +2604,8 @@ class _MoodChip extends StatelessWidget {
         child: AnimatedContainer(
           duration: motionDuration(
             Timings.instant,
-            disableAnimations: MediaQuery.maybeDisableAnimationsOf(context) ?? false,
+            disableAnimations:
+                MediaQuery.maybeDisableAnimationsOf(context) ?? false,
           ),
           curve: Curves2.out,
           height: 32,
@@ -2534,7 +2617,10 @@ class _MoodChip extends StatelessWidget {
                 : Colors.transparent,
             shape: Radii.pillShape.copyWith(
               side: selected
-                  ? BorderSide(color: accent.withValues(alpha: 0.40), width: 0.7)
+                  ? BorderSide(
+                      color: accent.withValues(alpha: 0.40),
+                      width: 0.7,
+                    )
                   : BorderSide.none,
             ),
           ),
@@ -2570,11 +2656,7 @@ class _MoodTinyBadge extends StatelessWidget {
       decoration: ShapeDecoration(color: bg, shape: Radii.shape(5)),
       child: Text(
         expenseMoodLabel(mood),
-        style: TextStyle(
-          fontSize: 10,
-          fontWeight: FontWeight.w600,
-          color: fg,
-        ),
+        style: TextStyle(fontSize: 10, fontWeight: FontWeight.w600, color: fg),
       ),
     );
   }
@@ -2582,10 +2664,15 @@ class _MoodTinyBadge extends StatelessWidget {
 
 /// 居中超大号无框金额：等宽大数字是绝对焦点。
 class _AmountDisplay extends StatelessWidget {
-  const _AmountDisplay({required this.operand, required this.expression});
+  const _AmountDisplay({
+    required this.operand,
+    required this.expression,
+    required this.result,
+  });
 
   final String operand;
   final String expression;
+  final String result;
 
   @override
   Widget build(BuildContext context) {
@@ -2593,10 +2680,12 @@ class _AmountDisplay extends StatelessWidget {
     return Column(
       children: [
         SizedBox(
-          height: 16,
+          height: MediaQuery.textScalerOf(context).scale(16),
           child: Text(
-            expression,
+            expression.isNotEmpty ? '$expression $operand'.trimRight() : '',
+            key: const ValueKey('ledger-expression'),
             maxLines: 1,
+            overflow: TextOverflow.ellipsis,
             style: TextStyle(
               fontSize: 12.5,
               fontWeight: FontWeight.w500,
@@ -2624,7 +2713,8 @@ class _AmountDisplay extends StatelessWidget {
               child: FittedBox(
                 fit: BoxFit.scaleDown,
                 child: Text(
-                  operand.isEmpty ? '0' : operand,
+                  result.isEmpty ? '0' : result,
+                  key: const ValueKey('ledger-result'),
                   maxLines: 1,
                   style: TextStyle(
                     fontSize: 46,
@@ -2665,7 +2755,11 @@ class _CategoryGrid extends StatelessWidget {
     final count = categories.length + 1;
     return LayoutBuilder(
       builder: (context, constraints) {
-        final columns = constraints.maxWidth >= 340 ? 5 : 4;
+        final columns = constraints.maxWidth >= 340
+            ? 5
+            : constraints.maxWidth >= 248
+            ? 4
+            : 3;
         return GridView.builder(
           itemCount: count,
           shrinkWrap: true,
@@ -2676,7 +2770,7 @@ class _CategoryGrid extends StatelessWidget {
             crossAxisCount: columns,
             mainAxisSpacing: 10,
             crossAxisSpacing: 6,
-            childAspectRatio: 0.78,
+            mainAxisExtent: 62 + MediaQuery.textScalerOf(context).scale(16),
           ),
           itemBuilder: (context, index) {
             if (index == categories.length) {
@@ -2687,7 +2781,7 @@ class _CategoryGrid extends StatelessWidget {
                 onTap: onManage,
                 child: const LineIconBadge(
                   icon: Icons.settings_outlined,
-                  size: 44,
+                  size: 52,
                   iconSize: 20,
                 ),
               );
@@ -2875,6 +2969,7 @@ class _KeypadKey extends StatelessWidget {
     return Semantics(
       button: true,
       label: semanticLabel,
+      onTap: onTap,
       excludeSemantics: true,
       child: Pressable(
         onTap: onTap,
@@ -2890,13 +2985,19 @@ class _KeypadKey extends StatelessWidget {
           ),
           child: icon != null
               ? Icon(icon, size: 20, color: colors.text2)
-              : Text(
-                  label ?? '',
-                  style: TextStyle(
-                    fontSize: 19,
-                    fontWeight: emphasized ? FontWeight.w500 : FontWeight.w600,
-                    color: foreground,
-                    fontFeatures: tabularFigures,
+              : FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    label ?? '',
+                    maxLines: 1,
+                    style: TextStyle(
+                      fontSize: 19,
+                      fontWeight: emphasized
+                          ? FontWeight.w500
+                          : FontWeight.w600,
+                      color: foreground,
+                      fontFeatures: tabularFigures,
+                    ),
                   ),
                 ),
         ),

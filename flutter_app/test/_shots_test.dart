@@ -3,6 +3,7 @@
 // 只在设置 CAPTURE_SHOTS=1 时运行，CI 默认跳过（跑 `flutter test` 不会执行抓图）。
 // 用法：
 //   CAPTURE_SHOTS=1 flutter test test/_shots_test.dart
+// 可选 CAPTURE_FONT 指向本地中文字体，在非 Windows 环境渲染真实字形。
 // 产物：flutter_app/shots/*.png（已在 .gitignore 之外，评审后删除）
 import 'dart:async';
 import 'dart:io';
@@ -27,6 +28,7 @@ import 'package:my_hours/features/mine/theme_page.dart';
 import 'package:my_hours/features/onboarding/welcome_screen.dart';
 import 'package:my_hours/state/app_controller.dart';
 import 'package:my_hours/ui/glass_menu.dart';
+import 'package:my_hours/ui/entity_icon.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 const String _family = 'CaptureSans';
@@ -54,7 +56,10 @@ Future<void> _loadFonts() async {
   await outfitLoader.load();
 
   final loader = FontLoader(_family);
-  if (File('C:/Windows/Fonts/NotoSansSC-VF.ttf').existsSync()) {
+  final fontPath = Platform.environment['CAPTURE_FONT'];
+  if (fontPath != null && fontPath.isNotEmpty) {
+    loader.addFont(_readFont(fontPath));
+  } else if (File('C:/Windows/Fonts/NotoSansSC-VF.ttf').existsSync()) {
     loader.addFont(_readFont('C:/Windows/Fonts/NotoSansSC-VF.ttf'));
   } else if (File('C:/Windows/Fonts/Deng.ttf').existsSync()) {
     loader.addFont(_readFont('C:/Windows/Fonts/Deng.ttf'));
@@ -234,6 +239,16 @@ Future<ProviderContainer> _boot(
     ),
   );
   await tester.pump(const Duration(milliseconds: 400));
+  if (child is AppShell) {
+    // 测试时钟不会等待真实的 WebP 解码。提前准备实体图标，避免截图只剩底托。
+    final context = tester.element(find.byType(AppShell));
+    await tester.runAsync(() async {
+      await Future.wait([
+        for (final key in kEntityIconKeys)
+          precacheImage(AssetImage(entityIconAssetPath(key)), context),
+      ]);
+    });
+  }
   return container;
 }
 
@@ -305,6 +320,36 @@ void main() {
     await _capture(tester, 'ledger-dark');
   });
 
+  testWidgets('账本搜索与计算器 · 亮色', (tester) async {
+    tester.view.physicalSize = const Size(390 * 2, 844 * 2);
+    tester.view.devicePixelRatio = 2;
+    addTearDown(tester.view.reset);
+    await _boot(tester, const AppShell(hoursOnly: false, largeText: false));
+    await tester.tap(
+      find
+          .descendant(
+            of: find.byKey(const ValueKey('app-dock')),
+            matching: find.text('账本'),
+          )
+          .first,
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('搜索'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), '餐饮');
+    await tester.pump(const Duration(milliseconds: 180));
+    await _capture(tester, 'search-light');
+    await tester.tap(find.byTooltip('关闭搜索'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('quick-add')));
+    await tester.pumpAndSettle();
+    for (final key in ['2', '8', '+', '7', 'dot', '5']) {
+      await tester.tap(find.byKey(ValueKey('ledger-key-$key')));
+      await tester.pump();
+    }
+    await _capture(tester, 'calculator-light');
+  });
+
   testWidgets('统计页 · 亮色', (tester) async {
     tester.view.physicalSize = const Size(390 * 2, 844 * 2);
     tester.view.devicePixelRatio = 2;
@@ -341,6 +386,10 @@ void main() {
     );
     await tester.pump(const Duration(milliseconds: 300));
     await _capture(tester, 'stats-dark');
+    await tester.tap(find.byKey(const ValueKey('stats-year-hero')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('翻面'));
+    await _capture(tester, 'achievement-dark');
   });
 
   testWidgets('我的页 · 亮色', (tester) async {
@@ -426,8 +475,9 @@ void main() {
     tester.view.devicePixelRatio = 2;
     addTearDown(tester.view.reset);
     await _boot(tester, const AppShell(hoursOnly: false, largeText: false));
-    await tester.tap(find.text('编辑').first);
-    await tester.pump(const Duration(milliseconds: 350));
+    await tester.tap(find.byTooltip('编辑今日记录'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('sheet-footer')), findsOneWidget);
     await _capture(tester, 'day-editor-light');
   });
 

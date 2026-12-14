@@ -177,6 +177,10 @@ class AppController extends Notifier<AppState> {
   SaveFailure? _pendingSaveFailure;
   Timer? _persistTimer;
   AppState? _pendingPersist;
+  Future<bool>? _writing;
+
+  /// 最近一次完成的异步落盘结果；无在途写入时冲刷直接复用它。
+  bool? _lastSaveOk;
 
   @override
   AppState build() {
@@ -209,7 +213,10 @@ class AppController extends Notifier<AppState> {
         state = state.copyWith(entries: synced);
         final repaired = state;
         Future.microtask(() {
-          if (ref.mounted) unawaited(_persistAsync(repaired));
+          // 若此时已有新编辑或导入，保存的新状态已包含对账结果。
+          if (ref.mounted && identical(this.state, repaired)) {
+            unawaited(_persistAsync(repaired));
+          }
         });
       }
     }
@@ -244,20 +251,32 @@ class AppController extends Notifier<AppState> {
     });
   }
 
-  /// 应用进入后台或即将销毁时把尚未合并的编辑立即落盘。
-  Future<bool> flushPendingPersist() async {
-    _persistTimer?.cancel();
-    _persistTimer = null;
+  /// 把尚未合并的编辑立刻交给存储层写队列。
+  ///
+  /// 排队、落盘与轮转的顺序由 `LocalStore.saveAsync` 的串行队列保证；
+  /// 这里**不等待**在途写入：那个 Future 在后台 isolate 里完成，widget 测试
+  /// 的时区不会推进它，等待会让测试与退后台钩子一起挂住。
+  Future<bool> flushPendingPersist() {
     final pending = _pendingPersist;
-    _pendingPersist = null;
-    if (pending == null) return true;
+    if (pending == null) return Future.value(_lastSaveOk ?? true);
+    _clearScheduledPersist();
     return _persistAsync(pending);
   }
 
   /// 异步落盘：走后台 isolate 串行写队列，UI 线程不做 JSON 编码与文件轮转。
-  Future<bool> _persistAsync(AppState next) async {
-    _clearScheduledPersist();
+  Future<bool> _persistAsync(AppState next) {
+    late final Future<bool> write;
+    write = _writeDocument(next).whenComplete(() {
+      _lastSaveOk = null;
+      if (identical(_writing, write)) _writing = null;
+    });
+    return _writing = write;
+  }
+
+  Future<bool> _writeDocument(AppState next) async {
     final ok = await _store.saveAsync(next.toDocument());
+    _lastSaveOk = ok;
+    if (!ref.mounted) return ok;
     if (!ok) {
       final quarantined = _store.isQuarantined;
       _reportSaveFailure(
@@ -340,14 +359,13 @@ class AppController extends Notifier<AppState> {
   }
 
   /// 用户从常驻失败条点击「重试」时，把当前内存状态再落盘一次。
-  bool retrySave() {
+  Future<bool> retrySave() {
     if (_store.isQuarantined) {
       _writeBlocked();
-      return false;
+      return Future.value(false);
     }
-    final ok = _persist(state);
-    if (ok) ref.read(saveFailureProvider.notifier).clear();
-    return ok;
+    _clearScheduledPersist();
+    return _persistAsync(state);
   }
 
   // ---- 记工 ----
@@ -916,6 +934,14 @@ final currentMonthLedgerViewDataProvider = Provider<MonthLedgerViewData>((ref) {
     month: month,
     summary: getLedgerMonthSummary(entries, month),
     entriesByDate: entriesByDate,
+  );
+});
+
+/// 仅账本页需要倒序流水。切换筛选、输入搜索词或显示撤销条时复用同一份月索引。
+final currentMonthTimelineProvider = Provider<List<LedgerEntry>>((ref) {
+  final month = ref.watch(currentMonthLedgerViewDataProvider);
+  return sortLedgerEntriesNewestFirst(
+    month.entriesByDate.values.expand((day) => day).toList(),
   );
 });
 

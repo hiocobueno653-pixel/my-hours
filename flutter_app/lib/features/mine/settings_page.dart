@@ -201,10 +201,16 @@ class _SettingsPageState extends ConsumerState<SettingsPage>
                               );
                               if (confirmed != true) return;
                               if (!context.mounted) return;
+                              final controller = ref.read(
+                                appControllerProvider.notifier,
+                              );
+                              await controller.flushPendingPersist();
+                              if (!context.mounted ||
+                                  ModalRoute.isCurrentOf(context) == false) {
+                                return;
+                              }
                               ref.read(timerProvider.notifier).discard();
-                              final cleared = ref
-                                  .read(appControllerProvider.notifier)
-                                  .clearAll();
+                              final cleared = controller.clearAll();
                               ref
                                   .read(selectedMonthProvider.notifier)
                                   .setMonth(currentMonthKey());
@@ -268,7 +274,10 @@ class _SettingsPageState extends ConsumerState<SettingsPage>
                 title: unit.name,
                 subtitle: '本月${unit.quantity} · 数字旁的短单位「${unit.short}」',
                 trailing: unit.id == current.id
-                    ? Icon(Icons.check_rounded, color: sheetContext.colors.primary)
+                    ? Icon(
+                        Icons.check_rounded,
+                        color: sheetContext.colors.primary,
+                      )
                     : null,
                 onTap: () => Navigator.of(sheetContext).pop(unit),
               ),

@@ -48,9 +48,10 @@ class AppShell extends StatefulWidget {
 class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   final LayerBackdrop _backdrop = LayerBackdrop();
   final GlobalKey _tabContentKey = GlobalKey();
+  final _ledgerBack = BackNavigation();
   AppTab _tab = AppTab.work;
   DateTime? _lastBackAt;
-  bool _ledgerOpening = false;
+  bool _editorOpening = false;
   final Map<AppTab, Widget> _pageCache = {};
   final Map<AppTab, ScrollController> _tabScrolls = {
     for (final tab in AppTab.values) tab: ScrollController(),
@@ -113,6 +114,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
 
   void _selectTab(AppTab tab) {
     if (tab == _tab) return;
+    _lastBackAt = null;
     AppToast.dismiss();
     FocusManager.instance.primaryFocus?.unfocus();
     HapticFeedback.selectionClick();
@@ -122,55 +124,51 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   }
 
   void _reselectTab() {
+    _lastBackAt = null;
     HapticFeedback.selectionClick();
     final controller = _tabScrolls[_tab];
     if (controller == null || !controller.hasClients) return;
     final disable = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
-    controller.animateTo(
-      0,
-      duration: motionDuration(Timings.slow, disableAnimations: disable),
-      curve: Curves2.out,
-    );
-  }
-
-  void _openLedgerForDate(String date) {
-    if (_ledgerOpening) return;
-    _ledgerOpening = true;
-    final targetMonth = date.length >= 7 ? date.substring(0, 7) : date;
-    ProviderScope.containerOf(
-      context,
-      listen: false,
-    ).read(selectedMonthProvider.notifier).setMonth(targetMonth);
-    // 不切换底层 Tab：弹层必须叠在当前页面之上，避免页面重排造成重影叠穿。
-    WidgetsBinding.instance.addPostFrameCallback((_) async {
-      if (!mounted) {
-        _ledgerOpening = false;
-        return;
-      }
-      try {
-        await showLedgerEditor(context, presetDate: date);
-      } finally {
-        _ledgerOpening = false;
-      }
-    });
-  }
-
-  /// 分体式底栏右侧圆形悬浮钮：一键记一笔账（纯工时版回到工时页）。
-  void _handleQuickAdd() {
-    HapticFeedback.lightImpact();
-    if (widget.hoursOnly) {
-      _selectTab(AppTab.work);
-      return;
+    if (disable) {
+      controller.jumpTo(0);
+    } else {
+      controller.animateTo(0, duration: Timings.slow, curve: Curves2.out);
     }
-    _openLedgerForDate(todayISO());
+  }
+
+  // 只在保存时切换月份；查看往月时打开又取消，不应丢掉阅读位置。
+  Future<void> _openEditor(String date) async {
+    if (_editorOpening || ModalRoute.isCurrentOf(context) == false) return;
+    _editorOpening = true;
+    _lastBackAt = null;
+    FocusManager.instance.primaryFocus?.unfocus();
+    try {
+      if (widget.hoursOnly) {
+        final record = ProviderScope.containerOf(
+          context,
+          listen: false,
+        ).read(recordsByDateProvider)[date];
+        await showDayEditor(context, date, record: record);
+      } else {
+        await showLedgerEditor(context, presetDate: date);
+      }
+    } finally {
+      _editorOpening = false;
+    }
+  }
+
+  void _handleQuickAdd() {
+    unawaited(_openEditor(todayISO()));
   }
 
   void _handleRootBack() {
-    if (BackNavigation.dispatch()) {
+    if (_tab == AppTab.ledger && _ledgerBack.dispatch()) {
       _lastBackAt = null;
       return;
     }
     if (_tab != AppTab.work) {
+      _lastBackAt = null;
+      FocusManager.instance.primaryFocus?.unfocus();
       AppToast.dismiss();
       setState(() => _tab = AppTab.work);
       return;
@@ -189,9 +187,9 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     final page = _pageCache.putIfAbsent(tab, () {
       return switch (tab) {
         AppTab.work => MonthView(
-          onOpenLedger: widget.hoursOnly ? null : _openLedgerForDate,
+          onOpenLedger: widget.hoursOnly ? null : _openEditor,
         ),
-        AppTab.ledger => const LedgerView(),
+        AppTab.ledger => LedgerView(backNavigation: _ledgerBack),
         AppTab.stats => const StatsPage(),
         AppTab.mine => const MyView(),
       };
@@ -206,7 +204,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     final glassPolicy = resolveGlassEffectPolicy(
       widget.glassPreference,
       liquidSupported: GlassDeviceTier.instance.quality == GlassQuality.liquid,
-      reduceEffects: disable,
+      reduceEffects: disable || MediaQuery.highContrastOf(context),
     );
     final floatingDock = widget.dockStyle == AppDockStyle.floating;
     final bottomPad = MediaQuery.paddingOf(context).bottom;
@@ -274,7 +272,9 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
                         key: const ValueKey('app-dock'),
                         tabs: _tabs,
                         active: _tab,
-                        backdrop: needsDockBackdrop ? _backdrop : nativeBackdrop,
+                        backdrop: needsDockBackdrop
+                            ? _backdrop
+                            : nativeBackdrop,
                         glassQuality: glassPolicy.dockQuality,
                         floating: floatingDock,
                         onSelect: _selectTab,
@@ -299,7 +299,9 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
                   tabs: _tabs,
                   active: _tab,
                   showLabels: showLabels,
-                  onSelect: _selectTab,
+                  onSelect: (tab) =>
+                      tab == _tab ? _reselectTab() : _selectTab(tab),
+                  onQuickAdd: _handleQuickAdd,
                 ),
                 Expanded(child: mainArea),
               ],
@@ -506,9 +508,7 @@ class _FlClashTabPageState extends State<_FlClashTabPage>
       // 滑动模式的视差只有 14%，弹簧曲线的尾部微过冲会让旧页在落定瞬间
       // 反向多走一点（透明度抖动）；先把 < 0.03 的残留归零再算淡化。
       final effectiveDelta = ((absDelta - 0.03) / 0.97).clamp(0.0, 1.0);
-      _fadeAnimation.setValue(
-        math.pow(1.0 - effectiveDelta, 1.6).toDouble(),
-      );
+      _fadeAnimation.setValue(math.pow(1.0 - effectiveDelta, 1.6).toDouble());
     }
     if (_moving != moving) {
       _moving = moving;
@@ -694,7 +694,12 @@ class _BottomNavBar extends StatelessWidget {
             height: 60,
             child: Row(
               children: [
-                for (final tab in tabs)
+                for (final tab in tabs) ...[
+                  if (tab == AppTab.stats)
+                    _QuickAddButton(
+                      hoursOnly: !tabs.contains(AppTab.ledger),
+                      onTap: onQuickAdd,
+                    ),
                   Expanded(
                     child: Pressable(
                       onTap: () {
@@ -713,6 +718,7 @@ class _BottomNavBar extends StatelessWidget {
                       ),
                     ),
                   ),
+                ],
               ],
             ),
           ),
@@ -801,11 +807,10 @@ class _BottomNavBar extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(width: _orbGap),
-                    _DockOrb(
-                      height: dockHeight,
+                    _QuickAddButton(
+                      hoursOnly: !tabs.contains(AppTab.ledger),
                       backdrop: backdrop,
                       onTap: onQuickAdd,
-                      highContrast: highContrast,
                     ),
                   ],
                 ),
@@ -818,38 +823,60 @@ class _BottomNavBar extends StatelessWidget {
   }
 }
 
-/// 分体式底栏右侧独立圆形液态玻璃按钮：模糊严格裁切在自身圆角轮廓内。
-class _DockOrb extends StatelessWidget {
-  const _DockOrb({
-    required this.height,
-    required this.backdrop,
+/// 三种导航布局共用同一快捷入口，纯工时版直接编辑今天的记录。
+class _QuickAddButton extends StatelessWidget {
+  const _QuickAddButton({
+    required this.hoursOnly,
+    this.backdrop,
     required this.onTap,
-    required this.highContrast,
   });
 
-  final double height;
-  final Backdrop backdrop;
+  final bool hoursOnly;
+  final Backdrop? backdrop;
   final VoidCallback onTap;
-  final bool highContrast;
 
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    return AppBackdropScope(
-      backdrop: backdrop,
+    final label = hoursOnly ? '记录今日${context.unit.quantity}' : '记一笔账';
+    final glass = backdrop;
+    return Tooltip(
+      key: const ValueKey('quick-add'),
+      message: label,
       child: Pressable(
         onTap: onTap,
         shape: Radii.pillShape,
         pressedScale: 0.92,
-        child: LiquidGlassSurface(
-          width: height,
-          height: height,
-          radius: Radii.pill,
-          interactive: !highContrast,
-          child: Center(
-            child: Icon(Icons.add_rounded, size: 27, color: colors.primary),
-          ),
-        ),
+        child: glass == null
+            ? SizedBox.square(
+                dimension: 48,
+                child: CircleAvatar(
+                  backgroundColor: colors.primary,
+                  child: Icon(
+                    Icons.add_rounded,
+                    size: 26,
+                    color: colors.onPrimary,
+                  ),
+                ),
+              )
+            : AppBackdropScope(
+                backdrop: glass,
+                child: LiquidGlassSurface(
+                  width: _BottomNavBar.dockHeight,
+                  height: _BottomNavBar.dockHeight,
+                  radius: Radii.pill,
+                  interactive:
+                      !MediaQuery.highContrastOf(context) &&
+                      !MediaQuery.disableAnimationsOf(context),
+                  child: Center(
+                    child: Icon(
+                      Icons.add_rounded,
+                      size: 27,
+                      color: colors.primary,
+                    ),
+                  ),
+                ),
+              ),
       ),
     );
   }
@@ -1055,12 +1082,14 @@ class _AppSidebar extends StatelessWidget {
     required this.active,
     required this.showLabels,
     required this.onSelect,
+    required this.onQuickAdd,
   });
 
   final List<AppTab> tabs;
   final AppTab active;
   final bool showLabels;
   final ValueChanged<AppTab> onSelect;
+  final VoidCallback onQuickAdd;
 
   @override
   Widget build(BuildContext context) {
@@ -1074,8 +1103,9 @@ class _AppSidebar extends StatelessWidget {
       ),
       child: SafeArea(
         right: false,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
+        child: ListView(
+          primary: false,
+          padding: EdgeInsets.zero,
           children: [
             Padding(
               padding: EdgeInsets.fromLTRB(
@@ -1233,7 +1263,15 @@ class _AppSidebar extends StatelessWidget {
                   ),
                 ),
               ),
-            const Spacer(),
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 14),
+              child: Center(
+                child: _QuickAddButton(
+                  hoursOnly: !tabs.contains(AppTab.ledger),
+                  onTap: onQuickAdd,
+                ),
+              ),
+            ),
             if (showLabels)
               Padding(
                 padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),

@@ -235,8 +235,8 @@ class AppColors {
     block: Color(0xFFEEF0F4),
     inset: Color(0xFFE4E7EC),
     text: Color(0xFF111827),
-    text2: Color(0xFF6B7280),
-    text3: Color(0xFF9CA3AF),
+    text2: Color(0xFF525D70),
+    text3: Color(0xFF667286),
     divider: Color(0xFFEEF0F4),
     outline: Color(0xFFD1D5DB),
     primary: Color(0xFF007AFF),
@@ -267,7 +267,7 @@ class AppColors {
     inset: Color(0xFF243044),
     text: Color(0xFFF8FAFC),
     text2: Color(0xFFA3AEC2),
-    text3: Color(0xFF6B7A90),
+    text3: Color(0xFF8999B1),
     divider: Color(0xFF1E2738),
     outline: Color(0xFF3A465A),
     primary: Color(0xFF3A9BFF),
@@ -298,7 +298,7 @@ class AppColors {
     inset: Color(0xFF2D303B),
     text: Color(0xFFF5F5F7),
     text2: Color(0xFFA5A9B8),
-    text3: Color(0xFF747888),
+    text3: Color(0xFF9399AB),
     divider: Color(0xFF22242E),
     outline: Color(0xFF686D7D),
     primary: Color(0xFF3A9BFF),
@@ -507,7 +507,9 @@ HeroSurface heroSurface(AppColors colors, AppColorStyle style) {
     final bottomBase = isPureBlack
         ? const Color(0xFF0C0E14)
         : const Color(0xFF121826);
-    final tintRatio = isMono ? 0.0 : (style == AppColorStyle.vivid ? 0.14 : 0.09);
+    final tintRatio = isMono
+        ? 0.0
+        : (style == AppColorStyle.vivid ? 0.14 : 0.09);
     return HeroSurface(
       gradient: [
         Color.lerp(topBase, primary, tintRatio)!,

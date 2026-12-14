@@ -157,35 +157,35 @@ class PinnedHeader extends StatelessWidget {
                   left: compact ? 16 : 20,
                   right: compact ? 12 : Gaps.lg,
                 ),
-              child: Row(
-                children: [
-                  if (leading != null) ...[
-                    leading!,
-                    const SizedBox(width: Gaps.sm),
-                  ],
-                  Expanded(
-                    child: _HeaderScrollProgress(
-                      builder: (context, progress) => _HeaderTitle(
-                        title: title,
-                        compact: compact,
-                        compactProgress: progress,
-                        animate: animateTitle,
-                        onLongPress: onTitleLongPress,
-                        hint: titleHint,
-                        color: colors.text,
+                child: Row(
+                  children: [
+                    if (leading != null) ...[
+                      leading!,
+                      const SizedBox(width: Gaps.sm),
+                    ],
+                    Expanded(
+                      child: _HeaderScrollProgress(
+                        builder: (context, progress) => _HeaderTitle(
+                          title: title,
+                          compact: compact,
+                          compactProgress: progress,
+                          animate: animateTitle,
+                          onLongPress: onTitleLongPress,
+                          hint: titleHint,
+                          color: colors.text,
+                        ),
                       ),
                     ),
-                  ),
-                  if (actions != null) ...[
-                    const SizedBox(width: Gaps.sm),
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      spacing: compact ? 6 : 8,
-                      children: actions!,
-                    ),
+                    if (actions != null) ...[
+                      const SizedBox(width: Gaps.sm),
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        spacing: compact ? 6 : 8,
+                        children: actions!,
+                      ),
+                    ],
                   ],
-                ],
-              ),
+                ),
               ),
             ),
           ),
@@ -439,9 +439,34 @@ class _MorphingSearchHeaderState extends State<MorphingSearchHeader>
 
   void _onMorphStatus(AnimationStatus status) {
     if (status == AnimationStatus.completed && mounted && widget.searching) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && widget.searching) _focusNode.requestFocus();
-      });
+      _focusAfterLayout();
+    }
+  }
+
+  void _focusAfterLayout() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted ||
+          !widget.searching ||
+          _focusNode.context == null ||
+          !_focusNode.canRequestFocus ||
+          ModalRoute.isCurrentOf(context) == false) {
+        return;
+      }
+      _focusNode.requestFocus();
+    });
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.searching) _focusAfterLayout();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (MediaQuery.maybeDisableAnimationsOf(context) ?? false) {
+      _morph.value = widget.searching ? 1 : 0;
     }
   }
 
@@ -452,9 +477,6 @@ class _MorphingSearchHeaderState extends State<MorphingSearchHeader>
     if (widget.searching && !oldWidget.searching) {
       if (disable) {
         _morph.value = 1.0;
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted && widget.searching) _focusNode.requestFocus();
-        });
       } else {
         unawaited(_morph.forward());
       }
@@ -534,7 +556,7 @@ class _MorphingSearchHeaderState extends State<MorphingSearchHeader>
 
   Widget _buildSearchInputInner(AppColors colors, {required bool activeFocus}) {
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 14),
+      padding: const EdgeInsets.only(left: 14, right: 4),
       child: Row(
         children: [
           Icon(Icons.search_rounded, size: 19, color: colors.primary),
@@ -542,6 +564,7 @@ class _MorphingSearchHeaderState extends State<MorphingSearchHeader>
           Expanded(
             child: TextField(
               controller: widget.controller,
+              canRequestFocus: activeFocus,
               focusNode: activeFocus ? _focusNode : null,
               onChanged: widget.onQueryChanged,
               textInputAction: TextInputAction.search,
@@ -564,15 +587,18 @@ class _MorphingSearchHeaderState extends State<MorphingSearchHeader>
               if (value.text.isEmpty) {
                 return const SizedBox.shrink();
               }
-              return Pressable(
-                onTap: widget.onClearQuery,
-                shape: Radii.pillShape,
-                child: Padding(
-                  padding: const EdgeInsets.all(4),
-                  child: Icon(
-                    Icons.cancel_rounded,
-                    size: 18,
-                    color: colors.text3,
+              return Tooltip(
+                message: '清空搜索词',
+                child: Pressable(
+                  onTap: widget.onClearQuery,
+                  shape: Radii.pillShape,
+                  child: SizedBox.square(
+                    dimension: 44,
+                    child: Icon(
+                      Icons.cancel_rounded,
+                      size: 18,
+                      color: colors.text3,
+                    ),
                   ),
                 ),
               );
@@ -593,7 +619,10 @@ class _MorphingSearchHeaderState extends State<MorphingSearchHeader>
             radius: Radii.pill,
             interactive: false,
             padding: EdgeInsets.zero,
-            child: _buildSearchInputInner(colors, activeFocus: widget.searching),
+            child: _buildSearchInputInner(
+              colors,
+              activeFocus: widget.searching,
+            ),
           ),
         ),
         const SizedBox(width: 8),
@@ -645,6 +674,21 @@ class _MorphingSearchHeaderState extends State<MorphingSearchHeader>
                 child: LayoutBuilder(
                   builder: (context, constraints) {
                     final rowWidth = constraints.maxWidth;
+                    // 在每次布局而不是动画的每一帧创建稳定的背景和输入预览。
+                    final backdrop = CanvasBackdrop((canvas, size) {
+                      canvas.drawRect(
+                        Offset.zero & size,
+                        Paint()..color = colors.page,
+                      );
+                    });
+                    final preview = IgnorePointer(
+                      child: ExcludeSemantics(
+                        child: _buildSearchInputInner(
+                          colors,
+                          activeFocus: false,
+                        ),
+                      ),
+                    );
                     return AnimatedBuilder(
                       animation: _morph,
                       builder: (context, _) {
@@ -760,10 +804,7 @@ class _MorphingSearchHeaderState extends State<MorphingSearchHeader>
                             ? Colors.white.withValues(alpha: 0.24)
                             : Colors.white.withValues(alpha: 0.92);
 
-                        Widget searchInner = _buildSearchInputInner(
-                          colors,
-                          activeFocus: false,
-                        );
+                        Widget searchInner = preview;
                         Widget closeGlyph = Icon(
                           Icons.close_rounded,
                           size: 18,
@@ -801,12 +842,7 @@ class _MorphingSearchHeaderState extends State<MorphingSearchHeader>
                                 child: Opacity(
                                   opacity: fusionOpacity,
                                   child: LiquidFusion(
-                                    backdrop: CanvasBackdrop((canvas, size) {
-                                      canvas.drawRect(
-                                        Offset.zero & size,
-                                        Paint()..color = colors.page,
-                                      );
-                                    }),
+                                    backdrop: backdrop,
                                     blobs: [
                                       LiquidBlob(searchRect, radius: pillH / 2),
                                       if (fissionRaw > 0.01)

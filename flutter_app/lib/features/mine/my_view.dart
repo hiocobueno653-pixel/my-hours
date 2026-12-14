@@ -92,7 +92,12 @@ class MyView extends ConsumerWidget {
                                     crossAxisAlignment:
                                         CrossAxisAlignment.start,
                                     children: [
-                                      Row(
+                                      Wrap(
+                                        alignment: WrapAlignment.spaceBetween,
+                                        crossAxisAlignment:
+                                            WrapCrossAlignment.center,
+                                        spacing: 8,
+                                        runSpacing: 6,
                                         children: [
                                           Pressable(
                                             onTap: () async {
@@ -147,9 +152,8 @@ class MyView extends ConsumerWidget {
                                               ),
                                             ),
                                           ),
-                                          const Spacer(),
                                           Text(
-                                            'TIMEPAGE · 月度总览',
+                                            '月度总览',
                                             style: TextStyle(
                                               fontSize: 10.5,
                                               fontWeight: FontWeight.w500,
@@ -258,10 +262,14 @@ class MyView extends ConsumerWidget {
                                       ),
                                       child: Column(
                                         children: [
-                                          Row(
+                                          Wrap(
+                                            spacing: 8,
+                                            runSpacing: 4,
+                                            alignment:
+                                                WrapAlignment.spaceBetween,
                                             children: [
                                               Text(
-                                                '本月工资结算 ${(wageRatio * 100).round()}%',
+                                                '${month == currentMonthKey() ? '本月' : '当月'}工资结算 ${(wageRatio * 100).round()}%',
                                                 style: TextStyle(
                                                   fontSize: 12,
                                                   fontWeight: FontWeight.w500,
@@ -269,22 +277,24 @@ class MyView extends ConsumerWidget {
                                                   fontFeatures: tabularFigures,
                                                 ),
                                               ),
-                                              const SizedBox(width: 8),
-                                              Expanded(
-                                                child: Text(
-                                                  '已结 ${formatAmount(settlement.settled, withSymbol: true)}'
-                                                  ' · 待结 ${formatAmount(settlement.pending, withSymbol: true)}',
-                                                  maxLines: 1,
-                                                  overflow:
-                                                      TextOverflow.ellipsis,
-                                                  textAlign: TextAlign.right,
-                                                  style: TextStyle(
-                                                    fontSize: 11.5,
-                                                    color: colors.text3,
-                                                    fontFeatures:
-                                                        tabularFigures,
-                                                  ),
-                                                ),
+                                              Wrap(
+                                                spacing: 8,
+                                                runSpacing: 3,
+                                                children: [
+                                                  for (final part in [
+                                                    '已结 ${formatAmount(settlement.settled, withSymbol: true)}',
+                                                    '待结 ${formatAmount(settlement.pending, withSymbol: true)}',
+                                                  ])
+                                                    Text(
+                                                      part,
+                                                      style: TextStyle(
+                                                        fontSize: 11.5,
+                                                        color: colors.text3,
+                                                        fontFeatures:
+                                                            tabularFigures,
+                                                      ),
+                                                    ),
+                                                ],
                                               ),
                                             ],
                                           ),
@@ -347,7 +357,7 @@ class MyView extends ConsumerWidget {
                                     : settlement.total > 0
                                     ? '全部工资已结清'
                                     : (defaultWork == null ||
-                                            defaultWork.hourlyRate <= 0)
+                                          defaultWork.hourlyRate <= 0)
                                     ? '配置${context.unit.rateName}后自动核算'
                                     : '本月暂无应得工资',
                                 badge: settlement.pending > 0
@@ -388,17 +398,20 @@ class MyView extends ConsumerWidget {
                                     : budget.hasWish
                                     ? '心愿 · ${budget.wishName}'
                                     : '设置支出上限与本月心愿',
-                                badge: budget.monthlyExpenseBudget > 0 ||
+                                badge:
+                                    budget.monthlyExpenseBudget > 0 ||
                                         budget.monthlyIncomeGoal > 0 ||
                                         budget.hasWish
                                     ? '已启用'
                                     : '未设',
-                                badgeColor: budget.monthlyExpenseBudget > 0 ||
+                                badgeColor:
+                                    budget.monthlyExpenseBudget > 0 ||
                                         budget.monthlyIncomeGoal > 0 ||
                                         budget.hasWish
                                     ? colors.primary
                                     : null,
-                                badgeBg: budget.monthlyExpenseBudget > 0 ||
+                                badgeBg:
+                                    budget.monthlyExpenseBudget > 0 ||
                                         budget.monthlyIncomeGoal > 0 ||
                                         budget.hasWish
                                     ? colors.primaryContainer
@@ -766,7 +779,7 @@ class _AtelierWorkspaceTile extends StatelessWidget {
           const SizedBox(height: 12),
           Text(
             title,
-            maxLines: 1,
+            maxLines: 2,
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
               fontSize: 14,
@@ -777,7 +790,7 @@ class _AtelierWorkspaceTile extends StatelessWidget {
           const SizedBox(height: 3),
           Text(
             subtitle,
-            maxLines: 1,
+            maxLines: 2,
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
               fontSize: 11.5,

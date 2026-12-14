@@ -180,19 +180,64 @@ _TierPalette _paletteOf(AchievementTier tier, AppColors colors) {
   }
 }
 
+bool _reduceMotion(BuildContext context) =>
+    MediaQuery.disableAnimationsOf(context) ||
+    MediaQuery.highContrastOf(context);
+
 /// 统计页「全年工时 3D 真金属实体成就卡」。
-class YearAchievementCard extends ConsumerStatefulWidget {
+class YearAchievementCard extends ConsumerWidget {
   const YearAchievementCard({super.key, required this.year});
 
   final int year;
 
   @override
-  ConsumerState<YearAchievementCard> createState() =>
-      _YearAchievementCardState();
+  Widget build(BuildContext context, WidgetRef ref) {
+    final data = ref.watch(yearAchievementProvider(year));
+    final palette = _paletteOf(tierOf(data.tier), context.colors);
+    return Semantics(
+      container: true,
+      label: '年度成就卡',
+      hint: '全屏查看',
+      child: Pressable(
+        shape: Radii.shape(Radii.xxl),
+        onTap: () => showAchievementFullscreen(context, data: data),
+        child: _CardTilt(
+          horizontalOnly: true,
+          builder: (tilt) => RepaintBoundary(
+            child: Container(
+              constraints: const BoxConstraints(minHeight: 212),
+              decoration: ShapeDecoration(
+                shape: Radii.shape(Radii.xxl),
+                shadows: context.tokens.shadows,
+              ),
+              child: _AchievementCardSurface(
+                data: data,
+                palette: palette,
+                tilt: tilt,
+                front: true,
+                hideAmount: false,
+                embedded: true,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
-class _YearAchievementCardState extends ConsumerState<YearAchievementCard>
-    with TickerProviderStateMixin {
+/// 列表内只参与横向手势竞争；全屏有足够空间时才启用双轴倾斜。
+class _CardTilt extends StatefulWidget {
+  const _CardTilt({required this.horizontalOnly, required this.builder});
+
+  final bool horizontalOnly;
+  final Widget Function(ValueListenable<Offset> tilt) builder;
+
+  @override
+  State<_CardTilt> createState() => _CardTiltState();
+}
+
+class _CardTiltState extends State<_CardTilt> with TickerProviderStateMixin {
   late final AnimationController _tiltX = AnimationController.unbounded(
     vsync: this,
   );
@@ -212,7 +257,11 @@ class _YearAchievementCardState extends ConsumerState<YearAchievementCard>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _disableAnimations = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    _disableAnimations = _reduceMotion(context);
+    if (_disableAnimations) {
+      _tiltX.value = 0;
+      _tiltY.value = 0;
+    }
   }
 
   @override
@@ -227,88 +276,60 @@ class _YearAchievementCardState extends ConsumerState<YearAchievementCard>
 
   void _onPanUpdate(DragUpdateDetails details) {
     if (_disableAnimations) return;
-    _tiltX.stop();
-    _tiltY.stop();
     _tiltX.value = (_tiltX.value + details.delta.dy / 90).clamp(-1.0, 1.0);
     _tiltY.value = (_tiltY.value + details.delta.dx / 90).clamp(-1.0, 1.0);
-    _tilt.value = Offset(_tiltY.value, _tiltX.value);
   }
 
-  void _onPanEnd(DragEndDetails details) {
-    if (_disableAnimations) return;
-    final vx = details.velocity.pixelsPerSecond.dx / 90;
-    final vy = details.velocity.pixelsPerSecond.dy / 90;
-    _tiltX.animateWith(
-      SpringSimulation(LiquidSprings.fluid, _tiltX.value, 0, vy),
-    );
-    _tiltY.animateWith(
-      SpringSimulation(LiquidSprings.fluid, _tiltY.value, 0, vx),
-    );
-  }
+  void _onPanEnd(DragEndDetails details) =>
+      _settle(details.velocity.pixelsPerSecond);
 
-  void _onPanCancel() {
-    if (_disableAnimations) return;
-    _tiltX.animateWith(
-      SpringSimulation(LiquidSprings.fluid, _tiltX.value, 0, 0),
-    );
-    _tiltY.animateWith(
-      SpringSimulation(LiquidSprings.fluid, _tiltY.value, 0, 0),
-    );
+  void _settle([Offset velocity = Offset.zero]) {
+    if (_disableAnimations || _tilt.value == Offset.zero) return;
+    void release(AnimationController axis, double speed) {
+      if (axis.value == 0) return;
+      axis.animateWith(
+        SpringSimulation(
+          LiquidSprings.fluid,
+          axis.value,
+          0,
+          (speed / 90).clamp(-8.0, 8.0),
+          snapToEnd: true,
+        ),
+      );
+    }
+
+    release(_tiltX, velocity.dy);
+    release(_tiltY, velocity.dx);
   }
 
   void _syncTilt() => _tilt.value = Offset(_tiltY.value, _tiltX.value);
 
   @override
   Widget build(BuildContext context) {
-    final data = ref.watch(yearAchievementProvider(widget.year));
-    final colors = context.colors;
-    final palette = _paletteOf(tierOf(data.tier), colors);
+    final horizontal = !_disableAnimations && widget.horizontalOnly;
+    final pan = !_disableAnimations && !widget.horizontalOnly;
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
-      onPanUpdate: _onPanUpdate,
-      onPanEnd: _onPanEnd,
-      onPanCancel: _onPanCancel,
-      onTap: () => showAchievementFullscreen(context, data: data),
+      excludeFromSemantics: true,
+      onHorizontalDragUpdate: horizontal ? _onPanUpdate : null,
+      onHorizontalDragEnd: horizontal ? _onPanEnd : null,
+      onHorizontalDragCancel: horizontal ? _settle : null,
+      onPanUpdate: pan ? _onPanUpdate : null,
+      onPanEnd: pan ? _onPanEnd : null,
+      onPanCancel: pan ? _settle : null,
       child: ValueListenableBuilder<Offset>(
         valueListenable: _tilt,
         builder: (context, tilt, child) {
           return Transform(
+            key: const ValueKey('achievement-tilt'),
             alignment: Alignment.center,
-            transform: _tiltMatrix(tilt),
+            transform: tilt == Offset.zero
+                ? Matrix4.identity()
+                : _tiltMatrix(tilt),
             child: child,
           );
         },
-        child: RepaintBoundary(
-          child: Container(
-            height: 212,
-            decoration: ShapeDecoration(
-              shape: Radii.shape(Radii.xxl),
-              shadows: [
-                BoxShadow(
-                  color: Colors.black.withValues(
-                    alpha: colors.isDark ? 0.42 : 0.14,
-                  ),
-                  blurRadius: 24,
-                  offset: const Offset(0, 12),
-                ),
-                BoxShadow(
-                  color: Colors.black.withValues(
-                    alpha: colors.isDark ? 0.24 : 0.06,
-                  ),
-                  blurRadius: 6,
-                  offset: const Offset(0, 2),
-                ),
-              ],
-            ),
-            child: _AchievementCardSurface(
-              data: data,
-              palette: palette,
-              tilt: _tilt,
-              front: true,
-              hideAmount: false,
-            ),
-          ),
-        ),
+        child: widget.builder(_tilt),
       ),
     );
   }
@@ -331,9 +352,10 @@ class _AchievementCardSurface extends StatelessWidget {
     required this.tilt,
     required this.front,
     required this.hideAmount,
-    this.onToggleAmount,
+    this.embedded = false,
+    this.previewTier,
     this.onStampLongPress,
-    this.stampScale = 1.0,
+    this.stampScale = const AlwaysStoppedAnimation(1.0),
   });
 
   final YearAchievementData data;
@@ -341,9 +363,10 @@ class _AchievementCardSurface extends StatelessWidget {
   final ValueListenable<Offset> tilt;
   final bool front;
   final bool hideAmount;
-  final VoidCallback? onToggleAmount;
+  final bool embedded;
+  final AchievementTier? previewTier;
   final VoidCallback? onStampLongPress;
-  final double stampScale;
+  final Animation<double> stampScale;
 
   @override
   Widget build(BuildContext context) {
@@ -351,16 +374,15 @@ class _AchievementCardSurface extends StatelessWidget {
     return ClipPath(
       clipper: ShapeBorderClipper(shape: shape),
       child: Stack(
-        fit: StackFit.expand,
+        fit: StackFit.passthrough,
         children: [
-          RepaintBoundary(
-            child: ValueListenableBuilder<Offset>(
-              valueListenable: tilt,
-              builder: (context, value, _) => CustomPaint(
+          Positioned.fill(
+            child: RepaintBoundary(
+              child: CustomPaint(
                 painter: _AchievementPainter(
                   palette: palette,
                   monthlyHours: data.monthlyHours,
-                  tilt: value,
+                  tilt: tilt,
                   front: front,
                 ),
               ),
@@ -368,19 +390,27 @@ class _AchievementCardSurface extends StatelessWidget {
           ),
           Padding(
             padding: const EdgeInsets.fromLTRB(20, 18, 20, 16),
-            child: front
-                ? _CardFront(
-                    data: data,
-                    palette: palette,
-                    hideAmount: hideAmount,
-                    onToggleAmount: onToggleAmount,
-                  )
-                : _CardBack(
+            // 由内容决定最小高度；全屏正反两面取较大值，翻面不挤动操作区。
+            child: IndexedStack(
+              sizing: StackFit.passthrough,
+              index: front ? 0 : 1,
+              children: [
+                _CardFront(
+                  data: data,
+                  palette: palette,
+                  hideAmount: hideAmount,
+                  embedded: embedded,
+                  tier: previewTier ?? tierOf(data.tier),
+                ),
+                if (!embedded)
+                  _CardBack(
                     data: data,
                     palette: palette,
                     onStampLongPress: onStampLongPress,
                     stampScale: stampScale,
                   ),
+              ],
+            ),
           ),
         ],
       ),
@@ -393,28 +423,28 @@ class _CardFront extends StatelessWidget {
     required this.data,
     required this.palette,
     required this.hideAmount,
-    this.onToggleAmount,
+    required this.embedded,
+    required this.tier,
   });
 
   final YearAchievementData data;
   final _TierPalette palette;
   final bool hideAmount;
-  final VoidCallback? onToggleAmount;
+  final bool embedded;
+  final AchievementTier tier;
 
   @override
   Widget build(BuildContext context) {
-    final tier = tierOf(data.tier);
     final hasPay = data.totalPay > 0;
     final bottomSummary = kHoursOnly
         ? '最长单日 ${formatHoursValue(data.maxDailyHours)}${context.unit.short}'
         : !hasPay
-        ? (data.workDays > 0
-              ? '已点亮 ${data.workDays} 个工作日'
-              : '等待点亮第一个工作日')
+        ? (data.workDays > 0 ? '已点亮 ${data.workDays} 个工作日' : '等待点亮第一个工作日')
         : '累计工资 ${hideAmount ? '****' : formatAmount(data.totalPay, withSymbol: true)}';
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
         Row(
           children: [
@@ -429,40 +459,59 @@ class _CardFront extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 8),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8.5, vertical: 2.5),
-              decoration: ShapeDecoration(
-                color: palette.ink.withValues(alpha: 0.11),
-                shape: Radii.pillShape.copyWith(
-                  side: BorderSide(
-                    color: palette.bevelLight.withValues(alpha: 0.35),
-                    width: 0.5,
+            Expanded(
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8.5,
+                    vertical: 2.5,
+                  ),
+                  decoration: ShapeDecoration(
+                    color: palette.ink.withValues(alpha: 0.11),
+                    shape: Radii.pillShape.copyWith(
+                      side: BorderSide(
+                        color: palette.bevelLight.withValues(alpha: 0.35),
+                        width: 0.5,
+                      ),
+                    ),
+                  ),
+                  child: Text(
+                    tierLabel(tier),
+                    style: TextStyle(
+                      color: palette.ink,
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                 ),
               ),
-              child: Text(
-                tierLabel(tier),
-                style: TextStyle(
-                  color: palette.ink,
-                  fontSize: 11,
-                  fontWeight: FontWeight.w600,
+            ),
+            const SizedBox(width: Gaps.sm),
+            if (embedded)
+              Icon(Icons.fullscreen_rounded, size: 22, color: palette.ink)
+            else
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 84),
+                child: ExcludeSemantics(
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      'NO.${data.year}-TP',
+                      style: TextStyle(
+                        color: palette.ink2,
+                        fontSize: TypeScale.micro,
+                        fontWeight: FontWeight.w600,
+                        letterSpacing: 1.0,
+                        fontFeatures: tabularFigures,
+                      ),
+                    ),
+                  ),
                 ),
               ),
-            ),
-            const Spacer(),
-            Text(
-              'NO.${data.year}-TP',
-              style: TextStyle(
-                color: palette.ink2,
-                fontSize: 10.5,
-                fontWeight: FontWeight.w600,
-                letterSpacing: 1.0,
-                fontFeatures: tabularFigures,
-              ),
-            ),
           ],
         ),
-        const Spacer(),
+        const SizedBox(height: Gaps.lg),
         Row(
           crossAxisAlignment: CrossAxisAlignment.baseline,
           textBaseline: TextBaseline.alphabetic,
@@ -499,8 +548,6 @@ class _CardFront extends StatelessWidget {
         const SizedBox(height: 8),
         Text(
           '出勤 ${data.workDays} 天 · 日均 ${formatHoursValue(data.dailyAverage)}${context.unit.short}',
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
           style: TextStyle(
             color: palette.ink2,
             fontSize: 12,
@@ -509,37 +556,17 @@ class _CardFront extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 10),
-        Row(
-          children: [
-            Expanded(
-              child: Text(
-                bottomSummary,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  color: palette.ink,
-                  fontSize: 13,
-                  fontWeight: FontWeight.w700,
-                  fontFeatures: tabularFigures,
-                ),
-              ),
-            ),
-            if (!kHoursOnly && hasPay && onToggleAmount != null)
-              GestureDetector(
-                onTap: onToggleAmount,
-                behavior: HitTestBehavior.opaque,
-                child: Padding(
-                  padding: const EdgeInsets.only(left: 6),
-                  child: Icon(
-                    hideAmount
-                        ? Icons.visibility_off_outlined
-                        : Icons.visibility_outlined,
-                    size: 16,
-                    color: palette.ink2,
-                  ),
-                ),
-              ),
-          ],
+        Text(
+          bottomSummary,
+          semanticsLabel: !kHoursOnly && hasPay && hideAmount
+              ? '累计工资已隐藏'
+              : null,
+          style: TextStyle(
+            color: palette.ink,
+            fontSize: TypeScale.label,
+            fontWeight: FontWeight.w700,
+            fontFeatures: tabularFigures,
+          ),
         ),
       ],
     );
@@ -551,22 +578,23 @@ class _CardBack extends StatelessWidget {
     required this.data,
     required this.palette,
     this.onStampLongPress,
-    this.stampScale = 1.0,
+    required this.stampScale,
   });
 
   final YearAchievementData data;
   final _TierPalette palette;
   final VoidCallback? onStampLongPress;
-  final double stampScale;
+  final Animation<double> stampScale;
 
   @override
   Widget build(BuildContext context) {
     final next = data.nextTierHours;
     return LayoutBuilder(
       builder: (context, constraints) {
-        final compact = constraints.maxHeight < 185;
+        final compact = constraints.maxWidth < 320;
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
             Row(
               children: [
@@ -579,34 +607,51 @@ class _CardBack extends StatelessWidget {
                     letterSpacing: 1.2,
                   ),
                 ),
-                const Spacer(),
-                GestureDetector(
-                  onLongPress: onStampLongPress,
-                  child: Transform.scale(
-                    scale: stampScale,
-                    child: Transform.rotate(
-                      angle: -10 * math.pi / 180,
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 3.5,
-                        ),
-                        decoration: ShapeDecoration(
-                          color: palette.ink.withValues(alpha: 0.06),
-                          shape: Radii.pillShape.copyWith(
-                            side: BorderSide(
-                              color: palette.ink.withValues(alpha: 0.52),
-                              width: 1.1,
+                const SizedBox(width: Gaps.sm),
+                Expanded(
+                  child: Align(
+                    alignment: Alignment.centerRight,
+                    child: Semantics(
+                      hint: '长按查看年度寄语',
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onLongPress: onStampLongPress,
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(minHeight: 44),
+                          child: Center(
+                            widthFactor: 1,
+                            child: ScaleTransition(
+                              scale: stampScale,
+                              child: Transform.rotate(
+                                angle: -10 * math.pi / 180,
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 10,
+                                    vertical: 3.5,
+                                  ),
+                                  decoration: ShapeDecoration(
+                                    color: palette.ink.withValues(alpha: 0.06),
+                                    shape: Radii.pillShape.copyWith(
+                                      side: BorderSide(
+                                        color: palette.ink.withValues(
+                                          alpha: 0.52,
+                                        ),
+                                        width: 1.1,
+                                      ),
+                                    ),
+                                  ),
+                                  child: Text(
+                                    data.title,
+                                    style: TextStyle(
+                                      color: palette.ink,
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w700,
+                                      letterSpacing: 1.3,
+                                    ),
+                                  ),
+                                ),
+                              ),
                             ),
-                          ),
-                        ),
-                        child: Text(
-                          data.title,
-                          style: TextStyle(
-                            color: palette.ink,
-                            fontSize: 11.5,
-                            fontWeight: FontWeight.w700,
-                            letterSpacing: 1.3,
                           ),
                         ),
                       ),
@@ -637,14 +682,12 @@ class _CardBack extends StatelessWidget {
               value: '${data.longestStreak} 天',
               palette: palette,
             ),
-            const Spacer(),
+            const SizedBox(height: Gaps.sm),
             // 四档材质锻造阶梯提示。
             Text(
               next == null
                   ? '已锻造至最高材质 · ${tierLabel(tierOf(data.tier))}'
                   : '再记录 ${formatHoursValue((next - data.totalHours).clamp(0, 99999))}${context.unit.short} 即可解锁「${tierLabel(tierOf(data.tier + 1))}」',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
               style: TextStyle(
                 color: palette.ink2,
                 fontSize: 11,
@@ -722,20 +765,22 @@ class _MaterialForgeLadder extends StatelessWidget {
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
             for (var i = 0; i < tiers.length; i++)
-              Text(
-                i == 0
-                    ? tierShortLabel(tiers[i])
-                    : tierThresholdLabel(
-                        tiers[i],
-                        unitShort: context.unit.short,
-                      ),
-                style: TextStyle(
-                  fontSize: 9.5,
-                  fontWeight: i == currentTier ? FontWeight.w700 : FontWeight.w500,
-                  color: i <= currentTier
-                      ? palette.ink
-                      : palette.ink2.withValues(alpha: 0.65),
-                  fontFeatures: tabularFigures,
+              Flexible(
+                child: Text(
+                  i == 0
+                      ? tierShortLabel(tiers[i])
+                      : tierThresholdLabel(
+                          tiers[i],
+                          unitShort: context.unit.short,
+                        ),
+                  style: TextStyle(
+                    fontSize: TypeScale.micro,
+                    fontWeight: i == currentTier
+                        ? FontWeight.w700
+                        : FontWeight.w500,
+                    color: i <= currentTier ? palette.ink : palette.ink2,
+                    fontFeatures: tabularFigures,
+                  ),
                 ),
               ),
           ],
@@ -804,8 +849,6 @@ class _BackStat extends StatelessWidget {
         Expanded(
           child: Text(
             value,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
             textAlign: TextAlign.right,
             style: TextStyle(
               color: palette.ink,
@@ -828,21 +871,22 @@ class _BackStat extends StatelessWidget {
 /// 5) 动态多段镜面高光带与克制冷暖折射光泽；
 /// 6) CNC 双层倒角亮边（外 1.5px 随倾角旋转金属亮边 + 内缩 1.5px 暗槽线）。
 class _AchievementPainter extends CustomPainter {
-  const _AchievementPainter({
+  _AchievementPainter({
     required this.palette,
     required this.monthlyHours,
     required this.tilt,
     required this.front,
-  });
+  }) : super(repaint: tilt);
 
   final _TierPalette palette;
   final List<double> monthlyHours;
-  final Offset tilt;
+  final ValueListenable<Offset> tilt;
   final bool front;
 
   @override
   void paint(Canvas canvas, Size size) {
     final rect = Offset.zero & size;
+    final tilt = this.tilt.value;
 
     // 1. 多段真金属底材渐变（随倾角轻幅移动入射角）。
     canvas.drawRect(
@@ -913,7 +957,10 @@ class _AchievementPainter extends CustomPainter {
           ..color = palette.bevelLight.withValues(alpha: 0.056),
       );
       // 极轻径向拉丝高光扇面，打破平面单调。
-      final radialCenter = Alignment(0.58 + tilt.dx * 0.16, -0.35 + tilt.dy * 0.16);
+      final radialCenter = Alignment(
+        0.58 + tilt.dx * 0.16,
+        -0.35 + tilt.dy * 0.16,
+      );
       canvas.drawRect(
         rect,
         Paint()
@@ -921,7 +968,9 @@ class _AchievementPainter extends CustomPainter {
             center: radialCenter,
             radius: 0.95,
             colors: [
-              palette.bevelLight.withValues(alpha: palette.darkMetal ? 0.14 : 0.26),
+              palette.bevelLight.withValues(
+                alpha: palette.darkMetal ? 0.14 : 0.26,
+              ),
               palette.bevelLight.withValues(alpha: 0.0),
               palette.bevelDark.withValues(alpha: 0.11),
             ],
@@ -931,7 +980,8 @@ class _AchievementPainter extends CustomPainter {
     }
 
     // 3. 精密金属蚀刻几何徽章（微型太阳纹表盘 / 日内瓦印记感），随倾斜微视差。
-    _paintEtchedEmblem(canvas, size);
+    // 背面的档案数字右对齐，不在其下叠加表盘刻线。
+    if (front) _paintEtchedEmblem(canvas, size);
 
     // 4. 正面 12 月真实工时指纹柱阵：严格锚定在右侧 44% 仪表区，
     // 绝不与左侧大字数字或「已点亮 X 个工作日」文案重叠碰撞。
@@ -947,10 +997,14 @@ class _AchievementPainter extends CustomPainter {
       final barW = math.max(3.6, slot * 0.56);
 
       final fillPaint = Paint()
-        ..color = palette.etch.withValues(alpha: palette.darkMetal ? 0.24 : 0.18)
+        ..color = palette.etch.withValues(
+          alpha: palette.darkMetal ? 0.24 : 0.18,
+        )
         ..style = PaintingStyle.fill;
       final zeroPaint = Paint()
-        ..color = palette.etch.withValues(alpha: palette.darkMetal ? 0.10 : 0.08)
+        ..color = palette.etch.withValues(
+          alpha: palette.darkMetal ? 0.10 : 0.08,
+        )
         ..style = PaintingStyle.fill;
       final bevelTopPaint = Paint()
         ..color = palette.bevelLight.withValues(
@@ -968,7 +1022,10 @@ class _AchievementPainter extends CustomPainter {
         final barHeight = hasVal ? math.max(6.0, maxBar * ratio) : 3.2;
         final left = leftStart + slot * i + (slot - barW) * 0.5 + parallax.dx;
         final barRect = Rect.fromLTWH(left, baseY - barHeight, barW, barHeight);
-        final rrect = RRect.fromRectAndRadius(barRect, const Radius.circular(2.6));
+        final rrect = RRect.fromRectAndRadius(
+          barRect,
+          const Radius.circular(2.6),
+        );
         if (hasVal) {
           canvas.drawRRect(rrect.shift(const Offset(0.5, 0.9)), shadowPaint);
           canvas.drawRRect(rrect, fillPaint);
@@ -997,9 +1054,13 @@ class _AchievementPainter extends CustomPainter {
           end: Alignment.centerRight,
           colors: [
             Colors.white.withValues(alpha: 0),
-            palette.refractCool.withValues(alpha: palette.darkMetal ? 0.08 : 0.10),
+            palette.refractCool.withValues(
+              alpha: palette.darkMetal ? 0.08 : 0.10,
+            ),
             Colors.white.withValues(alpha: palette.darkMetal ? 0.16 : 0.28),
-            palette.refractWarm.withValues(alpha: palette.darkMetal ? 0.09 : 0.11),
+            palette.refractWarm.withValues(
+              alpha: palette.darkMetal ? 0.09 : 0.11,
+            ),
             Colors.white.withValues(alpha: 0),
           ],
           stops: const [0.0, 0.28, 0.50, 0.72, 1.0],
@@ -1021,7 +1082,9 @@ class _AchievementPainter extends CustomPainter {
           end: Alignment.centerRight,
           colors: [
             Colors.white.withValues(alpha: 0),
-            palette.bevelLight.withValues(alpha: palette.darkMetal ? 0.08 : 0.15),
+            palette.bevelLight.withValues(
+              alpha: palette.darkMetal ? 0.08 : 0.15,
+            ),
             Colors.white.withValues(alpha: 0),
           ],
         ).createShader(subRect),
@@ -1069,9 +1132,8 @@ class _AchievementPainter extends CustomPainter {
         ).createShader(rect),
     );
 
-    final innerGroovePath = Radii.shape(Radii.xxl - 1.5).getOuterPath(
-      rect.deflate(2.3),
-    );
+    final innerGroovePath = Radii.shape(Radii.xxl - 1.5)
+        .getOuterPath(rect.deflate(2.3));
     canvas.drawPath(
       innerGroovePath,
       Paint()
@@ -1085,8 +1147,9 @@ class _AchievementPainter extends CustomPainter {
 
   /// 极简金属蚀刻几何徽章（太阳纹表盘 / 日内瓦印记感）。
   void _paintEtchedEmblem(Canvas canvas, Size size) {
+    final tilt = this.tilt.value;
     final cx = size.width - 52 + tilt.dx * 2.0;
-    final cy = (front ? size.height * 0.40 : size.height * 0.50) + tilt.dy * 1.6;
+    final cy = size.height * 0.40 + tilt.dy * 1.6;
     final center = Offset(cx, cy);
     const outerR = 23.0;
     const innerR = 14.0;
@@ -1134,14 +1197,12 @@ class _AchievementPainter extends CustomPainter {
       !listEquals(old.monthlyHours, monthlyHours);
 }
 
-/// 全屏沉浸赏玩模式：
-/// - 修复退出叠影穿帮：使用 `opaque: false` + 独立暗幕淡出与卡片缩放平滑收起（240ms easeOutCubic），
-///   退场时卡片率先在暗幕内干净收束，杜绝双层透明鬼影叠穿。
+/// 暗幕和卡片分段进退，避免全屏和嵌入卡同时可见。
 Future<void> showAchievementFullscreen(
   BuildContext context, {
   required YearAchievementData data,
 }) {
-  final disable = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+  final disable = _reduceMotion(context);
   return Navigator.of(context, rootNavigator: true).push<void>(
     PageRouteBuilder<void>(
       opaque: false,
@@ -1156,11 +1217,7 @@ Future<void> showAchievementFullscreen(
         disableAnimations: disable,
       ),
       pageBuilder: (context, animation, secondaryAnimation) =>
-          _AchievementFullscreen(
-            data: data,
-            routeAnimation: animation,
-            disableAnimations: disable,
-          ),
+          _AchievementFullscreen(data: data, routeAnimation: animation),
       transitionsBuilder: (context, animation, secondaryAnimation, child) =>
           child,
     ),
@@ -1171,12 +1228,10 @@ class _AchievementFullscreen extends StatefulWidget {
   const _AchievementFullscreen({
     required this.data,
     required this.routeAnimation,
-    required this.disableAnimations,
   });
 
   final YearAchievementData data;
   final Animation<double> routeAnimation;
-  final bool disableAnimations;
 
   @override
   State<_AchievementFullscreen> createState() => _AchievementFullscreenState();
@@ -1193,19 +1248,15 @@ class _AchievementFullscreenState extends State<_AchievementFullscreen>
     vsync: this,
     value: 1.0,
   );
-  late final AnimationController _tiltX = AnimationController.unbounded(
-    vsync: this,
-  );
-  late final AnimationController _tiltY = AnimationController.unbounded(
-    vsync: this,
-  );
   late final CurvedAnimation _stageCurve = CurvedAnimation(
     parent: widget.routeAnimation,
     curve: Curves2.out,
     reverseCurve: Curves2.out,
   );
-  final ValueNotifier<Offset> _tilt = ValueNotifier(Offset.zero);
   late AchievementTier _tier;
+  bool _showBack = false;
+  bool _stageScrollable = false;
+  bool _disableAnimations = false;
   bool _hideAmount = false;
   bool _exporting = false;
   String? _note;
@@ -1215,64 +1266,56 @@ class _AchievementFullscreenState extends State<_AchievementFullscreen>
   void initState() {
     super.initState();
     _tier = tierOf(widget.data.tier);
-    _tiltX.addListener(_syncTilt);
-    _tiltY.addListener(_syncTilt);
+    _flip.addListener(_syncFace);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _disableAnimations = _reduceMotion(context);
+    if (_disableAnimations) {
+      _settleFlip();
+      _stamp.value = 1;
+    }
   }
 
   @override
   void dispose() {
     _noteTimer?.cancel();
-    _tiltX.removeListener(_syncTilt);
-    _tiltY.removeListener(_syncTilt);
-    _tiltX.dispose();
-    _tiltY.dispose();
     _stageCurve.dispose();
+    _flip.removeListener(_syncFace);
     _flip.dispose();
     _stamp.dispose();
-    _tilt.dispose();
     super.dispose();
   }
 
-  void _syncTilt() => _tilt.value = Offset(_tiltY.value, _tiltX.value);
-
-  void _onPanUpdate(DragUpdateDetails details) {
-    if (widget.disableAnimations) return;
-    _tiltX.stop();
-    _tiltY.stop();
-    _tiltX.value = (_tiltX.value + details.delta.dy / 90).clamp(-1.0, 1.0);
-    _tiltY.value = (_tiltY.value + details.delta.dx / 90).clamp(-1.0, 1.0);
-    _tilt.value = Offset(_tiltY.value, _tiltX.value);
+  void _syncFace() {
+    final back = _flip.value > 0.5;
+    if (_showBack != back) setState(() => _showBack = back);
   }
 
-  void _onPanEnd(DragEndDetails details) {
-    if (widget.disableAnimations) return;
-    final vx = details.velocity.pixelsPerSecond.dx / 90;
-    final vy = details.velocity.pixelsPerSecond.dy / 90;
-    _tiltX.animateWith(
-      SpringSimulation(LiquidSprings.fluid, _tiltX.value, 0, vy),
-    );
-    _tiltY.animateWith(
-      SpringSimulation(LiquidSprings.fluid, _tiltY.value, 0, vx),
-    );
+  void _settleFlip() {
+    if (!_flip.isAnimating) return;
+    _flip.value = _flip.status == AnimationStatus.forward ? 1.0 : 0.0;
   }
 
-  void _onPanCancel() {
-    if (widget.disableAnimations) return;
-    _tiltX.animateWith(
-      SpringSimulation(LiquidSprings.fluid, _tiltX.value, 0, 0),
-    );
-    _tiltY.animateWith(
-      SpringSimulation(LiquidSprings.fluid, _tiltY.value, 0, 0),
-    );
+  void _flipCard() {
+    if (_disableAnimations) {
+      _flip.value = _showBack ? 0 : 1;
+    } else if (_flip.status == AnimationStatus.forward || _flip.isCompleted) {
+      unawaited(_flip.reverse());
+    } else {
+      unawaited(_flip.forward());
+    }
   }
 
   void _onStampLongPress() {
     HapticFeedback.heavyImpact();
-    if (!widget.disableAnimations) {
+    if (!_disableAnimations) {
       _stamp
           .animateWith(SpringSimulation(LiquidSprings.bouncy, 1.0, 0.9, 0))
           .whenComplete(() {
-            if (!mounted) return;
+            if (!mounted || _disableAnimations) return;
             _stamp.animateWith(
               SpringSimulation(LiquidSprings.snappy, _stamp.value, 1.0, 0),
             );
@@ -1289,6 +1332,10 @@ class _AchievementFullscreenState extends State<_AchievementFullscreen>
     if (_exporting) return;
     setState(() => _exporting = true);
     try {
+      // 等待最新的脱敏状态和目标卡面绘制完成，避免迅速连点时截到上一帧。
+      _settleFlip();
+      await WidgetsBinding.instance.endOfFrame;
+      if (!mounted) return;
       final boundary =
           _captureKey.currentContext?.findRenderObject()
               as RenderRepaintBoundary?;
@@ -1325,7 +1372,7 @@ class _AchievementFullscreenState extends State<_AchievementFullscreen>
     final colors = context.colors;
     final palette = _paletteOf(_tier, colors);
     final data = widget.data;
-    final disable = widget.disableAnimations;
+    final disable = _disableAnimations;
 
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: SystemUiOverlayStyle.light,
@@ -1336,9 +1383,7 @@ class _AchievementFullscreenState extends State<_AchievementFullscreen>
           // 严格两段式接力：0..0.44 暗幕完全拉满遮住统计页内嵌卡，0.44..1.0 全屏金属卡再浮现；
           // 退出时反序先彻底收净全屏卡再掀开暗幕，从数学上杜绝双层卡片叠影鬼影。
           final backdropOpacity = disable ? 1.0 : (t / 0.44).clamp(0.0, 1.0);
-          final contentT = disable
-              ? 1.0
-              : ((t - 0.44) / 0.56).clamp(0.0, 1.0);
+          final contentT = disable ? 1.0 : ((t - 0.44) / 0.56).clamp(0.0, 1.0);
           final contentOpacity = Curves2.out.transform(contentT);
           final cardScale = disable
               ? 1.0
@@ -1397,189 +1442,180 @@ class _AchievementFullscreenState extends State<_AchievementFullscreen>
                     _FrostedStageIconButton(
                       icon: Icons.close_rounded,
                       tooltip: '关闭',
-                      disableBlur: disable,
                       onTap: () => Navigator.of(context).maybePop(),
                     ),
-                    const Spacer(),
-                    Text(
-                      '${data.year} 年度成就卡',
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 15,
-                        fontWeight: FontWeight.w600,
-                        letterSpacing: 0.2,
+                    Expanded(
+                      child: Semantics(
+                        header: true,
+                        namesRoute: true,
+                        child: Text(
+                          '${data.year} 年度成就卡',
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: TypeScale.title,
+                            fontWeight: FontWeight.w600,
+                            fontFeatures: tabularFigures,
+                          ),
+                        ),
                       ),
                     ),
-                    const Spacer(),
-                    const SizedBox(width: 40),
+                    const SizedBox(width: 44),
                   ],
                 ),
               ),
               Expanded(
-                child: Center(
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: Gaps.lg),
-                    child: GestureDetector(
-                      onPanUpdate: _onPanUpdate,
-                      onPanEnd: _onPanEnd,
-                      onPanCancel: _onPanCancel,
-                      child: ValueListenableBuilder<Offset>(
-                        valueListenable: _tilt,
-                        builder: (context, tilt, child) => Transform(
-                          alignment: Alignment.center,
-                          transform: _tiltMatrix(tilt),
-                          child: child,
+                child: NotificationListener<ScrollMetricsNotification>(
+                  onNotification: (notification) {
+                    final scrollable = notification.metrics.maxScrollExtent > 0;
+                    if (_stageScrollable != scrollable) {
+                      setState(() => _stageScrollable = scrollable);
+                    }
+                    return false;
+                  },
+                  child: LayoutBuilder(
+                    builder: (context, viewport) => SingleChildScrollView(
+                      primary: false,
+                      physics: const ClampingScrollPhysics(),
+                      padding: const EdgeInsets.symmetric(horizontal: Gaps.lg),
+                      child: ConstrainedBox(
+                        constraints: BoxConstraints(
+                          minHeight: viewport.maxHeight,
                         ),
-                        child: AnimatedBuilder(
-                          animation: _flip,
-                          builder: (context, _) {
-                            final angle = _flip.value * math.pi;
-                            final showBack = angle > math.pi / 2;
-                            return Transform(
-                              alignment: Alignment.center,
-                              transform: Matrix4.identity()
-                                ..setEntry(3, 2, 0.0012)
-                                ..rotateY(angle),
-                              child: Transform(
-                                alignment: Alignment.center,
-                                transform: Matrix4.identity()
-                                  ..rotateY(showBack ? math.pi : 0),
-                                child: RepaintBoundary(
-                                  key: _captureKey,
-                                  child: ConstrainedBox(
-                                    constraints: const BoxConstraints(
-                                      minHeight: 220,
-                                      maxWidth: 420,
-                                    ),
-                                    child: AspectRatio(
-                                      aspectRatio: 1.54,
-                                    child: Container(
-                                      decoration: ShapeDecoration(
-                                        shape: Radii.shape(Radii.xxl),
-                                        shadows: [
-                                          BoxShadow(
-                                            color: palette.stageGlow.withValues(
-                                              alpha: 0.16,
-                                            ),
-                                            blurRadius: 36,
-                                            spreadRadius: -4,
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            const SizedBox(height: Gaps.lg),
+                            _buildCard(palette),
+                            Padding(
+                              padding: const EdgeInsets.only(top: Gaps.lg),
+                              child: Column(
+                                children: [
+                                  if (_note != null)
+                                    Semantics(
+                                      liveRegion: true,
+                                      child: Padding(
+                                        padding: const EdgeInsets.only(
+                                          bottom: Gaps.sm,
+                                        ),
+                                        child: Text(
+                                          _note!,
+                                          textAlign: TextAlign.center,
+                                          style: const TextStyle(
+                                            color: Colors.white70,
+                                            fontSize: TypeScale.label,
                                           ),
-                                          BoxShadow(
-                                            color: Colors.black.withValues(
-                                              alpha: 0.52,
-                                            ),
-                                            blurRadius: 28,
-                                            offset: const Offset(0, 16),
-                                          ),
-                                        ],
-                                      ),
-                                      child: AnimatedBuilder(
-                                        animation: _stamp,
-                                        builder: (context, _) =>
-                                            _AchievementCardSurface(
-                                              data: data,
-                                              palette: palette,
-                                              tilt: _tilt,
-                                              front: !showBack,
-                                              hideAmount: _hideAmount,
-                                              onToggleAmount: () => setState(
-                                                () =>
-                                                    _hideAmount = !_hideAmount,
-                                              ),
-                                              onStampLongPress:
-                                                  _onStampLongPress,
-                                              stampScale: _stamp.value,
-                                            ),
+                                        ),
                                       ),
                                     ),
+                                  Wrap(
+                                    spacing: Gaps.sm,
+                                    runSpacing: Gaps.xs,
+                                    alignment: WrapAlignment.center,
+                                    children: [
+                                      for (var i = 0; i <= data.tier; i++)
+                                        _TierChip(
+                                          label: tierLabel(tierOf(i)),
+                                          selected: _tier == tierOf(i),
+                                          onTap: () =>
+                                              setState(() => _tier = tierOf(i)),
+                                        ),
+                                    ],
                                   ),
-                                ),
+                                ],
                               ),
                             ),
-                          );
-                        },
+                          ],
                         ),
                       ),
                     ),
                   ),
                 ),
-              ),
-              if (_note != null)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(
-                    Gaps.xl,
-                    0,
-                    Gaps.xl,
-                    Gaps.md,
-                  ),
-                  child: Text(
-                    _note!,
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(color: Colors.white70, fontSize: 13),
-                  ),
-                ),
-              Wrap(
-                spacing: Gaps.sm,
-                runSpacing: Gaps.sm,
-                alignment: WrapAlignment.center,
-                children: [
-                  for (var i = 0; i <= data.tier; i++)
-                    _TierChip(
-                      label: tierLabel(tierOf(i)),
-                      selected: _tier == tierOf(i),
-                      disableBlur: disable,
-                      onTap: () => setState(() => _tier = tierOf(i)),
-                    ),
-                ],
               ),
               const SizedBox(height: Gaps.md),
-              // 底部磨砂半透明精致胶囊操作组（窄屏/大字自适应缩放防溢出）。
+              // 保持关闭、翻面与脱敏入口常驻，不随卡片一起滚出视口。
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: Gaps.lg),
-                child: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  child: _FrostedActionDock(
-                    disableBlur: disable,
-                    children: [
+                child: _FrostedActionDock(
+                  children: [
+                    _FullscreenAction(
+                      icon: Icons.flip_camera_android_rounded,
+                      label: '翻面',
+                      hint: _showBack ? '查看正面' : '查看年度档案',
+                      onTap: _flipCard,
+                    ),
+                    if (!kHoursOnly && data.totalPay > 0)
                       _FullscreenAction(
-                        icon: Icons.flip_camera_android_rounded,
-                        label: '翻面',
-                        onTap: () {
-                          HapticFeedback.selectionClick();
-                          if (disable) {
-                            _flip.value = _flip.value < 0.5 ? 1.0 : 0.0;
-                          } else if (_flip.value < 0.5) {
-                            unawaited(_flip.forward());
-                          } else {
-                            unawaited(_flip.reverse());
-                          }
-                        },
+                        icon: _hideAmount
+                            ? Icons.visibility_off_outlined
+                            : Icons.visibility_outlined,
+                        label: _hideAmount ? '显示金额' : '隐藏金额',
+                        onTap: () => setState(() => _hideAmount = !_hideAmount),
                       ),
-                      if (!kHoursOnly && data.totalPay > 0) ...[
-                        _DockSeparator(),
-                        _FullscreenAction(
-                          icon: _hideAmount
-                              ? Icons.visibility_off_outlined
-                              : Icons.visibility_outlined,
-                          label: _hideAmount ? '显示金额' : '隐藏金额',
-                          onTap: () {
-                            HapticFeedback.selectionClick();
-                            setState(() => _hideAmount = !_hideAmount);
-                          },
-                        ),
-                      ],
-                      _DockSeparator(),
-                      _FullscreenAction(
-                        icon: Icons.download_rounded,
-                        label: _exporting ? '导出中…' : '保存卡片',
-                        onTap: _exporting ? null : _export,
-                      ),
-                    ],
-                  ),
+                    _FullscreenAction(
+                      icon: Icons.download_rounded,
+                      label: _exporting ? '导出中…' : '保存卡片',
+                      onTap: _exporting ? null : _export,
+                    ),
+                  ],
                 ),
               ),
               const SizedBox(height: Gaps.lg),
             ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildCard(_TierPalette palette) {
+    return ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 420),
+      child: GestureDetector(
+        key: const ValueKey('achievement-fullscreen-card'),
+        behavior: HitTestBehavior.opaque,
+        excludeFromSemantics: true, // 翻面另有常驻语义按钮。
+        onTap: _flipCard,
+        child: _CardTilt(
+          horizontalOnly: _stageScrollable,
+          builder: (tilt) => AnimatedBuilder(
+            animation: _flip,
+            builder: (context, child) {
+              final angle = (_flip.value - (_showBack ? 1 : 0)) * math.pi;
+              return Transform(
+                alignment: Alignment.center,
+                transform: Matrix4.identity()
+                  ..setEntry(3, 2, 0.0012)
+                  ..rotateY(angle),
+                child: child,
+              );
+            },
+            child: RepaintBoundary(
+              key: _captureKey,
+              child: Container(
+                constraints: const BoxConstraints(minHeight: 240),
+                decoration: ShapeDecoration(
+                  shape: Radii.shape(Radii.xxl),
+                  shadows: [
+                    BoxShadow(
+                      color: palette.stageGlow.withValues(alpha: 0.16),
+                      blurRadius: 36,
+                      spreadRadius: -4,
+                    ),
+                  ],
+                ),
+                child: _AchievementCardSurface(
+                  data: widget.data,
+                  palette: palette,
+                  tilt: tilt,
+                  front: !_showBack,
+                  previewTier: _tier,
+                  hideAmount: _hideAmount,
+                  onStampLongPress: _onStampLongPress,
+                  stampScale: _stamp,
+                ),
+              ),
+            ),
           ),
         ),
       ),
@@ -1591,20 +1627,18 @@ class _FrostedStageIconButton extends StatelessWidget {
   const _FrostedStageIconButton({
     required this.icon,
     required this.tooltip,
-    required this.disableBlur,
     required this.onTap,
   });
 
   final IconData icon;
   final String tooltip;
-  final bool disableBlur;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     final inner = Container(
-      width: 40,
-      height: 40,
+      width: 44,
+      height: 44,
       alignment: Alignment.center,
       decoration: ShapeDecoration(
         color: Colors.white.withValues(alpha: 0.10),
@@ -1627,17 +1661,14 @@ class _FrostedStageIconButton extends StatelessWidget {
 }
 
 class _FrostedActionDock extends StatelessWidget {
-  const _FrostedActionDock({
-    required this.children,
-    required this.disableBlur,
-  });
+  const _FrostedActionDock({required this.children});
 
   final List<Widget> children;
-  final bool disableBlur;
 
   @override
   Widget build(BuildContext context) {
     return Container(
+      constraints: BoxConstraints(maxWidth: 120.0 * children.length),
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 5),
       decoration: ShapeDecoration(
         color: Colors.white.withValues(alpha: 0.12),
@@ -1645,7 +1676,14 @@ class _FrostedActionDock extends StatelessWidget {
           side: const BorderSide(color: Color(0x30FFFFFF), width: 0.75),
         ),
       ),
-      child: Row(mainAxisSize: MainAxisSize.min, children: children),
+      child: Row(
+        children: [
+          for (var i = 0; i < children.length; i++) ...[
+            if (i > 0) _DockSeparator(),
+            Expanded(child: children[i]),
+          ],
+        ],
+      ),
     );
   }
 }
@@ -1664,13 +1702,11 @@ class _TierChip extends StatelessWidget {
   const _TierChip({
     required this.label,
     required this.selected,
-    required this.disableBlur,
     required this.onTap,
   });
 
   final String label;
   final bool selected;
-  final bool disableBlur;
   final VoidCallback onTap;
 
   @override
@@ -1699,11 +1735,17 @@ class _TierChip extends StatelessWidget {
         ),
       ),
     );
-    return Pressable(
-      onTap: onTap,
-      shape: Radii.pillShape,
-      pressedScale: 0.95,
-      child: inner,
+    return Semantics(
+      selected: selected,
+      child: Pressable(
+        onTap: onTap,
+        shape: Radii.pillShape,
+        pressedScale: 0.95,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 44),
+          child: Center(widthFactor: 1, heightFactor: 1, child: inner),
+        ),
+      ),
     );
   }
 }
@@ -1713,34 +1755,41 @@ class _FullscreenAction extends StatelessWidget {
     required this.icon,
     required this.label,
     required this.onTap,
+    this.hint,
   });
 
   final IconData icon;
   final String label;
   final VoidCallback? onTap;
+  final String? hint;
 
   @override
   Widget build(BuildContext context) {
-    return Pressable(
-      onTap: onTap,
-      shape: Radii.pillShape,
-      pressedScale: 0.95,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 8),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon, size: 16, color: Colors.white),
-            const SizedBox(width: 6),
-            Text(
-              label,
-              style: const TextStyle(
-                color: Colors.white,
-                fontSize: 12.5,
-                fontWeight: FontWeight.w600,
+    return Semantics(
+      hint: hint,
+      child: Pressable(
+        onTap: onTap,
+        shape: Radii.pillShape,
+        pressedScale: 0.95,
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 44),
+          padding: const EdgeInsets.symmetric(vertical: Gaps.xs),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: 19, color: Colors.white),
+              const SizedBox(height: Gaps.xs),
+              Text(
+                label,
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: TypeScale.caption,
+                  fontWeight: FontWeight.w600,
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );

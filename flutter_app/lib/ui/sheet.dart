@@ -1,10 +1,8 @@
 /// 底部弹层：圆角 28 顶部、拖拽条、标题栏。
 ///
 /// 关闭语义（修复点）：
-/// - 无未保存内容：`canPop = true`，下滑、点遮罩、系统返回键都能直接关闭。
-/// - 有未保存内容：`canPop = false`，任何关闭动作都会先弹确认框；确认后才放行。
-/// - 不再用「canPop 恒为 false + 手动 maybePop」的写法——那会让 `Navigator.pop()`
-///   反过来触发 `onPopInvokedWithResult`，形成永远关不掉的递归。
+/// - 遮罩、返回键只由当前路由处理；表单在真正关闭时才读取最新输入。
+/// - 确认放弃或保存成功直接 pop，成功回调不再次请求关闭。
 library;
 
 import 'dart:async';
@@ -17,7 +15,6 @@ import 'package:flutter/services.dart';
 import '../core/formatters.dart';
 import '../core/motion.dart';
 import '../core/theme_tokens.dart';
-import '../platform/back_navigation.dart';
 import 'dialog.dart';
 import 'widgets.dart';
 
@@ -71,8 +68,7 @@ Future<T?> showAppSheet<T>({
                           if (ModalRoute.of(sheetContext)?.isCurrent != true) {
                             return;
                           }
-                          if (BackNavigation.dispatch()) return;
-                          Navigator.of(sheetContext).pop();
+                          Navigator.of(sheetContext).maybePop();
                         }
                       : null,
                   child: ColoredBox(
@@ -151,7 +147,7 @@ class SheetScaffold extends StatefulWidget {
   /// 返回 true 表示「有未保存修改」，此时不关闭并给出提示。
   final bool Function()? guard;
 
-  /// 固定头部：位于标题行与滚动正文之间，**不参与滚动、不可被挤压**。
+  /// 位于标题行与正文之间；空间不足时并入滚动正文，保留表单可操作性。
   final Widget? header;
 
   final double maxHeightFactor;
@@ -162,13 +158,10 @@ class SheetScaffold extends StatefulWidget {
 
 class _SheetScaffoldState extends State<SheetScaffold>
     with SingleTickerProviderStateMixin {
-  final Object _backToken = Object();
   final ValueNotifier<double> _dragOffset = ValueNotifier<double>(0.0);
   AnimationController? _resetController;
   double _rawDragOffset = 0.0;
 
-  /// 用户已确认放弃修改，允许本次 pop 通过。
-  bool _allowPop = false;
   bool _confirming = false;
   bool _closing = false;
   bool _dragging = false;
@@ -177,55 +170,38 @@ class _SheetScaffoldState extends State<SheetScaffold>
   bool get _dirty => widget.guard?.call() ?? false;
 
   @override
-  void initState() {
-    super.initState();
-    // 物理返回键：与下滑/遮罩走同一套确认逻辑
-    BackNavigation.register(_backToken, () {
-      _requestClose();
-      return true;
-    });
-  }
-
-  @override
   void dispose() {
-    BackNavigation.unregister(_backToken);
     _resetController?.dispose();
     _dragOffset.dispose();
     super.dispose();
   }
 
-  Future<bool> _confirmDiscard() async {
-    if (_confirming) return false;
-    _confirming = true;
-    final confirmed = await showConfirmDialog(
-      context,
-      title: '放弃未保存的修改？',
-      description: '关闭后本次输入不会保留。',
-      confirmLabel: '放弃',
-      danger: true,
-    );
-    _confirming = false;
-    return confirmed == true;
-  }
-
   Future<void> _requestClose() async {
-    if (!mounted || _closing) return;
+    if (!mounted || _closing || _confirming) return;
+    final route = ModalRoute.of(context);
+    if (route == null || !route.isCurrent) return;
     if (_dirty) {
-      final ok = await _confirmDiscard();
-      if (!ok || !mounted || _closing) return;
+      _confirming = true;
+      _animateOffsetToZero();
+      try {
+        final ok = await showConfirmDialog(
+          context,
+          title: '放弃未保存的修改？',
+          description: '关闭后本次输入不会保留。',
+          confirmLabel: '放弃',
+          danger: true,
+        );
+        if (ok != true || !mounted || _closing || !route.isCurrent) return;
+      } finally {
+        _confirming = false;
+      }
     }
     _closing = true;
-    // 立即注销返回键监听，避免 380ms 退场动画期间再按返回或点遮罩重弹确认框。
-    BackNavigation.unregister(_backToken);
-    setState(() => _allowPop = true);
-    // 等 PopScope 收到新的 canPop 再 pop，避免同一帧被旧值拦截
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) Navigator.of(context).pop();
-    });
+    Navigator.of(context).pop();
   }
 
   void _startDrag(DragStartDetails details) {
-    if (_dirty) return;
+    if (_closing || _confirming) return;
     _resetController?.stop();
     _rawDragOffset = _dragOffset.value;
     _crossedDismissDetent = _dragOffset.value > 84;
@@ -354,6 +330,35 @@ class _SheetScaffoldState extends State<SheetScaffold>
       colors,
       highContrast: highContrast,
     );
+    final footer = widget.footer == null
+        ? null
+        : DecoratedBox(
+            key: const ValueKey('sheet-footer'),
+            decoration: BoxDecoration(
+              color: colors.card.withValues(alpha: colors.isDark ? 0.34 : 0.42),
+              border: Border(
+                top: BorderSide(
+                  color: colors.divider.withValues(alpha: 0.52),
+                  width: 0.7,
+                ),
+              ),
+            ),
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(
+                Gaps.xl,
+                Gaps.sm,
+                Gaps.xl,
+                Gaps.md + safeBottom,
+              ),
+              child: widget.footer,
+            ),
+          );
+    final header = widget.header == null
+        ? null
+        : Padding(
+            padding: const EdgeInsets.fromLTRB(Gaps.xl, 0, Gaps.xl, Gaps.sm),
+            child: widget.header,
+          );
     final sheetBody = DecoratedBox(
       decoration: ShapeDecoration(
         gradient: LinearGradient(
@@ -370,145 +375,124 @@ class _SheetScaffoldState extends State<SheetScaffold>
         ),
         shape: sheetShape,
       ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onVerticalDragStart: _startDrag,
-            onVerticalDragUpdate: _updateDrag,
-            onVerticalDragEnd: _endDrag,
-            onVerticalDragCancel: _cancelDrag,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const SizedBox(height: Gaps.sm),
-                AnimatedContainer(
-                  duration: motionDuration(
-                    Timings.press,
-                    disableAnimations: disable,
-                  ),
-                  curve: LiquidSprings.snappyCurve,
-                  width: _dragging ? 46 : 36,
-                  height: 4.5,
-                  decoration: BoxDecoration(
-                    color: colors.outline.withValues(
-                      alpha: _dragging ? 0.62 : 0.38,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          // 为日常尺寸保留固定操作区。短屏先让摘要与分类一起滚动；横屏
+          // 放不下整个数字键盘时再放开底栏，避免正文被压成零高。
+          final height = constraints.maxHeight - safeBottom;
+          final keypad = header != null && footer != null && viewInsets == 0;
+          final scrollHeader = height < (keypad ? 690 : 410);
+          final scrollFooter = height < (keypad ? 500 : 206);
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onVerticalDragStart: _startDrag,
+                onVerticalDragUpdate: _updateDrag,
+                onVerticalDragEnd: _endDrag,
+                onVerticalDragCancel: _cancelDrag,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const SizedBox(height: Gaps.sm),
+                    AnimatedContainer(
+                      duration: motionDuration(
+                        Timings.press,
+                        disableAnimations: disable,
+                      ),
+                      curve: LiquidSprings.snappyCurve,
+                      width: _dragging ? 46 : 36,
+                      height: 4.5,
+                      decoration: BoxDecoration(
+                        color: colors.outline.withValues(
+                          alpha: _dragging ? 0.62 : 0.38,
+                        ),
+                        borderRadius: BorderRadius.circular(3),
+                      ),
                     ),
-                    borderRadius: BorderRadius.circular(3),
-                  ),
-                ),
-                Padding(
-                  padding: EdgeInsets.fromLTRB(
-                    centeredTitle ? Gaps.md : Gaps.xl,
-                    Gaps.md,
-                    Gaps.md,
-                    Gaps.sm,
-                  ),
-                  child: SizedBox(
-                    height: 48,
-                    child: Row(
-                      children: [
-                        if (centeredTitle) const SizedBox(width: 44),
-                        if (centeredTitle)
-                          Expanded(child: Center(child: widget.titleWidget))
-                        else
-                          Expanded(
-                            child:
-                                widget.titleWidget ??
-                                Text(
-                                  widget.title,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontSize: 17,
-                                    fontWeight: FontWeight.w600,
-                                    letterSpacing: 0,
-                                    color: colors.text,
-                                  ),
-                                ),
-                          ),
-                        ...actions,
-                        closeButton,
-                      ],
+                    Padding(
+                      padding: EdgeInsets.fromLTRB(
+                        centeredTitle ? Gaps.md : Gaps.xl,
+                        Gaps.md,
+                        Gaps.md,
+                        Gaps.sm,
+                      ),
+                      child: SizedBox(
+                        height: 48,
+                        child: Row(
+                          children: [
+                            if (centeredTitle) const SizedBox(width: 44),
+                            if (centeredTitle)
+                              Expanded(child: Center(child: widget.titleWidget))
+                            else
+                              Expanded(
+                                child:
+                                    widget.titleWidget ??
+                                    Text(
+                                      widget.title,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontSize: 17,
+                                        fontWeight: FontWeight.w600,
+                                        letterSpacing: 0,
+                                        color: colors.text,
+                                      ),
+                                    ),
+                              ),
+                            ...actions,
+                            closeButton,
+                          ],
+                        ),
+                      ),
                     ),
-                  ),
+                  ],
                 ),
-              ],
-            ),
-          ),
-          if (widget.header != null)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(Gaps.xl, 0, Gaps.xl, Gaps.sm),
-              child: widget.header!,
-            ),
-          if (widget.footer == null)
-            Flexible(
-              child: SingleChildScrollView(
-                physics: const ClampingScrollPhysics(),
-                keyboardDismissBehavior:
-                    ScrollViewKeyboardDismissBehavior.onDrag,
-                padding: EdgeInsets.fromLTRB(
-                  Gaps.xl,
-                  0,
-                  Gaps.xl,
-                  math.max(Gaps.xxl + 4, Gaps.xl + safeBottom),
-                ),
-                child: widget.child,
               ),
-            )
-          else
-            Expanded(
-              child: SingleChildScrollView(
-                physics: const ClampingScrollPhysics(),
-                keyboardDismissBehavior:
-                    ScrollViewKeyboardDismissBehavior.onDrag,
-                padding: const EdgeInsets.fromLTRB(
-                  Gaps.xl,
-                  0,
-                  Gaps.xl,
-                  Gaps.lg,
-                ),
-                child: widget.child,
-              ),
-            ),
-          if (widget.footer != null)
-            DecoratedBox(
-              key: const ValueKey('sheet-footer'),
-              decoration: BoxDecoration(
-                color: colors.card.withValues(
-                  alpha: colors.isDark ? 0.34 : 0.42,
-                ),
-                border: Border(
-                  top: BorderSide(
-                    color: colors.divider.withValues(alpha: 0.52),
-                    width: 0.7,
+              if (header != null && !scrollHeader) header,
+              Flexible(
+                fit: footer == null ? FlexFit.loose : FlexFit.tight,
+                child: SingleChildScrollView(
+                  physics: const ClampingScrollPhysics(),
+                  keyboardDismissBehavior:
+                      ScrollViewKeyboardDismissBehavior.onDrag,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (header != null && scrollHeader) header,
+                      Padding(
+                        padding: EdgeInsets.fromLTRB(
+                          Gaps.xl,
+                          0,
+                          Gaps.xl,
+                          footer == null
+                              ? math.max(Gaps.xxl + 4, Gaps.xl + safeBottom)
+                              : Gaps.lg,
+                        ),
+                        child: widget.child,
+                      ),
+                      if (footer != null && scrollFooter) footer,
+                    ],
                   ),
                 ),
               ),
-              child: Padding(
-                padding: EdgeInsets.fromLTRB(
-                  Gaps.xl,
-                  Gaps.sm,
-                  Gaps.xl,
-                  Gaps.md + safeBottom,
-                ),
-                child: widget.footer,
-              ),
-            ),
-        ],
+              if (footer != null && !scrollFooter) footer,
+            ],
+          );
+        },
       ),
     );
     return PopScope(
-      canPop: _allowPop || !_dirty,
-      onPopInvokedWithResult: (didPop, _) async {
-        if (didPop) return;
-        final ok = await _confirmDiscard();
-        if (!ok || !mounted) return;
-        setState(() => _allowPop = true);
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted) Navigator.of(context).pop();
-        });
+      // 仅改备注不会触发外层重建，不能缓存 build 时的 _dirty 值。
+      canPop: widget.guard == null,
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) {
+          _closing = true;
+        } else {
+          unawaited(_requestClose());
+        }
       },
       child: Padding(
         padding: EdgeInsets.only(bottom: viewInsets),
@@ -528,6 +512,7 @@ class _SheetScaffoldState extends State<SheetScaffold>
                     media.size.height - media.padding.top - viewInsets - 12,
                   ),
                 ),
+                maxWidth: 620,
               ),
               decoration: ShapeDecoration(
                 shape: sheetShape.copyWith(
@@ -665,10 +650,7 @@ class QuickChipStrip extends StatelessWidget {
                     decoration: ShapeDecoration(
                       color: colors.isDark ? colors.inset : colors.card,
                       shape: Radii.pillShape.copyWith(
-                        side: BorderSide(
-                          color: colors.cardBorder,
-                          width: 0.8,
-                        ),
+                        side: BorderSide(color: colors.cardBorder, width: 0.8),
                       ),
                     ),
                     child: Text(
@@ -690,6 +672,7 @@ class QuickChipStrip extends StatelessWidget {
     );
   }
 }
+
 class QuickChips extends StatelessWidget {
   const QuickChips({
     super.key,
