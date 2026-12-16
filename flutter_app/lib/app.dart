@@ -213,100 +213,104 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
         _BottomNavBar.dockHeight +
         10;
 
-    return PopScope(
-      canPop: false,
-      onPopInvokedWithResult: (didPop, _) {
-        if (didPop) return;
-        _handleRootBack();
-      },
-      child: Scaffold(
-        backgroundColor: colors.page,
-        resizeToAvoidBottomInset: false,
-        body: LayoutBuilder(
-          builder: (context, constraints) {
-            final showSidebar = constraints.maxWidth >= 720;
-            final showLabels = constraints.maxWidth >= 900;
-            final tabView = _FlClashTabView(
-              tabs: _tabs,
-              active: _tab,
-              slide: widget.tabTransition == AppTabTransition.slide,
-              animate: !showSidebar,
-              builder: _pageFor,
-            );
+    return GlassMaterialScope(
+      opaque: widget.glassPreference == AppGlassPreference.none,
+      child: PopScope(
+        canPop: false,
+        onPopInvokedWithResult: (didPop, _) {
+          if (didPop) return;
+          _handleRootBack();
+        },
+        child: Scaffold(
+          backgroundColor: colors.page,
+          resizeToAvoidBottomInset: false,
+          body: LayoutBuilder(
+            builder: (context, constraints) {
+              final showSidebar = constraints.maxWidth >= 720;
+              final showLabels = constraints.maxWidth >= 900;
+              final tabView = _FlClashTabView(
+                tabs: _tabs,
+                active: _tab,
+                slide: widget.tabTransition == AppTabTransition.slide,
+                animate: !showSidebar,
+                builder: _pageFor,
+              );
 
-            final needsDockBackdrop =
-                !showSidebar &&
-                floatingDock &&
-                glassPolicy.dockQuality == GlassQuality.liquid;
-            final tabContent = KeyedSubtree(
-              key: _tabContentKey,
-              child: OverlayBackdropScope(
-                backdrop: needsDockBackdrop ? _backdrop : null,
-                child: AppBackdropScope(
-                  backdrop: nativeBackdrop,
-                  child: AppPageBackground(child: tabView),
+              final needsDockBackdrop =
+                  !showSidebar &&
+                  floatingDock &&
+                  glassPolicy.dockQuality == GlassQuality.liquid;
+              final tabContent = KeyedSubtree(
+                key: _tabContentKey,
+                child: OverlayBackdropScope(
+                  backdrop: needsDockBackdrop ? _backdrop : null,
+                  child: AppBackdropScope(
+                    backdrop: nativeBackdrop,
+                    child: AppPageBackground(child: tabView),
+                  ),
                 ),
-              ),
-            );
-            final mainArea = AppBackdropScope(
-              backdrop: needsDockBackdrop ? _backdrop : nativeBackdrop,
-              child: Stack(
-                fit: StackFit.expand,
-                clipBehavior: Clip.none,
-                children: [
-                  if (needsDockBackdrop)
-                    BackdropLayer(
-                      backdrop: _backdrop,
-                      motionPixelRatio: AppGlassTokens.backdropMotionPixelRatio,
-                      changeMargin: 24.0,
-                      child: tabContent,
-                    )
-                  else
-                    tabContent,
-                  if (!showSidebar)
+              );
+              final mainArea = AppBackdropScope(
+                backdrop: needsDockBackdrop ? _backdrop : nativeBackdrop,
+                child: Stack(
+                  fit: StackFit.expand,
+                  clipBehavior: Clip.none,
+                  children: [
+                    if (needsDockBackdrop)
+                      BackdropLayer(
+                        backdrop: _backdrop,
+                        motionPixelRatio:
+                            AppGlassTokens.backdropMotionPixelRatio,
+                        changeMargin: 24.0,
+                        child: tabContent,
+                      )
+                    else
+                      tabContent,
+                    if (!showSidebar)
+                      Positioned(
+                        left: 0,
+                        right: 0,
+                        bottom: 0,
+                        child: _BottomNavBar(
+                          key: const ValueKey('app-dock'),
+                          tabs: _tabs,
+                          active: _tab,
+                          backdrop: needsDockBackdrop
+                              ? _backdrop
+                              : nativeBackdrop,
+                          glassQuality: glassPolicy.dockQuality,
+                          floating: floatingDock,
+                          onSelect: _selectTab,
+                          onReselect: _reselectTab,
+                          onQuickAdd: _handleQuickAdd,
+                        ),
+                      ),
                     Positioned(
                       left: 0,
                       right: 0,
-                      bottom: 0,
-                      child: _BottomNavBar(
-                        key: const ValueKey('app-dock'),
-                        tabs: _tabs,
-                        active: _tab,
-                        backdrop: needsDockBackdrop
-                            ? _backdrop
-                            : nativeBackdrop,
-                        glassQuality: glassPolicy.dockQuality,
-                        floating: floatingDock,
-                        onSelect: _selectTab,
-                        onReselect: _reselectTab,
-                        onQuickAdd: _handleQuickAdd,
-                      ),
+                      bottom: showSidebar ? 16 : dockClearance,
+                      child: const _SaveStatusBanner(),
                     ),
-                  Positioned(
-                    left: 0,
-                    right: 0,
-                    bottom: showSidebar ? 16 : dockClearance,
-                    child: const _SaveStatusBanner(),
-                  ),
-                ],
-              ),
-            );
-
-            if (!showSidebar) return mainArea;
-            return Row(
-              children: [
-                _AppSidebar(
-                  tabs: _tabs,
-                  active: _tab,
-                  showLabels: showLabels,
-                  onSelect: (tab) =>
-                      tab == _tab ? _reselectTab() : _selectTab(tab),
-                  onQuickAdd: _handleQuickAdd,
+                  ],
                 ),
-                Expanded(child: mainArea),
-              ],
-            );
-          },
+              );
+
+              if (!showSidebar) return mainArea;
+              return Row(
+                children: [
+                  _AppSidebar(
+                    tabs: _tabs,
+                    active: _tab,
+                    showLabels: showLabels,
+                    onSelect: (tab) =>
+                        tab == _tab ? _reselectTab() : _selectTab(tab),
+                    onQuickAdd: _handleQuickAdd,
+                  ),
+                  Expanded(child: mainArea),
+                ],
+              );
+            },
+          ),
         ),
       ),
     );
@@ -737,9 +741,13 @@ class _BottomNavBar extends StatelessWidget {
       MediaQuery.sizeOf(context).width - 32 - dockHeight - _orbGap,
     );
     final dockWidth = math.min(_maxWidth, available);
-    final resolvedDockQuality = highContrast
-        ? GlassQuality.plain
-        : glassQuality;
+    final opaque =
+        highContrast || disable || GlassMaterialScope.opaqueOf(context);
+    final resolvedDockQuality = opaque ? GlassQuality.plain : glassQuality;
+    final dockContainer = AppGlassTokens.chromeFill(
+      colors,
+      highContrast: opaque,
+    );
 
     return GlassQualityScope(
       quality: resolvedDockQuality,
@@ -764,60 +772,54 @@ class _BottomNavBar extends StatelessWidget {
             padding: EdgeInsets.fromLTRB(16, 0, 16, bottomOffset),
             child: Center(
               child: RepaintBoundary(
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    SizedBox(
-                      width: dockWidth,
-                      child: LiquidGlassTheme(
-                        colors: LiquidGlassTheme.of(context).copyWith(
-                          accent: colors.primary,
-                          content: colors.text,
-                          container:
-                              AppGlassTokens.chromeFill(
-                                colors,
-                                highContrast: highContrast,
-                              ).withValues(
-                                alpha: highContrast
-                                    ? 1.0
-                                    : (colors.isDark ? 0.82 : 0.76),
-                              ),
-                        ),
-                        child: LiquidBottomTabs(
-                          selectedTabIndex: activeIndex,
-                          onTabSelected: (index) {
-                            if (index >= 0 && index < tabs.length) {
-                              onSelect(tabs[index]);
-                            }
-                          },
-                          onTabReselected: (_) => onReselect(),
-                          backdrop: backdrop,
-                          tabsCount: tabs.length,
-                          height: dockHeight,
-                          isInteractive: !disable,
-                          children: [
-                            for (final tab in tabs)
-                              LiquidBottomTab(
-                                onPressed: () {
-                                  if (tab == active) {
-                                    onReselect();
-                                  } else {
-                                    onSelect(tab);
+                child: LiquidGlassTheme(
+                  colors: LiquidGlassTheme.of(context).copyWith(
+                    accent: colors.primary,
+                    content: colors.text,
+                    container: dockContainer,
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      SizedBox(
+                        width: dockWidth,
+                        child: opaque
+                            ? _solidTabs(disable)
+                            : LiquidBottomTabs(
+                                selectedTabIndex: activeIndex,
+                                onTabSelected: (index) {
+                                  if (index >= 0 && index < tabs.length) {
+                                    onSelect(tabs[index]);
                                   }
                                 },
-                                children: [_LiquidTabFace(tab: tab)],
+                                onTabReselected: (_) => onReselect(),
+                                backdrop: backdrop,
+                                tabsCount: tabs.length,
+                                height: dockHeight,
+                                isInteractive: !disable,
+                                children: [
+                                  for (final tab in tabs)
+                                    LiquidBottomTab(
+                                      onPressed: () {
+                                        if (tab == active) {
+                                          onReselect();
+                                        } else {
+                                          onSelect(tab);
+                                        }
+                                      },
+                                      children: [_LiquidTabFace(tab: tab)],
+                                    ),
+                                ],
                               ),
-                          ],
-                        ),
                       ),
-                    ),
-                    const SizedBox(width: _orbGap),
-                    _QuickAddButton(
-                      hoursOnly: !tabs.contains(AppTab.ledger),
-                      backdrop: backdrop,
-                      onTap: onQuickAdd,
-                    ),
-                  ],
+                      const SizedBox(width: _orbGap),
+                      _QuickAddButton(
+                        hoursOnly: !tabs.contains(AppTab.ledger),
+                        backdrop: backdrop,
+                        onTap: onQuickAdd,
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -826,6 +828,29 @@ class _BottomNavBar extends StatelessWidget {
       ),
     );
   }
+
+  Widget _solidTabs(bool disableAnimations) => LiquidGlassSurface(
+    height: dockHeight,
+    padding: const EdgeInsets.all(4),
+    refract: false,
+    child: Row(
+      children: [
+        for (final tab in tabs)
+          Expanded(
+            child: Pressable(
+              onTap: () => tab == active ? onReselect() : onSelect(tab),
+              haptic: false,
+              shape: Radii.pillShape,
+              child: _DockTabContent(
+                tab: tab,
+                selected: tab == active,
+                disableAnimations: disableAnimations,
+              ),
+            ),
+          ),
+      ],
+    ),
+  );
 }
 
 /// 三种导航布局共用同一快捷入口，纯工时版直接编辑今天的记录。
@@ -864,26 +889,99 @@ class _QuickAddButton extends StatelessWidget {
                   ),
                 ),
               )
-            : AppBackdropScope(
+            : _DockGlassOrb(
                 backdrop: glass,
-                child: LiquidGlassSurface(
-                  width: _BottomNavBar.dockHeight,
-                  height: _BottomNavBar.dockHeight,
-                  radius: Radii.pill,
-                  selected: true,
-                  interactive:
-                      !MediaQuery.highContrastOf(context) &&
-                      !MediaQuery.disableAnimationsOf(context),
-                  child: Center(
-                    child: Icon(
-                      Icons.add_rounded,
-                      size: 27,
-                      color: colors.onPrimaryContainer,
-                    ),
+                diameter: _BottomNavBar.dockHeight,
+                interactive:
+                    !MediaQuery.highContrastOf(context) &&
+                    !MediaQuery.disableAnimationsOf(context),
+                child: Center(
+                  child: Icon(
+                    Icons.add_rounded,
+                    size: 27,
+                    color: colors.primary,
                   ),
                 ),
               ),
       ),
+    );
+  }
+}
+
+/// 与 [LiquidBottomTabs] 共用同一套 DrawBackdrop、底色、镜面棱边与阴影的独立圆形浮钮。
+class _DockGlassOrb extends StatefulWidget {
+  const _DockGlassOrb({
+    required this.backdrop,
+    required this.diameter,
+    required this.interactive,
+    required this.child,
+  });
+
+  final Backdrop backdrop;
+  final double diameter;
+  final bool interactive;
+  final Widget child;
+
+  @override
+  State<_DockGlassOrb> createState() => _DockGlassOrbState();
+}
+
+class _DockGlassOrbState extends State<_DockGlassOrb>
+    with TickerProviderStateMixin {
+  InteractiveHighlight? _highlight;
+
+  InteractiveHighlight _ensureHighlight() =>
+      _highlight ??= InteractiveHighlight(vsync: this);
+
+  @override
+  void dispose() {
+    _highlight?.dispose();
+    super.dispose();
+  }
+
+  void _applyLayerDeformation(GlassLayer layer) {
+    final highlight = _highlight;
+    if (highlight == null) return;
+    final press = resolveGlassDrop(layer.size, highlight);
+    layer
+      ..scaleX = press.scaleX
+      ..scaleY = press.scaleY
+      ..translationX = press.translationX
+      ..translationY = press.translationY;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final containerColor = LiquidGlassTheme.of(context).container;
+    if (GlassMaterialScope.opaqueOf(context) ||
+        MediaQuery.highContrastOf(context) ||
+        MediaQuery.disableAnimationsOf(context)) {
+      return LiquidGlassSurface(
+        height: widget.diameter,
+        width: widget.diameter,
+        refract: false,
+        child: widget.child,
+      );
+    }
+    final highlight = widget.interactive ? _ensureHighlight() : null;
+    final inner = SizedBox.square(
+      dimension: widget.diameter,
+      child: widget.child,
+    );
+    return DrawBackdrop(
+      backdrop: widget.backdrop,
+      shape: () => const Capsule(),
+      effects: (scope) => scope
+        ..vibrancy()
+        ..blur(AppGlassTokens.chromeBlur)
+        ..lens(24, 24),
+      layerBlock: highlight != null ? _applyLayerDeformation : null,
+      repaint: highlight,
+      onDrawSurface: (canvas, size) {
+        canvas.drawRect(Offset.zero & size, Paint()..color = containerColor);
+      },
+      isolateSurface: false,
+      child: highlight?.wrapGestures(child: inner) ?? inner,
     );
   }
 }

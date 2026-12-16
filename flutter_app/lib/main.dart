@@ -376,12 +376,15 @@ class _MyHoursAppState extends State<MyHoursApp> {
                         : Brightness.dark,
                     systemNavigationBarContrastEnforced: false,
                   ),
-                  child: GlassQualityScope(
-                    quality: globalGlassQualityFor(
-                      glassPreference,
-                      reduceEffects: reduceEffects,
+                  child: GlassMaterialScope(
+                    opaque: glassPreference == AppGlassPreference.none,
+                    child: GlassQualityScope(
+                      quality: globalGlassQualityFor(
+                        glassPreference,
+                        reduceEffects: reduceEffects,
+                      ),
+                      child: gestureAwareContent,
                     ),
-                    child: gestureAwareContent,
                   ),
                 ),
               ),

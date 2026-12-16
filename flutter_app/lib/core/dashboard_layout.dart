@@ -1,6 +1,6 @@
 /// 首页可自定义卡片。
 ///
-/// 今日概览与日历固定存在；这里只管理它们之间的月汇总卡。
+/// 今日工作台后是可排序的月汇总卡，日历与日期详情固定在它们下方。
 /// id 写入 SharedPreferences，不能随显示文案变化。
 abstract final class DashboardCardIds {
   static const monthQuantity = 'month_quantity';

@@ -793,16 +793,8 @@ class _MorphingSearchHeaderState extends State<MorphingSearchHeader>
                             (1.0 - contentT) * (1.0 - contentT) * 7.5;
 
                         final isDark = colors.isDark;
-                        final surfaceColor = isDark
-                            ? Color.lerp(
-                                colors.card,
-                                Colors.white,
-                                0.06,
-                              )!.withValues(alpha: 0.94)
-                            : const Color(0xF6FFFFFF);
-                        final rimColor = isDark
-                            ? Colors.white.withValues(alpha: 0.24)
-                            : Colors.white.withValues(alpha: 0.92);
+                        final surfaceColor = AppGlassTokens.chromeFill(colors);
+                        final rimColor = AppGlassTokens.outerStroke(colors);
 
                         Widget searchInner = preview;
                         Widget closeGlyph = Icon(
@@ -859,12 +851,12 @@ class _MorphingSearchHeaderState extends State<MorphingSearchHeader>
                                     refractionHeight: 0.0,
                                     refractionAmount: 0.0,
                                     rimColor: rimColor,
-                                    rimWidth: 1.4,
+                                    rimWidth: 0.85,
                                     shadowColor: Colors.black.withValues(
-                                      alpha: isDark ? 0.34 : 0.09,
+                                      alpha: isDark ? 0.24 : 0.045,
                                     ),
-                                    shadowOffset: const Offset(0, 4),
-                                    shadowBlur: 14,
+                                    shadowOffset: const Offset(0, 5),
+                                    shadowBlur: 16,
                                   ),
                                 ),
                               ),

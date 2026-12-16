@@ -330,7 +330,7 @@ const String kDisplayFont = 'Outfit';
 /// 顶部浮岛、按钮组、底部 Dock 共用同一组折射与底色参数；
 /// 弹层、菜单、对话框与撤销条共用同一组磨砂表面参数。
 abstract final class AppGlassTokens {
-  static const double chromeBlur = 10.0;
+  static const double chromeBlur = 8.0;
   static const double plainChromeSigma = 18.0;
   static const double overlaySigma = 24.0;
   static const double backdropMotionPixelRatio = 0.75;
@@ -352,9 +352,34 @@ abstract final class AppGlassTokens {
     return base.withValues(
       alpha: highContrast
           ? 1.0
-          : (colors.isDark ? (bright ? 0.76 : 0.68) : (bright ? 0.74 : 0.66)),
+          : (colors.isDark ? (bright ? 0.86 : 0.80) : (bright ? 0.86 : 0.80)),
     );
   }
+
+  static LinearGradient chromeGradient(AppColors colors, {Color? fill}) {
+    final base = fill ?? chromeFill(colors);
+    return LinearGradient(
+      begin: Alignment.topLeft,
+      end: Alignment.bottomRight,
+      colors: [
+        Color.lerp(base, Colors.white, colors.isDark ? 0.025 : 0.055)!,
+        base,
+      ],
+    );
+  }
+
+  static List<BoxShadow> chromeShadows(AppColors colors) => [
+    BoxShadow(
+      color: Colors.black.withValues(alpha: colors.isDark ? 0.24 : 0.045),
+      blurRadius: 16,
+      offset: const Offset(0, 5),
+    ),
+    BoxShadow(
+      color: Colors.black.withValues(alpha: colors.isDark ? 0.10 : 0.025),
+      blurRadius: 3,
+      offset: const Offset(0, 1),
+    ),
+  ];
 
   static Color overlayFill(AppColors colors, {bool highContrast = false}) {
     final base = colors.isDark

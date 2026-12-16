@@ -14,6 +14,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 
 import '../core/motion.dart';
+import '../core/glass_policy.dart';
 import '../core/theme_tokens.dart';
 import 'widgets.dart';
 
@@ -292,6 +293,7 @@ class _DropletGlassMenuOverlayState extends State<_DropletGlassMenuOverlay> {
         !widget.disableAnimations &&
         !media.disableAnimations &&
         !media.highContrast &&
+        !GlassMaterialScope.opaqueOf(context) &&
         width >= 32 &&
         panelHeight >= 32;
 
@@ -328,7 +330,28 @@ class _DropletGlassMenuOverlayState extends State<_DropletGlassMenuOverlay> {
               width: width,
               child: IgnorePointer(
                 ignoring: _closing,
-                child: _DropletMenuSurface(child: menuBody),
+                child: AnimatedBuilder(
+                  animation: widget.animation,
+                  builder: (context, child) {
+                    final progress = widget.disableAnimations
+                        ? 1.0
+                        : Curves.easeOutCubic.transform(
+                            widget.animation.value.clamp(0.0, 1.0),
+                          );
+                    return Opacity(
+                      opacity: progress,
+                      child: Transform.scale(
+                        scale: 0.90 + 0.10 * progress,
+                        alignment: Alignment(
+                          anchorOnRight ? 1 : -1,
+                          openBelow ? -1 : 1,
+                        ),
+                        child: child,
+                      ),
+                    );
+                  },
+                  child: _DropletMenuSurface(child: menuBody),
+                ),
               ),
             )
           else
@@ -468,29 +491,11 @@ class _DropletGlassMenuOverlayState extends State<_DropletGlassMenuOverlay> {
 
                   final dropletOpacity = (raw / 0.08).clamp(0.0, 1.0);
                   final isDark = colors.isDark;
-                  // 有实时 Backdrop 时带 14px 光学折射玻璃边；无实时 Backdrop（如主题页下拉）
-                  // 保持高纯度瓷白/深灰，彻底杜绝底层文字透穿。
-                  final surfaceColor = hasLiveRefraction
-                      ? (isDark
-                            ? Color.lerp(
-                                colors.card,
-                                Colors.white,
-                                0.05,
-                              )!.withValues(alpha: 0.84)
-                            : const Color(0xDFFFFFFF))
-                      : (isDark
-                            ? Color.lerp(
-                                colors.card,
-                                Colors.white,
-                                0.04,
-                              )!.withValues(alpha: 0.98)
-                            : const Color(0xFCFFFFFF));
-                  final rimColor = isDark
-                      ? Colors.white.withValues(alpha: 0.24)
-                      : Colors.white.withValues(alpha: 0.86);
+                  final surfaceColor = AppGlassTokens.chromeFill(colors);
+                  final rimColor = AppGlassTokens.outerStroke(colors);
 
-                  // 无实时折射且完全落定时，直接使用 crisp 不透明卡片面，零额外着色器开销。
-                  if (settled && !hasLiveRefraction) {
+                  // 水滴落定后共用按钮表面，保持底色、棱边与阴影一致。
+                  if (settled) {
                     return Stack(
                       clipBehavior: Clip.none,
                       children: [
@@ -522,16 +527,18 @@ class _DropletGlassMenuOverlayState extends State<_DropletGlassMenuOverlay> {
                               quality: GlassQuality.liquid,
                               surfaceColor: surfaceColor,
                               saturation: hasLiveRefraction ? 1.22 : 1.0,
-                              blurRadius: hasLiveRefraction ? 14.0 : 0.0,
+                              blurRadius: hasLiveRefraction
+                                  ? AppGlassTokens.chromeBlur
+                                  : 0.0,
                               refractionHeight: hasLiveRefraction ? 14.0 : 0.0,
                               refractionAmount: hasLiveRefraction ? 24.0 : 0.0,
                               rimColor: rimColor,
-                              rimWidth: 1.5,
+                              rimWidth: 0.85,
                               shadowColor: Colors.black.withValues(
-                                alpha: isDark ? 0.42 : 0.13,
+                                alpha: isDark ? 0.24 : 0.045,
                               ),
-                              shadowOffset: const Offset(0, 10),
-                              shadowBlur: 28,
+                              shadowOffset: const Offset(0, 5),
+                              shadowBlur: 16,
                             ),
                           ),
                         ),
@@ -698,36 +705,9 @@ class _DropletMenuSurface extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = context.colors;
-    final isDark = colors.isDark;
-    // 100% 纯净不透明卡片面：彻底零透底，且跟随 pureBlack / monochrome 主题表面色。
-    final fill = isDark
-        ? Color.lerp(colors.card, Colors.white, 0.04)!
-        : const Color(0xFFFFFFFF);
-    final border = isDark
-        ? Colors.white.withValues(alpha: 0.10)
-        : const Color(0xFF111827).withValues(alpha: 0.08);
-    final shape = RoundedSuperellipseBorder(
-      borderRadius: BorderRadius.circular(_menuRadius),
-    );
-    return DecoratedBox(
-      decoration: ShapeDecoration(
-        color: fill,
-        shape: shape.copyWith(side: BorderSide(color: border, width: 0.5)),
-        shadows: [
-          // 苹果式双层弥散投影：近层贴地、远层托起。
-          BoxShadow(
-            color: Colors.black.withValues(alpha: isDark ? 0.30 : 0.06),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
-          ),
-          BoxShadow(
-            color: Colors.black.withValues(alpha: isDark ? 0.42 : 0.10),
-            blurRadius: 32,
-            offset: const Offset(0, 12),
-          ),
-        ],
-      ),
+    return LiquidGlassSurface(
+      radius: _menuRadius,
+      refract: false,
       child: child,
     );
   }
@@ -987,51 +967,31 @@ class GlassSelectMenu<T> extends StatelessWidget {
             haptic: false,
             shape: Radii.pillShape,
             pressedScale: 0.955,
-            child: Container(
-              constraints: const BoxConstraints(minHeight: 36),
+            child: LiquidGlassSurface(
+              refract: false,
               padding: const EdgeInsets.fromLTRB(14, 6, 10, 6),
-              decoration: ShapeDecoration(
-                // 原生弹出菜单按钮质感：高不透明纯表面 + 0.6px 清晰淡边 + 极轻底影。
-                color: colors.isDark
-                    ? Color.lerp(colors.card, Colors.white, 0.04)!
-                    : Colors.white,
-                shape: Radii.pillShape.copyWith(
-                  side: BorderSide(
-                    color: colors.isDark
-                        ? Colors.white.withValues(alpha: 0.12)
-                        : const Color(0xFF111827).withValues(alpha: 0.09),
-                    width: 0.6,
-                  ),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 24),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      labelOf(selected),
+                      maxLines: 1,
+                      style: TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w600,
+                        color: colors.text,
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Icon(
+                      Icons.unfold_more_rounded,
+                      size: 16.5,
+                      color: colors.text2,
+                    ),
+                  ],
                 ),
-                shadows: [
-                  BoxShadow(
-                    color: Colors.black.withValues(
-                      alpha: colors.isDark ? 0.24 : 0.05,
-                    ),
-                    blurRadius: 6,
-                    offset: const Offset(0, 1),
-                  ),
-                ],
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    labelOf(selected),
-                    maxLines: 1,
-                    style: TextStyle(
-                      fontSize: 13.5,
-                      fontWeight: FontWeight.w600,
-                      color: colors.text,
-                    ),
-                  ),
-                  const SizedBox(width: 6),
-                  Icon(
-                    Icons.unfold_more_rounded,
-                    size: 16.5,
-                    color: colors.text2,
-                  ),
-                ],
               ),
             ),
           ),

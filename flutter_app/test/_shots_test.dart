@@ -268,7 +268,7 @@ void main() {
     addTearDown(tester.view.reset);
     await _boot(tester, const AppShell(hoursOnly: false, largeText: false));
     await _capture(tester, 'work-light');
-    await tester.ensureVisible(find.text('本月概览'));
+    await tester.ensureVisible(find.text('左右滑动切月 · 长按快记'));
     await _capture(tester, 'work-overview-light');
   });
 
@@ -282,7 +282,7 @@ void main() {
       dark: true,
     );
     await _capture(tester, 'work-dark');
-    await tester.ensureVisible(find.text('本月概览'));
+    await tester.ensureVisible(find.text('左右滑动切月 · 长按快记'));
     await _capture(tester, 'work-overview-dark');
   });
 
@@ -301,6 +301,8 @@ void main() {
     );
     await tester.pump(const Duration(milliseconds: 300));
     await _capture(tester, 'ledger-light');
+    await tester.tap(find.byTooltip('更多操作'));
+    await _capture(tester, 'ledger-menu-light');
   });
 
   testWidgets('记账页 · 暗色', (tester) async {
@@ -322,6 +324,8 @@ void main() {
     );
     await tester.pump(const Duration(milliseconds: 300));
     await _capture(tester, 'ledger-dark');
+    await tester.tap(find.byTooltip('更多操作'));
+    await _capture(tester, 'ledger-menu-dark');
   });
 
   testWidgets('账本搜索与计算器 · 亮色', (tester) async {

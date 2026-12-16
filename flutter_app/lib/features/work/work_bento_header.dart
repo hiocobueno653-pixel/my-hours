@@ -105,11 +105,6 @@ class WorkBentoHeader extends StatelessWidget {
           ),
           const SizedBox(height: Gaps.cardGap),
         ],
-        if (calendar != null) ...[
-          calendar!,
-          const SizedBox(height: Gaps.xl),
-          const SectionHeading(title: '本月概览'),
-        ],
         LayoutBuilder(
           builder: (context, constraints) {
             final scale = MediaQuery.textScalerOf(context).scale(1);
@@ -150,6 +145,10 @@ class WorkBentoHeader extends StatelessWidget {
             );
           },
         ),
+        if (calendar != null) ...[
+          const SizedBox(height: Gaps.cardGap),
+          calendar!,
+        ],
       ],
     );
   }

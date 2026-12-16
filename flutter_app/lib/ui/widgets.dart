@@ -19,6 +19,7 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 
 import '../core/formatters.dart';
+import '../core/glass_policy.dart';
 import 'status_bar.dart';
 import 'toast.dart';
 import '../core/motion.dart';
@@ -359,7 +360,7 @@ class LiquidSpecularRimPainter extends CustomPainter {
         ..style = PaintingStyle.stroke
         ..strokeWidth = strokeWidth * 0.75
         ..color = Colors.black.withValues(
-          alpha: (isDark ? 0.24 : 0.13) * strength,
+          alpha: (isDark ? 0.18 : 0.09) * strength,
         ),
     );
     canvas.drawPath(
@@ -371,12 +372,12 @@ class LiquidSpecularRimPainter extends CustomPainter {
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
           colors: [
-            Colors.white.withValues(alpha: (isDark ? 0.29 : 0.94) * strength),
+            Colors.white.withValues(alpha: (isDark ? 0.34 : 0.96) * strength),
             (accentTint ?? Colors.white).withValues(
-              alpha: (isDark ? 0.10 : 0.42) * strength,
+              alpha: (isDark ? 0.12 : 0.44) * strength,
             ),
-            Colors.white.withValues(alpha: (isDark ? 0.025 : 0.11) * strength),
-            Colors.white.withValues(alpha: (isDark ? 0.13 : 0.72) * strength),
+            Colors.white.withValues(alpha: (isDark ? 0.03 : 0.12) * strength),
+            Colors.white.withValues(alpha: (isDark ? 0.17 : 0.74) * strength),
           ],
           stops: const [0.0, 0.30, 0.65, 1.0],
         ).createShader(rect),
@@ -473,7 +474,7 @@ class _LiquidGlassSurfaceState extends State<LiquidGlassSurface>
   void _applyLayerDeformation(GlassLayer layer) {
     final highlight = _highlight;
     if (highlight == null) return;
-    final press = _resolveGlassDrop(layer.size, highlight);
+    final press = resolveGlassDrop(layer.size, highlight);
     layer
       ..scaleX = press.scaleX
       ..scaleY = press.scaleY
@@ -481,27 +482,14 @@ class _LiquidGlassSurfaceState extends State<LiquidGlassSurface>
       ..translationY = press.translationY;
   }
 
-  void _paintGlaze(
-    Canvas canvas,
-    Size size,
-    Color baseFill,
-    bool isDark,
-    bool selected,
-    Color primary,
-  ) {
+  void _paintGlaze(Canvas canvas, Size size, AppColors colors, Color baseFill) {
     final rect = Offset.zero & size;
-    canvas.drawRect(rect, Paint()..color = baseFill);
-    final topGlint = selected
-        ? primary.withValues(alpha: isDark ? 0.12 : 0.06)
-        : Colors.white.withValues(alpha: isDark ? 0.04 : 0.08);
     canvas.drawRect(
       rect,
       Paint()
-        ..shader = LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [topGlint, Colors.transparent],
-          stops: const [0.0, 0.52],
+        ..shader = AppGlassTokens.chromeGradient(
+          colors,
+          fill: baseFill,
         ).createShader(rect),
     );
   }
@@ -511,7 +499,9 @@ class _LiquidGlassSurfaceState extends State<LiquidGlassSurface>
     final colors = context.colors;
     final media = MediaQuery.maybeOf(context);
     final highContrast = media?.highContrast ?? false;
-    final reduceEffects = media?.disableAnimations ?? false;
+    final reduceEffects =
+        (media?.disableAnimations ?? false) ||
+        GlassMaterialScope.opaqueOf(context);
     final quality =
         GlassQualityScope.maybeOf(context) ?? GlassDeviceTier.instance.quality;
     final backdrop = AppBackdropScope.of(context);
@@ -538,46 +528,23 @@ class _LiquidGlassSurfaceState extends State<LiquidGlassSurface>
           highContrast: highContrast,
         );
 
-    // 顶栏内改用高遮盖中性雾色：既不透明到突兀，也彻底隔断底层颜色。
-    final headerFog = widget.selected
-        ? AppGlassTokens.chromeFill(
-            colors,
-            bright: widget.bright,
-            selected: true,
-            highContrast: highContrast,
-          )
-        : colors.page.withValues(alpha: colors.isDark ? 0.86 : 0.90);
+    final opaque = highContrast || reduceEffects;
     final plainFill =
         widget.tintColor ??
-        (inHeader
-            ? headerFog
-            : AppGlassTokens.chromeFill(
-                colors,
-                bright: widget.bright,
-                selected: widget.selected,
-                highContrast: highContrast,
-              ));
+        AppGlassTokens.chromeFill(
+          colors,
+          bright: widget.bright,
+          selected: widget.selected,
+          highContrast: opaque,
+        );
 
     final shape = widget.radius >= Radii.pill
         ? Radii.pillShape
         : Radii.shape(widget.radius);
 
-    final shadows = !widget.showShadow
-        ? null
-        : <BoxShadow>[
-            BoxShadow(
-              color: (colors.isDark ? Colors.black : const Color(0xFF0A1633))
-                  .withValues(alpha: colors.isDark ? 0.24 : 0.045),
-              blurRadius: 12,
-              offset: const Offset(0, 4),
-            ),
-            BoxShadow(
-              color: (colors.isDark ? Colors.black : const Color(0xFF0A1633))
-                  .withValues(alpha: colors.isDark ? 0.12 : 0.020),
-              blurRadius: 2,
-              offset: const Offset(0, 1),
-            ),
-          ];
+    final shadows = widget.showShadow
+        ? AppGlassTokens.chromeShadows(colors)
+        : null;
 
     Widget inner = Padding(padding: widget.padding, child: widget.child);
     if (widget.height != null || widget.width != null) {
@@ -608,14 +575,8 @@ class _LiquidGlassSurfaceState extends State<LiquidGlassSurface>
         shadow: widget.showShadow ? () => GlassShadow.standard : null,
         layerBlock: highlight != null ? _applyLayerDeformation : null,
         repaint: highlight,
-        onDrawSurface: (canvas, size) => _paintGlaze(
-          canvas,
-          size,
-          liquidFill,
-          colors.isDark,
-          widget.selected,
-          colors.primary,
-        ),
+        onDrawSurface: (canvas, size) =>
+            _paintGlaze(canvas, size, colors, liquidFill),
         isolateSurface: false,
         child: highlight?.wrapGestures(child: inner) ?? inner,
       );
@@ -623,20 +584,11 @@ class _LiquidGlassSurfaceState extends State<LiquidGlassSurface>
 
     // 顶栏按钮位于纯实底 HeaderChrome 之上，跳过无意义的 BackdropFilter 模糊，
     // 兼顾高质感陶瓷玻璃光泽与零额外 GPU 模糊开销。
-    final sigma = (highContrast || reduceEffects || inHeader)
-        ? 0.0
-        : widget.blurSigma;
+    final sigma = (opaque || inHeader) ? 0.0 : widget.blurSigma;
     final surface = DecoratedBox(
       decoration: ShapeDecoration(
         shape: shape,
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [
-            Color.lerp(plainFill, Colors.white, colors.isDark ? 0.04 : 0.10)!,
-            plainFill,
-          ],
-        ),
+        gradient: AppGlassTokens.chromeGradient(colors, fill: plainFill),
       ),
       child: highlight?.wrapGestures(child: inner) ?? inner,
     );
@@ -678,7 +630,7 @@ class _LiquidGlassSurfaceState extends State<LiquidGlassSurface>
 }
 
 /// 压扁时沿边缘扩开，拖动时沿施力轴拉长。保留弹簧的负行程供抬手回弹。
-LiquidPressDeformation _resolveGlassDrop(
+LiquidPressDeformation resolveGlassDrop(
   Size size,
   InteractiveHighlight highlight,
 ) {
@@ -723,7 +675,7 @@ class _InteractiveLiquidTransform extends StatelessWidget {
       builder: (context, child) {
         final box = context.findRenderObject() as RenderBox?;
         final size = (box != null && box.hasSize) ? box.size : Size.zero;
-        final drop = _resolveGlassDrop(size, highlight);
+        final drop = resolveGlassDrop(size, highlight);
         return Transform(
           alignment: Alignment.center,
           transformHitTests: false,

@@ -270,6 +270,14 @@ void main() {
     await tester.pump();
 
     final readout = find.byKey(const ValueKey<String>('today-readout-hours'));
+    expect(
+      tester.getTopLeft(find.text('本月工时')).dy,
+      greaterThan(tester.getTopLeft(readout).dy),
+    );
+    expect(
+      tester.getTopLeft(find.text('本月工时')).dy,
+      lessThan(tester.getTopLeft(find.text('本月日历')).dy),
+    );
     final goal = find.descendant(
       of: readout,
       matching: find.byType(ProgressBar),
