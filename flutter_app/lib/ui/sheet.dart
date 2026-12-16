@@ -35,7 +35,7 @@ Future<T?> showAppSheet<T>({
     ),
     pageBuilder: (sheetContext, animation, secondaryAnimation) {
       final scrimOpacity = animation.drive(
-        CurveTween(curve: const Interval(0, 0.42, curve: Curves2.out)),
+        CurveTween(curve: const Interval(0, 0.76, curve: Curves2.out)),
       );
       // drive(CurveTween) 而不是 CurvedAnimation：后者构造时会给 parent
       // 注册 statusListener，在 pageBuilder 里每次重建都留下一个，
@@ -43,13 +43,6 @@ Future<T?> showAppSheet<T>({
       final curved = animation.drive(
         CurveTween(curve: LiquidSprings.smoothCurve),
       );
-      final panelFade = animation.drive(
-        CurveTween(curve: const Interval(0, 0.34, curve: Curves2.out)),
-      );
-      final panelScale = Tween<double>(
-        begin: 0.96,
-        end: 1.0,
-      ).animate(animation.drive(CurveTween(curve: LiquidSprings.smoothCurve)));
       return AnimatedBuilder(
         animation: animation,
         builder: (context, child) => IgnorePointer(
@@ -82,31 +75,22 @@ Future<T?> showAppSheet<T>({
             ),
             Align(
               alignment: Alignment.bottomCenter,
-              child: FadeTransition(
-                opacity: panelFade,
-                child: ScaleTransition(
-                  scale: disable
-                      ? const AlwaysStoppedAnimation<double>(1.0)
-                      : panelScale,
-                  alignment: Alignment.bottomCenter,
-                  child: SlideTransition(
-                    position: Tween<Offset>(
-                      begin: const Offset(0, 0.24),
-                      end: Offset.zero,
-                    ).animate(curved),
-                    // MaterialApp 的 fallback text style 会在缺少 Material 祖先时
-                    // 给文字加黄色双下划线；弹层必须自己提供一层透明 Material。
-                    child: RepaintBoundary(
-                      child: Material(
-                        type: MaterialType.transparency,
-                        // 键盘弹出时弹层会接近满屏；必须保留顶部系统栏安全区，
-                        // 否则标题和关闭键会钻到状态栏下面。
-                        child: SafeArea(
-                          top: true,
-                          bottom: false,
-                          child: builder(sheetContext),
-                        ),
-                      ),
+              child: SlideTransition(
+                position: Tween<Offset>(
+                  begin: const Offset(0, 1),
+                  end: Offset.zero,
+                ).animate(curved),
+                // MaterialApp 的 fallback text style 会在缺少 Material 祖先时
+                // 给文字加黄色双下划线；弹层必须自己提供一层透明 Material。
+                child: RepaintBoundary(
+                  child: Material(
+                    type: MaterialType.transparency,
+                    // 键盘弹出时弹层会接近满屏；必须保留顶部系统栏安全区，
+                    // 否则标题和关闭键会钻到状态栏下面。
+                    child: SafeArea(
+                      top: true,
+                      bottom: false,
+                      child: builder(sheetContext),
                     ),
                   ),
                 ),
@@ -326,16 +310,13 @@ class _SheetScaffoldState extends State<SheetScaffold>
     final sheetShape = RoundedSuperellipseBorder(
       borderRadius: const BorderRadius.vertical(top: Radius.circular(32)),
     );
-    final surfaceColor = AppGlassTokens.overlayFill(
-      colors,
-      highContrast: highContrast,
-    );
+    final surfaceColor = AppGlassTokens.overlayFill(colors, highContrast: true);
     final footer = widget.footer == null
         ? null
         : DecoratedBox(
             key: const ValueKey('sheet-footer'),
             decoration: BoxDecoration(
-              color: colors.card.withValues(alpha: colors.isDark ? 0.34 : 0.42),
+              color: Color.lerp(surfaceColor, colors.block, 0.52),
               border: Border(
                 top: BorderSide(
                   color: colors.divider.withValues(alpha: 0.52),
@@ -517,27 +498,15 @@ class _SheetScaffoldState extends State<SheetScaffold>
               decoration: ShapeDecoration(
                 shape: sheetShape.copyWith(
                   side: BorderSide(
-                    color: AppGlassTokens.outerStroke(
-                      colors,
-                      highContrast: highContrast,
-                    ),
-                    width: 0.9,
+                    color: colors.cardBorder,
+                    width: highContrast ? 1.1 : 0.5,
                   ),
                 ),
                 shadows: context.floatingShadows,
               ),
               child: ClipPath(
                 clipper: ShapeBorderClipper(shape: sheetShape),
-                child: CustomPaint(
-                  foregroundPainter: highContrast
-                      ? null
-                      : LiquidSpecularRimPainter(
-                          shape: sheetShape,
-                          isDark: colors.isDark,
-                          strokeWidth: 1.05,
-                        ),
-                  child: sheetBody,
-                ),
+                child: sheetBody,
               ),
             ),
           ),

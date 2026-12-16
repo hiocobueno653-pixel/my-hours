@@ -66,6 +66,8 @@ void main() {
       isNot(true),
     );
 
+    await tester.tap(find.byKey(const ValueKey('ledger-category-交通')));
+    await tester.pumpAndSettle();
     for (final key in <String>['1', '2', 'dot', '5', '+', '3']) {
       await tester.tap(find.byKey(ValueKey('ledger-key-$key')));
       await tester.pump();
@@ -79,6 +81,7 @@ void main() {
     expect(entries, hasLength(1));
     expect(entries.single.amount, closeTo(15.5, 0.001));
     expect(entries.single.type, LedgerType.expense);
+    expect(entries.single.category, '交通');
     expect(tester.takeException(), isNull);
   });
 

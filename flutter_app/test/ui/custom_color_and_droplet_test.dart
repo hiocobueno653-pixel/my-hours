@@ -126,5 +126,17 @@ void main() {
 
     expect(picked, '柔和');
     expect(tester.takeException(), isNull);
+
+    await tester.tap(find.text('展开菜单'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 125));
+    final opening = tester.widget<LiquidFusion>(find.byType(LiquidFusion));
+    tester.state<NavigatorState>(find.byType(Navigator)).pop();
+    await tester.pump();
+    final reversing = tester.widget<LiquidFusion>(find.byType(LiquidFusion));
+    expect(reversing.blobs, opening.blobs);
+    expect(reversing.smoothing, opening.smoothing);
+    await tester.pumpAndSettle();
+    expect(find.byType(LiquidFusion), findsNothing);
   });
 }

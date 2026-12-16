@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/physics.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -18,14 +19,13 @@ import '../../data/records.dart';
 import '../../state/app_controller.dart';
 import '../../state/timer_controller.dart';
 import '../../ui/dialog.dart';
-import '../../ui/entity_icon.dart';
 import '../../ui/toast.dart';
 import '../../ui/widgets.dart';
 import '../charts/charts.dart';
 import 'punch_in_track.dart';
 import 'wage_panel.dart';
 
-/// 首页概览：双态今日工作台 + 紧凑双月指标卡。
+/// 首页今日工作台与可自定义月度概览。
 class WorkBentoHeader extends StatelessWidget {
   const WorkBentoHeader({
     super.key,
@@ -38,7 +38,6 @@ class WorkBentoHeader extends StatelessWidget {
     required this.summary,
     required this.ledgerSummary,
     required this.cards,
-    required this.todayEntries,
     required this.monthPay,
     required this.settlement,
     required this.workdays,
@@ -48,9 +47,8 @@ class WorkBentoHeader extends StatelessWidget {
     required this.onOpenMonthDetail,
     required this.onOpenWage,
     this.onOpenWorkManager,
-    this.deltaText,
-    this.deltaColor,
     this.showToday = true,
+    this.calendar,
   });
 
   final String date;
@@ -62,7 +60,6 @@ class WorkBentoHeader extends StatelessWidget {
   final MonthSummary summary;
   final LedgerMonthSummary ledgerSummary;
   final List<String> cards;
-  final List<LedgerEntry> todayEntries;
   final double monthPay;
   final SettlementSummary settlement;
   final int workdays;
@@ -72,13 +69,11 @@ class WorkBentoHeader extends StatelessWidget {
   final VoidCallback onOpenMonthDetail;
   final VoidCallback onOpenWage;
   final VoidCallback? onOpenWorkManager;
-  final String? deltaText;
-  final Color? deltaColor;
   final bool showToday;
+  final Widget? calendar;
 
   @override
   Widget build(BuildContext context) {
-    final canPair = MediaQuery.sizeOf(context).width >= 336;
     final visibleIds = <String>[
       for (final id in cards)
         if ((!kHoursOnly ||
@@ -88,122 +83,8 @@ class WorkBentoHeader extends StatelessWidget {
           id,
     ];
     final activeIds = visibleIds.isEmpty
-        ? const [DashboardCardIds.monthQuantity, DashboardCardIds.monthSalary]
+        ? DashboardCardIds.defaults
         : visibleIds;
-
-    Widget buildMetricCard(String id) {
-      return switch (id) {
-        DashboardCardIds.monthSalary => _MonthSalaryCard(
-          summary: summary,
-          monthPay: monthPay,
-          settlement: settlement,
-          workdays: workdays,
-          onTap: onOpenWage,
-        ),
-        DashboardCardIds.ledgerBalance => _MonthBalanceMiniCard(
-          summary: ledgerSummary,
-          onTap: onOpenLedger,
-        ),
-        DashboardCardIds.todayLedger => _TodayLedgerMiniCard(
-          entryCount: entryCount,
-          income: income,
-          expense: expense,
-          onTap: onOpenLedger,
-        ),
-        _ => _MonthHoursCard(
-          summary: summary,
-          workdays: workdays,
-          deltaText: deltaText,
-          deltaColor: deltaColor,
-          onTap: onOpenMonthDetail,
-        ),
-      };
-    }
-
-    Widget buildFullWidthMetricStrip(String id) {
-      if (id == DashboardCardIds.todayLedger) {
-        return _TodayLedgerStrip(
-          entryCount: entryCount,
-          income: income,
-          expense: expense,
-          onTap: onOpenLedger,
-        );
-      }
-      if (id == DashboardCardIds.ledgerBalance) {
-        return _MonthBalanceStrip(summary: ledgerSummary, onTap: onOpenLedger);
-      }
-      return buildMetricCard(id);
-    }
-
-    final metricWidgets = <Widget>[];
-    if (canPair) {
-      for (var i = 0; i < activeIds.length; i += 2) {
-        if (i > 0) {
-          metricWidgets.add(const SizedBox(height: Gaps.cardGap));
-        }
-        if (i + 1 < activeIds.length) {
-          metricWidgets.add(
-            IntrinsicHeight(
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Expanded(
-                    child: GlassCard(
-                      padding: EdgeInsets.zero,
-                      radius: Radii.card,
-                      child: buildMetricCard(activeIds[i]),
-                    ),
-                  ),
-                  const SizedBox(width: Gaps.cardGap),
-                  Expanded(
-                    child: GlassCard(
-                      padding: EdgeInsets.zero,
-                      radius: Radii.card,
-                      child: buildMetricCard(activeIds[i + 1]),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          );
-        } else {
-          metricWidgets.add(
-            GlassCard(
-              padding: EdgeInsets.zero,
-              radius: Radii.lg,
-              child: buildFullWidthMetricStrip(activeIds[i]),
-            ),
-          );
-        }
-      }
-    } else {
-      for (var i = 0; i < activeIds.length; i++) {
-        if (i > 0) {
-          metricWidgets.add(const SizedBox(height: Gaps.cardGap));
-        }
-        metricWidgets.add(
-          GlassCard(
-            padding: EdgeInsets.zero,
-            radius: Radii.card,
-            child: buildMetricCard(activeIds[i]),
-          ),
-        );
-      }
-    }
-
-    // 首进错峰：今日工作台先落位，随后的指标卡依次浮入（最多两档）。
-    // 只包区块级 widget，绝不进 SliverList / itemBuilder。
-    var revealIndex = 0;
-    final revealedMetrics = <Widget>[
-      for (final item in metricWidgets)
-        if (item is SizedBox)
-          item
-        else
-          RevealOnMount(
-            delay: revealIndex++ == 0 ? Timings.instant : Timings.micro,
-            child: item,
-          ),
-    ];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -215,10 +96,6 @@ class WorkBentoHeader extends StatelessWidget {
                 date: date,
                 record: record,
                 profiles: profiles,
-                entryCount: entryCount,
-                income: income,
-                expense: expense,
-                onOpenLedger: onOpenLedger,
                 onOpenToday: onOpenToday,
                 onQuickAmount: onQuickAmount,
                 onOpenWorkManager:
@@ -228,9 +105,124 @@ class WorkBentoHeader extends StatelessWidget {
           ),
           const SizedBox(height: Gaps.cardGap),
         ],
-        ...revealedMetrics,
+        if (calendar != null) ...[
+          calendar!,
+          const SizedBox(height: Gaps.xl),
+          const SectionHeading(title: '本月概览'),
+        ],
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final scale = MediaQuery.textScalerOf(context).scale(1);
+            final columns = constraints.maxWidth >= 304 * scale ? 2 : 1;
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (var i = 0; i < activeIds.length; i += columns) ...[
+                  if (i > 0) const SizedBox(height: Gaps.cardGap),
+                  GlassCard(
+                    padding: EdgeInsets.zero,
+                    child: columns == 2 && i + 1 < activeIds.length
+                        ? IntrinsicHeight(
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                Expanded(child: _metric(context, activeIds[i])),
+                                Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    vertical: Gaps.lg,
+                                  ),
+                                  child: VerticalDivider(
+                                    width: 1,
+                                    thickness: 0.5,
+                                    color: context.colors.divider,
+                                  ),
+                                ),
+                                Expanded(
+                                  child: _metric(context, activeIds[i + 1]),
+                                ),
+                              ],
+                            ),
+                          )
+                        : _metric(context, activeIds[i]),
+                  ),
+                ],
+              ],
+            );
+          },
+        ),
       ],
     );
+  }
+
+  Widget _metric(BuildContext context, String id) {
+    final colors = context.colors;
+    final unit = context.unit;
+    final attendance = workdays <= 0
+        ? 0.0
+        : (summary.workDays / workdays).clamp(0.0, 1.0);
+
+    switch (id) {
+      case DashboardCardIds.monthSalary:
+        if (kHoursOnly) {
+          return _MonthMetricTile(
+            title: '本月出勤',
+            value: '${summary.workDays}',
+            unit: '天',
+            caption: '出勤率 ${(attendance * 100).round()}% · 应出勤 $workdays 天',
+            progress: attendance,
+            progressColor: colors.primary,
+            onTap: onOpenWage,
+          );
+        }
+        final hasPay = settlement.total > 0;
+        return _MonthMetricTile(
+          title: '本月工资',
+          value: formatAmount(monthPay, withSymbol: true),
+          caption: !hasPay
+              ? '暂无应结算工资'
+              : settlement.pending <= 0
+              ? '已全部结算入账'
+              : '待结算 ${formatAmount(settlement.pending, withSymbol: true)}',
+          progress: hasPay
+              ? (settlement.settled / settlement.total).clamp(0.0, 1.0)
+              : 0.0,
+          progressColor: colors.income,
+          onTap: onOpenWage,
+        );
+      case DashboardCardIds.ledgerBalance:
+        return _MonthMetricTile(
+          title: '本月结余',
+          value: formatAmount(ledgerSummary.balance, withSymbol: true),
+          valueColor: ledgerSummary.balance < 0 ? colors.expense : null,
+          caption:
+              '收 ${formatAmount(ledgerSummary.income, withSymbol: true)}'
+              ' · 支 ${formatAmount(ledgerSummary.expense, withSymbol: true)}',
+          onTap: onOpenLedger,
+        );
+      case DashboardCardIds.todayLedger:
+        return _MonthMetricTile(
+          title: '今日账目',
+          value: '$entryCount',
+          unit: '笔',
+          caption: entryCount == 0
+              ? '暂无收支'
+              : '收 ${formatAmount(income, withSymbol: true)}'
+                    ' · 支 ${formatAmount(expense, withSymbol: true)}',
+          onTap: onOpenLedger,
+        );
+      default:
+        return _MonthMetricTile(
+          title: '本月${unit.quantity}',
+          value: formatHoursValue(summary.totalHours),
+          unit: unit.short,
+          caption:
+              '出勤 ${summary.workDays} 天 · 日均 '
+              '${formatHoursValue(summary.averageHours)}${unit.short}',
+          progress: kHoursOnly ? null : attendance,
+          progressColor: colors.primary,
+          onTap: onOpenMonthDetail,
+        );
+    }
   }
 }
 
@@ -239,10 +231,6 @@ class _TodayWorkspaceCard extends ConsumerStatefulWidget {
     required this.date,
     required this.record,
     required this.profiles,
-    required this.entryCount,
-    required this.income,
-    required this.expense,
-    required this.onOpenLedger,
     required this.onOpenToday,
     required this.onQuickAmount,
     required this.onOpenWorkManager,
@@ -251,10 +239,6 @@ class _TodayWorkspaceCard extends ConsumerStatefulWidget {
   final String date;
   final WorkDayRecord? record;
   final List<WorkProfile> profiles;
-  final int entryCount;
-  final double income;
-  final double expense;
-  final VoidCallback? onOpenLedger;
   final VoidCallback onOpenToday;
   final void Function(double value, {bool replace}) onQuickAmount;
   final VoidCallback onOpenWorkManager;
@@ -266,20 +250,15 @@ class _TodayWorkspaceCard extends ConsumerStatefulWidget {
 
 class _TodayWorkspaceCardState extends ConsumerState<_TodayWorkspaceCard>
     with TickerProviderStateMixin, WidgetsBindingObserver {
-  /// 达成瞬间的香槟金扫光（进度环）。
+  /// 达成瞬间的香槟金扫光。
   late final AnimationController _celebrate = AnimationController(
     vsync: this,
     duration: Timings.sheet + Timings.fast,
   );
 
-  /// 待机瓷白 ↔ 专注深曜双态平滑变身（~360–380ms）。
-  late final AnimationController _focusMorph = AnimationController(
+  /// 让卡片材质和计时胶囊沿同一条弹簧曲线切换。
+  late final AnimationController _focusMorph = AnimationController.unbounded(
     vsync: this,
-    duration: Timings.panel,
-  );
-  late final CurvedAnimation _focusCurved = CurvedAnimation(
-    parent: _focusMorph,
-    curve: Curves2.out,
   );
 
   /// 深夜 / 清晨微语：出现 4–5 秒后淡回常态。
@@ -349,7 +328,6 @@ class _TodayWorkspaceCardState extends ConsumerState<_TodayWorkspaceCard>
     WidgetsBinding.instance.removeObserver(this);
     _whisperTimer?.cancel();
     _hapticTimer?.cancel();
-    _focusCurved.dispose();
     _focusMorph.dispose();
     _celebrate.dispose();
     super.dispose();
@@ -358,12 +336,21 @@ class _TodayWorkspaceCardState extends ConsumerState<_TodayWorkspaceCard>
   void _syncFocusMorph(bool active) {
     if (_lastActive == active) return;
     _lastActive = active;
+    final target = active ? 1.0 : 0.0;
     if (!_animate) {
-      _focusMorph.value = active ? 1.0 : 0.0;
-    } else if (active) {
-      unawaited(_focusMorph.forward());
+      _focusMorph.value = target;
     } else {
-      unawaited(_focusMorph.reverse());
+      unawaited(
+        _focusMorph.animateWith(
+          SpringSimulation(
+            LiquidSprings.chronograph,
+            _focusMorph.value,
+            target,
+            _focusMorph.velocity,
+            snapToEnd: true,
+          ),
+        ),
+      );
     }
   }
 
@@ -550,44 +537,6 @@ class _TodayWorkspaceCardState extends ConsumerState<_TodayWorkspaceCard>
     return '本次记入 ${formatHoursValue(hours)} $unitName，已写入$dateText记录';
   }
 
-  String _contextualCompanion({
-    required DateTime now,
-    required DateTime parsedDate,
-    required double loggedHours,
-    required double dailyTarget,
-    required int streak,
-    required String unitShort,
-    required String overLabel,
-  }) {
-    final hour = now.hour;
-    if (hour >= 23 || hour <= 4) {
-      return '夜深了，注意休息';
-    }
-    if (loggedHours > dailyTarget) {
-      return '已满日标 · $overLabel +${formatHoursValue(loggedHours - dailyTarget)}$unitShort';
-    }
-    if (loggedHours >= dailyTarget) {
-      return '已达日标 ${formatHoursValue(dailyTarget)}$unitShort';
-    }
-    if (loggedHours <= 0) {
-      final isWeekend =
-          parsedDate.weekday == DateTime.saturday ||
-          parsedDate.weekday == DateTime.sunday;
-      if (isWeekend) {
-        return '周末休息';
-      }
-      if (streak >= 3) {
-        return '已连续记录 $streak 天';
-      }
-      return '今日尚未记录';
-    }
-    final remaining = dailyTarget - loggedHours;
-    if (streak >= 3) {
-      return '连续第 $streak 天 · 距日标差 ${formatHoursValue(remaining)}$unitShort';
-    }
-    return '距日标还差 ${formatHoursValue(remaining)}$unitShort';
-  }
-
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
@@ -623,6 +572,7 @@ class _TodayWorkspaceCardState extends ConsumerState<_TodayWorkspaceCard>
     final canQuickEdit = !settled && !readOnly;
     final streak = ref.watch(currentStreakProvider);
     final disable = !_animate;
+    final highContrast = MediaQuery.highContrastOf(context);
     final running = timer?.running ?? false;
     final active = timer != null;
     final paused = active && !running;
@@ -639,30 +589,25 @@ class _TodayWorkspaceCardState extends ConsumerState<_TodayWorkspaceCard>
     final parsedDate = DateTime.tryParse(widget.date) ?? DateTime.now();
     final dateLabel = '今天 · 周${weekdayName(parsedDate.weekday % 7)}';
     final loggedHours = current?.hours ?? 0.0;
-    final dailyTarget = quickSteps.last;
-    final overLabel = context.unit.id == 'hours' ? '加班' : '超额';
-    final overTarget = loggedHours > dailyTarget;
-    final progressPct = dailyTarget <= 0
-        ? 0
-        : ((loggedHours / dailyTarget) * 100).round().clamp(0, 999);
-    final dailyProgress = dailyTarget <= 0
-        ? 0.0
-        : (loggedHours / dailyTarget).clamp(0.0, 1.0);
+    final note =
+        _whisper ??
+        (current?.hours == 0
+            ? '已记录为休息日'
+            : (streak >= 3 ? '连续记录 $streak 天' : null));
 
     final statusText = active
         ? (running ? '计时中' : '已暂停')
         : settled
         ? '已结算'
-        : current == null
-        ? '待记录'
-        : current.hours > 0
-        ? '已记录'
-        : '休息';
+        : null;
+    final rateLabel = activeRate <= 0 || activeProfile == null
+        ? '设置${context.unit.rateName}'
+        : '${activeProfile.name} · ¥${formatRate(activeRate)}/${context.unit.rateShort}';
 
     return AnimatedBuilder(
-      animation: _focusCurved,
+      animation: _focusMorph,
       builder: (context, _) {
-        final morphT = _focusCurved.value.clamp(0.0, 1.0);
+        final morphT = _focusMorph.value.clamp(0.0, 1.0);
         final hero = HeroSurface.lerp(idleSurface, focusSurface, morphT);
         final inFocusLook = morphT >= 0.5;
 
@@ -670,92 +615,39 @@ class _TodayWorkspaceCardState extends ConsumerState<_TodayWorkspaceCard>
             ? (paused ? const Color(0xFFF5C97B) : const Color(0xFF7BE3AC))
             : active
             ? (running ? colors.primary : colors.warning)
-            : settled
-            ? colors.income
-            : current == null
-            ? colors.text3
             : colors.income;
-        final statusBg = inFocusLook
-            ? statusColor.withValues(alpha: 0.16)
-            : active
-            ? (running ? colors.primaryContainer : colors.warningSoft)
-            : settled
-            ? colors.incomeSoft
-            : current != null && current.hours > 0
-            ? colors.incomeSoft
-            : colors.block;
-        final ringColor = overTarget ? colors.warning : hero.accent;
-
-        final idleSubtitle =
-            _whisper ??
-            _contextualCompanion(
-              now: DateTime.now(),
-              parsedDate: parsedDate,
-              loggedHours: loggedHours,
-              dailyTarget: dailyTarget,
-              streak: streak,
-              unitShort: context.unit.short,
-              overLabel: overLabel,
-            );
-
-        final bigNumberStyle = TextStyle(
-          color: hero.foreground,
-          fontSize: 40,
-          height: 1.0,
-          fontWeight: FontWeight.w700,
-          letterSpacing: -0.8,
-          fontFeatures: tabularFigures,
-        );
-
-        return Container(
+        final face = Container(
           key: const ValueKey('today-bento-card'),
           decoration: ShapeDecoration(
-            shape: consoleShape.copyWith(
-              side: BorderSide(color: hero.stroke, width: 0.75),
-            ),
+            shape: highContrast
+                ? consoleShape.copyWith(
+                    side: BorderSide(color: hero.foreground2, width: 1.2),
+                  )
+                : consoleShape,
             gradient: LinearGradient(
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
               colors: hero.gradient,
             ),
             shadows: [
               BoxShadow(
                 color: hero.shadow,
-                blurRadius: inFocusLook ? 26 : 20,
-                offset: Offset(0, inFocusLook ? 12 : 8),
+                blurRadius: inFocusLook ? 16 : 12,
+                offset: Offset(0, inFocusLook ? 6 : 3),
               ),
-              if (!colors.isDark && !inFocusLook)
-                const BoxShadow(
-                  color: Color(0x0A0F172A),
-                  blurRadius: 4,
-                  offset: Offset(0, 1),
+              BoxShadow(
+                color: Colors.black.withValues(
+                  alpha: colors.isDark || inFocusLook ? 0.12 : 0.045,
                 ),
+                blurRadius: 2,
+                offset: const Offset(0, 1),
+              ),
             ],
           ),
           child: ClipPath(
             clipper: ShapeBorderClipper(shape: consoleShape),
             child: Stack(
               children: [
-                // 右上角动态主题色柔和氛围微光。
-                Positioned(
-                  top: -72,
-                  right: -42,
-                  child: IgnorePointer(
-                    child: Container(
-                      width: 210,
-                      height: 210,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        gradient: RadialGradient(
-                          colors: [
-                            hero.glow.withValues(alpha: hero.glowAlpha),
-                            hero.glow.withValues(alpha: 0),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
                 // 专注态边缘微光呼吸层（独立 RepaintBoundary 隔离）。
                 Positioned.fill(
                   child: FocusEdgeGlow(
@@ -766,227 +658,124 @@ class _TodayWorkspaceCardState extends ConsumerState<_TodayWorkspaceCard>
                   ),
                 ),
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 13, 16, 13),
+                  padding: const EdgeInsets.fromLTRB(
+                    Gaps.lg,
+                    6,
+                    Gaps.lg,
+                    Gaps.md,
+                  ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      // 顶部元信息行：待机态保持克制留白（无多余蓝描边胶囊堆叠）；专注态将今日已记退居右上角。
                       Row(
                         children: [
                           Expanded(
                             child: Wrap(
                               crossAxisAlignment: WrapCrossAlignment.center,
-                              spacing: 6,
-                              runSpacing: 3,
+                              spacing: Gaps.xs,
+                              runSpacing: Gaps.xs,
                               children: [
                                 if (!active)
                                   Text(
                                     dateLabel,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
                                     style: TextStyle(
                                       color: hero.foreground,
-                                      fontSize: 13.5,
+                                      fontSize: TypeScale.title,
                                       fontWeight: FontWeight.w600,
                                     ),
                                   ),
-                                if (active ||
-                                    settled ||
-                                    (current != null && current.hours > 0))
+                                if (statusText != null)
                                   Semantics(
                                     liveRegion: active,
-                                    child: FittedBox(
-                                      fit: BoxFit.scaleDown,
-                                      child: AnimatedContainer(
-                                        duration: motionDuration(
-                                          Timings.fast,
-                                          disableAnimations: disable,
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        LiveStatusDot(
+                                          color: statusColor,
+                                          pulsing: running,
                                         ),
-                                        curve: Curves2.soft,
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 8,
-                                          vertical: 3,
+                                        const SizedBox(width: Gaps.xs),
+                                        Text(
+                                          statusText,
+                                          style: TextStyle(
+                                            color: statusColor,
+                                            fontSize: TypeScale.micro,
+                                            fontWeight: FontWeight.w600,
+                                          ),
                                         ),
-                                        decoration: ShapeDecoration(
-                                          color: statusBg,
-                                          shape: Radii.pillShape,
-                                        ),
-                                        child: Row(
-                                          mainAxisSize: MainAxisSize.min,
-                                          children: [
-                                            LiveStatusDot(
-                                              color: statusColor,
-                                              pulsing: active && running,
-                                            ),
-                                            const SizedBox(width: 4),
-                                            Text(
-                                              statusText,
-                                              style: TextStyle(
-                                                color: statusColor,
-                                                fontSize: 11,
-                                                fontWeight: FontWeight.w600,
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                    ),
-                                  )
-                                else
-                                  Text(
-                                    '· $statusText',
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      color: hero.foreground3,
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w500,
+                                      ],
                                     ),
                                   ),
                                 if (crossDay)
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 7,
-                                      vertical: 3,
-                                    ),
-                                    decoration: ShapeDecoration(
-                                      color: Colors.white.withValues(
-                                        alpha: 0.12,
-                                      ),
-                                      shape: Radii.pillShape,
-                                    ),
-                                    child: Text(
-                                      '跨日',
-                                      style: TextStyle(
-                                        color: hero.foreground,
-                                        fontSize: TypeScale.micro,
-                                        fontWeight: FontWeight.w600,
-                                      ),
+                                  Text(
+                                    '跨日',
+                                    style: TextStyle(
+                                      color: hero.foreground2,
+                                      fontSize: TypeScale.micro,
                                     ),
                                   ),
                               ],
                             ),
                           ),
-                          const SizedBox(width: 6),
-                          if (active) ...[
-                            // 专注态右上角紧凑徽章：显示今日已记总工时。
-                            Flexible(
-                              child: Pressable(
-                                onTap: widget.onOpenToday,
-                                shape: Radii.pillShape,
-                                pressedScale: 0.94,
-                                child: Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 9,
-                                    vertical: 4,
-                                  ),
-                                  decoration: ShapeDecoration(
-                                    color: Colors.white.withValues(alpha: 0.10),
-                                    shape: Radii.pillShape.copyWith(
-                                      side: BorderSide(
-                                        color: Colors.white.withValues(
-                                          alpha: 0.14,
-                                        ),
-                                        width: 0.6,
-                                      ),
-                                    ),
-                                  ),
-                                  child: Text(
-                                    loggedHours > 0
-                                        ? '今日已记 ${formatHoursValue(loggedHours)}${context.unit.short}'
-                                        : '今日待记',
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      fontSize: 11.5,
-                                      fontWeight: FontWeight.w600,
-                                      color: hero.foreground2,
-                                      fontFeatures: tabularFigures,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ] else if (!kHoursOnly && activeProfile != null) ...[
-                            Flexible(
-                              child: ConstrainedBox(
-                                constraints: const BoxConstraints(
-                                  maxWidth: 146,
-                                ),
-                                child: Pressable(
-                                  onTap: widget.onOpenWorkManager,
-                                  shape: Radii.pillShape,
-                                  pressedScale: 0.94,
-                                  child: Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 9,
-                                      vertical: 4,
-                                    ),
-                                    decoration: ShapeDecoration(
-                                      color: activeRate <= 0
-                                          ? colors.primaryContainer
-                                          : hero.well,
-                                      shape: Radii.pillShape,
-                                    ),
-                                    child: Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        Flexible(
-                                          child: Text(
-                                            activeRate <= 0
-                                                ? '设置${context.unit.rateName}'
-                                                : '${activeProfile.name} · ¥${formatRate(activeRate)}/${context.unit.rateShort}',
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: TextStyle(
-                                              fontSize: 11.5,
-                                              fontWeight: activeRate <= 0
-                                                  ? FontWeight.w600
-                                                  : FontWeight.w500,
-                                              color: activeRate <= 0
-                                                  ? colors.primary
-                                                  : hero.foreground2,
-                                              fontFeatures: tabularFigures,
-                                            ),
-                                          ),
-                                        ),
-                                        const SizedBox(width: 2),
-                                        Icon(
-                                          Icons.chevron_right_rounded,
-                                          size: 13,
-                                          color: activeRate <= 0
-                                              ? colors.primary.withValues(
-                                                  alpha: 0.78,
-                                                )
-                                              : hero.foreground3,
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ] else ...[
-                            Flexible(
+                          const SizedBox(width: Gaps.xs),
+                          if (active)
+                            Expanded(
                               child: Text(
-                                overTarget
-                                    ? '$overLabel +${formatHoursValue(loggedHours - dailyTarget)}${context.unit.short}'
-                                    : '日标 ${formatHoursValue(dailyTarget)}${context.unit.short}',
+                                loggedHours > 0
+                                    ? '今日已记 ${formatHoursValue(loggedHours)}${context.unit.short}'
+                                    : '今日待记',
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
+                                textAlign: TextAlign.right,
                                 style: TextStyle(
-                                  color: overTarget
-                                      ? colors.warning
-                                      : hero.foreground3,
-                                  fontSize: 11.5,
-                                  fontWeight: FontWeight.w500,
+                                  color: hero.foreground2,
+                                  fontSize: TypeScale.caption,
                                   fontFeatures: tabularFigures,
                                 ),
                               ),
+                            )
+                          else if (!kHoursOnly && activeProfile != null)
+                            Expanded(
+                              child: Align(
+                                alignment: Alignment.centerRight,
+                                child: Tooltip(
+                                  message: rateLabel,
+                                  child: Pressable(
+                                    onTap: widget.onOpenWorkManager,
+                                    shape: Radii.pillShape,
+                                    pressedScale: 0.96,
+                                    child: SizedBox(
+                                      height: 44,
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Flexible(
+                                            child: Text(
+                                              rateLabel,
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: TextStyle(
+                                                fontSize: TypeScale.caption,
+                                                fontWeight: FontWeight.w500,
+                                                color: activeRate <= 0
+                                                    ? colors.onPrimaryContainer
+                                                    : hero.foreground2,
+                                                fontFeatures: tabularFigures,
+                                              ),
+                                            ),
+                                          ),
+                                          Icon(
+                                            Icons.chevron_right_rounded,
+                                            size: 15,
+                                            color: hero.foreground3,
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
                             ),
-                          ],
-                          const SizedBox(width: 6),
-                          // 右上角轻巧线性编辑图标按钮。
                           Tooltip(
                             message: '编辑今日记录',
                             child: Semantics(
@@ -997,28 +786,13 @@ class _TodayWorkspaceCardState extends ConsumerState<_TodayWorkspaceCard>
                               child: Pressable(
                                 onTap: widget.onOpenToday,
                                 shape: const CircleBorder(),
-                                pressedScale: 0.90,
+                                pressedScale: 0.94,
                                 child: SizedBox.square(
                                   dimension: 44,
-                                  child: Center(
-                                    child: Container(
-                                      width: 32,
-                                      height: 32,
-                                      alignment: Alignment.center,
-                                      decoration: BoxDecoration(
-                                        color: inFocusLook
-                                            ? Colors.white.withValues(
-                                                alpha: 0.10,
-                                              )
-                                            : hero.well,
-                                        shape: BoxShape.circle,
-                                      ),
-                                      child: Icon(
-                                        Icons.edit_outlined,
-                                        size: 16,
-                                        color: hero.foreground2,
-                                      ),
-                                    ),
+                                  child: Icon(
+                                    Icons.edit_outlined,
+                                    size: 18,
+                                    color: hero.foreground2,
                                   ),
                                 ),
                               ),
@@ -1026,8 +800,8 @@ class _TodayWorkspaceCardState extends ConsumerState<_TodayWorkspaceCard>
                           ),
                         ],
                       ),
-                      const SizedBox(height: 10),
-                      // 核心主角区：待机 = 今日工时 + 语境陪伴 + 12刻度环；专注 = 居中超大实时计时器 + 实时收益。
+                      const SizedBox(height: Gaps.xs),
+                      // 待机显示今日工时和目标；专注态切换到实时计时与收益。
                       // 严格接力交叉切换：旧内容在前 40% 完全退净，新内容在后 44% 轻弹浮入，杜绝双文字叠影。
                       AnimatedSwitcher(
                         duration: motionDuration(
@@ -1036,6 +810,11 @@ class _TodayWorkspaceCardState extends ConsumerState<_TodayWorkspaceCard>
                         ),
                         switchInCurve: Curves2.linear,
                         switchOutCurve: Curves2.linear,
+                        layoutBuilder: (currentChild, previousChildren) =>
+                            Stack(
+                              alignment: Alignment.topCenter,
+                              children: [...previousChildren, ?currentChild],
+                            ),
                         transitionBuilder: (child, animation) {
                           final isCurrent = active
                               ? child.key ==
@@ -1108,203 +887,19 @@ class _TodayWorkspaceCardState extends ConsumerState<_TodayWorkspaceCard>
                                   whisper: _whisper,
                                 ),
                               )
-                            : Row(
+                            : _TodayWorkReadout(
                                 key: const ValueKey('today-readout-hours'),
-                                crossAxisAlignment: CrossAxisAlignment.center,
-                                children: [
-                                  Expanded(
-                                    child: Pressable(
-                                      onTap: widget.onOpenToday,
-                                      shape: Radii.shape(12),
-                                      child: Padding(
-                                        padding: const EdgeInsets.symmetric(
-                                          vertical: 2,
-                                        ),
-                                        child: Column(
-                                          crossAxisAlignment:
-                                              CrossAxisAlignment.start,
-                                          children: [
-                                            Wrap(
-                                              spacing: 8,
-                                              runSpacing: 4,
-                                              crossAxisAlignment:
-                                                  WrapCrossAlignment.center,
-                                              children: [
-                                                Row(
-                                                  mainAxisSize:
-                                                      MainAxisSize.min,
-                                                  crossAxisAlignment:
-                                                      CrossAxisAlignment
-                                                          .baseline,
-                                                  textBaseline:
-                                                      TextBaseline.alphabetic,
-                                                  children: [
-                                                    Flexible(
-                                                      child: FittedBox(
-                                                        fit: BoxFit.scaleDown,
-                                                        alignment: Alignment
-                                                            .centerLeft,
-                                                        child: current == null
-                                                            ? Text(
-                                                                '0',
-                                                                style:
-                                                                    bigNumberStyle,
-                                                              )
-                                                            : AnimatedNumericText(
-                                                                value: current
-                                                                    .hours,
-                                                                formatter: (v) =>
-                                                                    formatHoursValue(
-                                                                      v.toDouble(),
-                                                                    ),
-                                                                style:
-                                                                    bigNumberStyle,
-                                                              ),
-                                                      ),
-                                                    ),
-                                                    const SizedBox(width: 6),
-                                                    Text(
-                                                      context.unit.name,
-                                                      style: TextStyle(
-                                                        color: hero.foreground2,
-                                                        fontSize: 14,
-                                                        fontWeight:
-                                                            FontWeight.w500,
-                                                      ),
-                                                    ),
-                                                  ],
-                                                ),
-                                                if (!kHoursOnly && pay > 0)
-                                                  FittedBox(
-                                                    fit: BoxFit.scaleDown,
-                                                    child: Container(
-                                                      padding:
-                                                          const EdgeInsets.symmetric(
-                                                            horizontal: 7,
-                                                            vertical: 2,
-                                                          ),
-                                                      decoration:
-                                                          ShapeDecoration(
-                                                            color: colors
-                                                                .incomeSoft,
-                                                            shape:
-                                                                Radii.pillShape,
-                                                          ),
-                                                      child: AnimatedNumericText(
-                                                        value: pay,
-                                                        formatter: (v) =>
-                                                            formatAmount(
-                                                              v.toDouble(),
-                                                              withSymbol: true,
-                                                            ),
-                                                        style: TextStyle(
-                                                          color: colors.income,
-                                                          fontSize: 11.5,
-                                                          fontWeight:
-                                                              FontWeight.w600,
-                                                          fontFeatures:
-                                                              tabularFigures,
-                                                        ),
-                                                      ),
-                                                    ),
-                                                  ),
-                                              ],
-                                            ),
-                                            const SizedBox(height: 4),
-                                            Text(
-                                              idleSubtitle,
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: TextStyle(
-                                                color: overTarget
-                                                    ? colors.warning
-                                                    : hero.foreground3,
-                                                fontSize: 12,
-                                                fontWeight: FontWeight.w500,
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                  const SizedBox(width: 12),
-                                  PrecisionProgressRing(
-                                    progress: dailyProgress,
-                                    color: ringColor,
-                                    trackColor: hero.foreground3.withValues(
-                                      alpha: colors.isDark ? 0.22 : 0.16,
-                                    ),
-                                    label: overTarget
-                                        ? overLabel
-                                        : '$progressPct%',
-                                    labelColor: hero.foreground,
-                                    celebrate: _celebrate,
-                                  ),
-                                ],
+                                recorded: loggedHours,
+                                target: quickSteps.last,
+                                pay: pay,
+                                settled: settled,
+                                hero: hero,
+                                note: note,
+                                celebrate: disable ? null : _celebrate,
+                                onEdit: widget.onOpenToday,
                               ),
                       ),
-                      // 低干扰快捷工时辅助微条：进入专注态时平滑收拢。
-                      MotionSize(
-                        duration: motionDuration(
-                          Timings.slow,
-                          disableAnimations: disable,
-                        ),
-                        curve: LiquidSprings.smoothCurve,
-                        alignment: Alignment.topCenter,
-                        child: active
-                            ? const SizedBox.shrink()
-                            : Padding(
-                                padding: const EdgeInsets.only(top: 10),
-                                child: SingleChildScrollView(
-                                  scrollDirection: Axis.horizontal,
-                                  child: Row(
-                                    children: [
-                                      Text(
-                                        '快记',
-                                        style: TextStyle(
-                                          fontSize: 11,
-                                          fontWeight: FontWeight.w500,
-                                          color: hero.foreground3.withValues(
-                                            alpha: 0.82,
-                                          ),
-                                        ),
-                                      ),
-                                      const SizedBox(width: 8),
-                                      for (
-                                        var i = 0;
-                                        i < quickSteps.length;
-                                        i++
-                                      ) ...[
-                                        if (i > 0) const SizedBox(width: 6),
-                                        _QuickStepChip(
-                                          label:
-                                              '${i == quickSteps.length - 1 ? '设' : '+'}'
-                                              '${formatHoursValue(quickSteps[i])}'
-                                              '${context.unit.short}',
-                                          enabled: canQuickEdit,
-                                          setter: i == quickSteps.length - 1,
-                                          background: hero.well,
-                                          foreground: hero.foreground2,
-                                          foregroundMuted: hero.foreground3,
-                                          border: Colors.transparent,
-                                          onTap: () {
-                                            HapticFeedback.lightImpact();
-                                            widget.onQuickAmount(
-                                              quickSteps[i],
-                                              replace:
-                                                  i == quickSteps.length - 1,
-                                            );
-                                          },
-                                        ),
-                                      ],
-                                    ],
-                                  ),
-                                ),
-                              ),
-                      ),
-                      const SizedBox(height: 10),
-                      // 招牌物理打卡滑轨（待机轻点/右滑开工，专注形变为双控条）。
+                      const SizedBox(height: Gaps.md),
                       PunchInTrack(
                         active: active,
                         running: running,
@@ -1321,6 +916,61 @@ class _TodayWorkspaceCardState extends ConsumerState<_TodayWorkspaceCard>
                         finishLabel: canFinish ? '完成' : '放弃',
                         finishPositive: canFinish,
                       ),
+                      MotionSize(
+                        duration: motionDuration(
+                          Timings.slow,
+                          disableAnimations: disable,
+                        ),
+                        curve: LiquidSprings.smoothCurve,
+                        alignment: Alignment.topCenter,
+                        child: active
+                            ? const SizedBox.shrink()
+                            : Padding(
+                                padding: const EdgeInsets.only(top: Gaps.sm),
+                                child: Column(
+                                  children: [
+                                    Divider(
+                                      height: 1,
+                                      thickness: 0.6,
+                                      color: hero.foreground.withValues(
+                                        alpha: 0.11,
+                                      ),
+                                    ),
+                                    Row(
+                                      children: [
+                                        for (
+                                          var i = 0;
+                                          i < quickSteps.length;
+                                          i++
+                                        )
+                                          Expanded(
+                                            child: _QuickStepChip(
+                                              label:
+                                                  '${i == quickSteps.length - 1 ? '设' : '+'}'
+                                                  '${formatHoursValue(quickSteps[i])}'
+                                                  '${context.unit.short}',
+                                              enabled: canQuickEdit,
+                                              setter:
+                                                  i == quickSteps.length - 1,
+                                              foreground: hero.foreground,
+                                              foregroundMuted: hero.foreground2,
+                                              onTap: () {
+                                                HapticFeedback.lightImpact();
+                                                widget.onQuickAmount(
+                                                  quickSteps[i],
+                                                  replace:
+                                                      i ==
+                                                      quickSteps.length - 1,
+                                                );
+                                              },
+                                            ),
+                                          ),
+                                      ],
+                                    ),
+                                  ],
+                                ),
+                              ),
+                      ),
                     ],
                   ),
                 ),
@@ -1328,7 +978,194 @@ class _TodayWorkspaceCardState extends ConsumerState<_TodayWorkspaceCard>
             ),
           ),
         );
+        return CustomPaint(
+          foregroundPainter: highContrast
+              ? null
+              : CardEdgePainter(
+                  shape: consoleShape,
+                  light: Color.alphaBlend(
+                    Colors.white.withValues(
+                      alpha: colors.isDark || inFocusLook ? 0.07 : 0.42,
+                    ),
+                    hero.stroke,
+                  ),
+                  shade: hero.stroke,
+                ),
+          child: face,
+        );
       },
+    );
+  }
+}
+
+class _TodayWorkReadout extends StatelessWidget {
+  const _TodayWorkReadout({
+    super.key,
+    required this.recorded,
+    required this.target,
+    required this.pay,
+    required this.settled,
+    required this.hero,
+    required this.note,
+    required this.celebrate,
+    required this.onEdit,
+  });
+
+  final double recorded;
+  final double target;
+  final double pay;
+  final bool settled;
+  final HeroSurface hero;
+  final String? note;
+  final Animation<double>? celebrate;
+  final VoidCallback onEdit;
+
+  @override
+  Widget build(BuildContext context) {
+    final unit = context.unit;
+    final ratio = target > 0 ? (recorded / target).clamp(0.0, 1.0) : 0.0;
+    final complete = ratio >= 1;
+    final targetLabel = '${formatHoursValue(target)} ${unit.name}';
+    final over = recorded - target;
+    final status = over > 0
+        ? '${unit.id == 'hours' ? '加班' : '超额'} +${formatHoursValue(over)}${unit.short}'
+        : complete
+        ? '已达成'
+        : '${(ratio * 100).round().clamp(0, 99)}%';
+    final caption = TextStyle(
+      color: hero.foreground2,
+      fontSize: TypeScale.caption,
+      fontFeatures: tabularFigures,
+    );
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: [
+            Expanded(
+              flex: 3,
+              child: Pressable(
+                onTap: onEdit,
+                shape: Radii.shape(Radii.sm),
+                pressedScale: 0.98,
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: Text.rich(
+                    TextSpan(
+                      text: formatHoursValue(recorded),
+                      children: [
+                        TextSpan(
+                          text: ' ${unit.name}',
+                          style: TextStyle(
+                            color: hero.foreground2,
+                            fontSize: TypeScale.title,
+                            fontWeight: FontWeight.w500,
+                            letterSpacing: 0,
+                          ),
+                        ),
+                      ],
+                    ),
+                    style: TextStyle(
+                      color: hero.foreground,
+                      fontSize: 46,
+                      height: 1.04,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: -1.1,
+                      fontFeatures: tabularFigures,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            if (!kHoursOnly && pay > 0) ...[
+              const SizedBox(width: Gaps.md),
+              Expanded(
+                flex: 2,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Text(settled ? '工资' : '预估工资', style: caption),
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerRight,
+                      child: Text(
+                        formatAmount(pay, withSymbol: true),
+                        style: TextStyle(
+                          color: hero.foreground,
+                          fontSize: TypeScale.metric,
+                          fontWeight: FontWeight.w600,
+                          letterSpacing: -0.4,
+                          fontFeatures: tabularFigures,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ],
+        ),
+        const SizedBox(height: Gaps.md),
+        Semantics(
+          container: true,
+          label: '今日目标',
+          value: '$targetLabel，$status',
+          excludeSemantics: true,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text.rich(
+                      TextSpan(
+                        text: '今日目标',
+                        children: [
+                          TextSpan(
+                            text: '  $targetLabel',
+                            style: TextStyle(color: hero.foreground3),
+                          ),
+                        ],
+                      ),
+                      style: caption,
+                    ),
+                  ),
+                  const SizedBox(width: Gaps.sm),
+                  if (complete && over <= 0) ...[
+                    Icon(Icons.check_rounded, size: 15, color: hero.accent),
+                    const SizedBox(width: Gaps.xs),
+                  ],
+                  Text(
+                    status,
+                    style: caption.copyWith(
+                      color: hero.foreground,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 7),
+              ProgressBar(
+                ratio: ratio,
+                height: 5,
+                color: hero.accent,
+                trackColor: Color.alphaBlend(
+                  hero.foreground.withValues(alpha: 0.06),
+                  hero.well,
+                ),
+                completionSweep: celebrate,
+              ),
+            ],
+          ),
+        ),
+        if (note case final message?) ...[
+          const SizedBox(height: Gaps.xs),
+          Text(message, style: caption.copyWith(color: hero.foreground3)),
+        ],
+      ],
     );
   }
 }
@@ -1338,20 +1175,16 @@ class _QuickStepChip extends StatelessWidget {
     required this.label,
     required this.enabled,
     required this.onTap,
-    required this.background,
     required this.foreground,
     required this.foregroundMuted,
-    required this.border,
     this.setter = false,
   });
 
   final String label;
   final bool enabled;
   final VoidCallback onTap;
-  final Color background;
   final Color foreground;
   final Color foregroundMuted;
-  final Color border;
   final bool setter;
 
   @override
@@ -1367,560 +1200,139 @@ class _QuickStepChip extends StatelessWidget {
         shape: Radii.pillShape,
         pressedScale: 0.95,
         child: Container(
-          height: 26,
-          padding: const EdgeInsets.symmetric(horizontal: 10),
+          constraints: const BoxConstraints(minHeight: 44),
+          padding: const EdgeInsets.symmetric(horizontal: 6),
           alignment: Alignment.center,
-          decoration: ShapeDecoration(
-            color: background.withValues(alpha: setter ? 0.68 : 0.92),
-            shape: border == Colors.transparent
-                ? Radii.pillShape
-                : Radii.pillShape.copyWith(
-                    side: BorderSide(color: border, width: 0.6),
-                  ),
-          ),
-          child: Text(
-            label,
-            style: TextStyle(
-              color: setter ? foregroundMuted : foreground,
-              fontSize: 12,
-              fontWeight: setter ? FontWeight.w500 : FontWeight.w600,
-              fontFeatures: tabularFigures,
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// 轨道 A：系统骨架图标——单色线性 + 中性底托，不带彩色底块。
-class _BentoMicroBadge extends StatelessWidget {
-  const _BentoMicroBadge({required this.icon});
-
-  final IconData icon;
-
-  @override
-  Widget build(BuildContext context) =>
-      LineIconBadge(icon: icon, size: 24, iconSize: 14);
-}
-
-class _MonthHoursCard extends StatelessWidget {
-  const _MonthHoursCard({
-    required this.summary,
-    required this.workdays,
-    required this.onTap,
-    this.deltaText,
-    this.deltaColor,
-  });
-
-  final MonthSummary summary;
-  final int workdays;
-  final VoidCallback onTap;
-  final String? deltaText;
-  final Color? deltaColor;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.colors;
-    final progress = workdays <= 0
-        ? 0.0
-        : (summary.workDays / workdays).clamp(0.0, 1.0);
-    return Pressable(
-      onTap: onTap,
-      shape: const RoundedRectangleBorder(),
-      pressedScale: 0.975,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(13, 10, 12, 10),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                _BentoMicroBadge(icon: Icons.schedule_outlined),
-                const SizedBox(width: 6),
-                Text(
-                  '本月${context.unit.quantity}',
-                  style: TextStyle(
-                    color: colors.text2,
-                    fontSize: 12,
-                    fontWeight: FontWeight.w500,
-                  ),
-                ),
-                const Spacer(),
-                Icon(
-                  Icons.chevron_right_rounded,
-                  size: 14,
-                  color: colors.text3,
-                ),
-              ],
-            ),
-            const SizedBox(height: 6),
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.baseline,
-              textBaseline: TextBaseline.alphabetic,
-              children: [
-                Flexible(
-                  child: FittedBox(
-                    fit: BoxFit.scaleDown,
-                    alignment: Alignment.centerLeft,
-                    child: AnimatedNumericText(
-                      value: summary.totalHours,
-                      formatter: (value) => formatHoursValue(value.toDouble()),
-                      style: TextStyle(
-                        color: colors.text,
-                        fontSize: 22,
-                        height: 1.05,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: -0.5,
-                        fontFeatures: tabularFigures,
-                      ),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 3),
-                Text(
-                  context.unit.short,
-                  style: TextStyle(
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w500,
-                    color: colors.text3,
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 6),
-            ProgressBar(ratio: progress, color: colors.primary, height: 3),
-            const SizedBox(height: 4),
-            Text(
-              '${summary.workDays}天 · 日均 ${formatHoursValue(summary.averageHours)}${context.unit.short}',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(
+              label,
               style: TextStyle(
-                color: colors.text3,
-                fontSize: 11,
+                color: setter ? foregroundMuted : foreground,
+                fontSize: 13,
+                fontWeight: setter ? FontWeight.w500 : FontWeight.w700,
                 fontFeatures: tabularFigures,
               ),
             ),
-          ],
+          ),
         ),
       ),
     );
   }
 }
 
-class _MonthSalaryCard extends StatelessWidget {
-  const _MonthSalaryCard({
-    required this.summary,
-    required this.monthPay,
-    required this.settlement,
-    required this.workdays,
+class _MonthMetricTile extends StatelessWidget {
+  const _MonthMetricTile({
+    required this.title,
+    required this.value,
+    required this.caption,
     required this.onTap,
+    this.unit,
+    this.valueColor,
+    this.progress,
+    this.progressColor,
   });
 
-  final MonthSummary summary;
-  final double monthPay;
-  final SettlementSummary settlement;
-  final int workdays;
-  final VoidCallback onTap;
+  final String title;
+  final String value;
+  final String? unit;
+  final String caption;
+  final Color? valueColor;
+  final double? progress;
+  final Color? progressColor;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    final allSettled =
-        !kHoursOnly && settlement.total > 0 && settlement.pending <= 0;
-    final ratio = kHoursOnly
-        ? (workdays <= 0 ? 0.0 : (summary.workDays / workdays).clamp(0.0, 1.0))
-        : (settlement.total <= 0
-              ? 0.0
-              : (settlement.settled / settlement.total).clamp(0.0, 1.0));
+    final currencyEnd = value.indexOf('¥') + 1;
+    final unitStyle = TextStyle(
+      fontSize: TypeScale.label,
+      fontWeight: FontWeight.w600,
+      color: valueColor ?? colors.text2,
+      letterSpacing: 0,
+    );
+
     return Pressable(
       onTap: onTap,
-      shape: const RoundedRectangleBorder(),
-      pressedScale: 0.975,
+      shape: Radii.cardShape,
+      pressedScale: 0.98,
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(13, 10, 12, 10),
+        padding: const EdgeInsets.symmetric(
+          horizontal: Gaps.lg,
+          vertical: Gaps.md,
+        ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Row(
               children: [
-                _BentoMicroBadge(
-                  icon: kHoursOnly
-                      ? Icons.event_available_outlined
-                      : Icons.account_balance_wallet_outlined,
-                ),
-                const SizedBox(width: 6),
-                Text(
-                  kHoursOnly ? '本月出勤' : '本月工资',
-                  style: TextStyle(
-                    color: colors.text2,
-                    fontSize: 12,
-                    fontWeight: FontWeight.w500,
-                  ),
-                ),
-                const Spacer(),
-                Icon(
-                  Icons.chevron_right_rounded,
-                  size: 14,
-                  color: colors.text3,
-                ),
-              ],
-            ),
-            const SizedBox(height: 6),
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.baseline,
-              textBaseline: TextBaseline.alphabetic,
-              children: [
-                if (!kHoursOnly) ...[
-                  Text(
-                    '¥',
+                Expanded(
+                  child: Text(
+                    title,
                     style: TextStyle(
-                      color: colors.text2,
-                      fontSize: 13,
+                      color: colors.text,
+                      fontSize: TypeScale.label,
                       fontWeight: FontWeight.w600,
                     ),
                   ),
-                  const SizedBox(width: 1.5),
-                ],
-                Flexible(
-                  child: FittedBox(
-                    fit: BoxFit.scaleDown,
-                    alignment: Alignment.centerLeft,
-                    child: kHoursOnly
-                        ? AnimatedNumericText(
-                            value: summary.workDays,
-                            formatter: (value) => '${value.toInt()}',
-                            style: TextStyle(
-                              color: colors.text,
-                              fontSize: 22,
-                              height: 1.05,
-                              fontWeight: FontWeight.w700,
-                              letterSpacing: -0.5,
-                              fontFeatures: tabularFigures,
-                            ),
-                          )
-                        : AnimatedNumericText(
-                            value: monthPay,
-                            formatter: (value) => formatAmount(
-                              value.toDouble(),
-                              withSymbol: false,
-                            ),
-                            style: TextStyle(
-                              color: colors.text,
-                              fontSize: 22,
-                              height: 1.05,
-                              fontWeight: FontWeight.w700,
-                              letterSpacing: -0.5,
-                              fontFeatures: tabularFigures,
-                            ),
-                          ),
-                  ),
                 ),
-                if (kHoursOnly) ...[
-                  const SizedBox(width: 3),
-                  Text(
-                    '天',
-                    style: TextStyle(
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.w500,
-                      color: colors.text3,
-                    ),
+                if (onTap != null)
+                  Icon(
+                    Icons.chevron_right_rounded,
+                    size: 15,
+                    color: colors.text3,
                   ),
-                ],
               ],
             ),
-            const SizedBox(height: 6),
-            ProgressBar(ratio: ratio, color: colors.income, height: 3),
-            const SizedBox(height: 4),
-            Text(
-              kHoursOnly
-                  ? '出勤率 ${workdays <= 0 ? 0 : ((summary.workDays / workdays) * 100).round().clamp(0, 100)}% · 应出勤 $workdays 天'
-                  : allSettled
-                  ? '已全部结算入账'
-                  : '待结算 ${formatAmount(settlement.pending, withSymbol: true)}',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                color: allSettled ? colors.income : colors.text3,
-                fontSize: 11,
-                fontWeight: allSettled ? FontWeight.w600 : FontWeight.w400,
-                fontFeatures: tabularFigures,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _MonthBalanceMiniCard extends StatelessWidget {
-  const _MonthBalanceMiniCard({required this.summary, required this.onTap});
-
-  final LedgerMonthSummary summary;
-  final VoidCallback? onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.colors;
-    final net = summary.balance;
-    return Pressable(
-      onTap: onTap,
-      shape: const RoundedRectangleBorder(),
-      pressedScale: 0.975,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(14, 12, 12, 12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                _BentoMicroBadge(icon: Icons.savings_outlined),
-                const SizedBox(width: 7),
-                Text(
-                  '本月结余',
-                  style: TextStyle(
-                    color: colors.text2,
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w500,
-                  ),
-                ),
-                const Spacer(),
-                Icon(
-                  Icons.chevron_right_rounded,
-                  size: 15,
-                  color: colors.text3,
-                ),
-              ],
-            ),
-            const SizedBox(height: 10),
+            const SizedBox(height: Gaps.sm),
             FittedBox(
               fit: BoxFit.scaleDown,
               alignment: Alignment.centerLeft,
-              child: Text(
-                formatAmount(net, withSymbol: true),
+              child: Text.rich(
+                TextSpan(
+                  children: [
+                    if (currencyEnd > 0)
+                      TextSpan(
+                        text: value.substring(0, currencyEnd),
+                        style: unitStyle,
+                      ),
+                    TextSpan(text: value.substring(currencyEnd)),
+                    if (unit != null)
+                      TextSpan(text: ' $unit', style: unitStyle),
+                  ],
+                ),
                 style: TextStyle(
-                  color: net < 0 ? colors.expense : colors.text,
-                  fontSize: 23,
-                  height: 1.05,
-                  fontWeight: FontWeight.w700,
-                  letterSpacing: -0.5,
-                  fontFeatures: tabularFigures,
-                ),
-              ),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              '收 ${formatAmount(summary.income, withSymbol: true)} · 支 ${formatAmount(summary.expense, withSymbol: true)}',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                color: colors.text3,
-                fontSize: 11,
-                fontFeatures: tabularFigures,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _TodayLedgerMiniCard extends StatelessWidget {
-  const _TodayLedgerMiniCard({
-    required this.entryCount,
-    required this.income,
-    required this.expense,
-    required this.onTap,
-  });
-
-  final int entryCount;
-  final double income;
-  final double expense;
-  final VoidCallback? onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.colors;
-    return Pressable(
-      onTap: onTap,
-      shape: const RoundedRectangleBorder(),
-      pressedScale: 0.975,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(14, 12, 12, 12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                _BentoMicroBadge(icon: Icons.receipt_long_outlined),
-                const SizedBox(width: 7),
-                Text(
-                  '今日账目',
-                  style: TextStyle(
-                    color: colors.text2,
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w500,
-                  ),
-                ),
-                const Spacer(),
-                Icon(
-                  Icons.chevron_right_rounded,
-                  size: 15,
-                  color: colors.text3,
-                ),
-              ],
-            ),
-            const SizedBox(height: 10),
-            Text(
-              entryCount == 0 ? '暂无收支' : '$entryCount 笔',
-              style: TextStyle(
-                color: entryCount == 0 ? colors.text3 : colors.text,
-                fontSize: 21,
-                height: 1.05,
-                fontWeight: FontWeight.w700,
-                fontFeatures: tabularFigures,
-              ),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              entryCount == 0
-                  ? '轻点快捷记一笔'
-                  : '收 ${formatAmount(income, withSymbol: true)} · 支 ${formatAmount(expense, withSymbol: true)}',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                color: colors.text3,
-                fontSize: 11,
-                fontFeatures: tabularFigures,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-/// 单独占整行时的紧凑今日账目条：不挤压下方日历首屏。
-class _TodayLedgerStrip extends StatelessWidget {
-  const _TodayLedgerStrip({
-    required this.entryCount,
-    required this.income,
-    required this.expense,
-    required this.onTap,
-  });
-
-  final int entryCount;
-  final double income;
-  final double expense;
-  final VoidCallback? onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.colors;
-    final detail = entryCount == 0
-        ? '暂无收支 · 轻点记一笔'
-        : '$entryCount 笔 · 收 ${formatAmount(income, withSymbol: true)} · 支 ${formatAmount(expense, withSymbol: true)}';
-    return Pressable(
-      onTap: onTap,
-      shape: const RoundedRectangleBorder(),
-      pressedScale: 0.985,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-        child: Row(
-          children: [
-            const LineIconBadge(
-              icon: Icons.receipt_long_rounded,
-              size: 28,
-              iconSize: 15,
-            ),
-            const SizedBox(width: 9),
-            Text(
-              '今日账目',
-              style: TextStyle(
-                color: colors.text,
-                fontSize: 13,
-                fontWeight: FontWeight.w500,
-              ),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Text(
-                detail,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                textAlign: TextAlign.right,
-                style: TextStyle(
-                  color: entryCount == 0 ? colors.text3 : colors.text2,
-                  fontSize: 12.5,
-                  fontWeight: entryCount == 0
-                      ? FontWeight.w400
-                      : FontWeight.w600,
-                  fontFeatures: tabularFigures,
-                ),
-              ),
-            ),
-            const SizedBox(width: 4),
-            Icon(Icons.chevron_right_rounded, size: 16, color: colors.text3),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-/// 单独占整行时的紧凑本月结余条。
-class _MonthBalanceStrip extends StatelessWidget {
-  const _MonthBalanceStrip({required this.summary, required this.onTap});
-
-  final LedgerMonthSummary summary;
-  final VoidCallback? onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.colors;
-    final net = summary.balance;
-    return Pressable(
-      onTap: onTap,
-      shape: const RoundedRectangleBorder(),
-      pressedScale: 0.985,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
-        child: Row(
-          children: [
-            LineIconBadge(
-              icon: Icons.account_balance_wallet_rounded,
-              size: 28,
-              iconSize: 15,
-            ),
-            const SizedBox(width: 8),
-            Text(
-              '本月结余',
-              style: TextStyle(
-                color: colors.text,
-                fontSize: 13,
-                fontWeight: FontWeight.w500,
-              ),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Text(
-                '${formatAmount(net, withSymbol: true)} · 收 ${formatAmount(summary.income, withSymbol: true)} / 支 ${formatAmount(summary.expense, withSymbol: true)}',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                textAlign: TextAlign.right,
-                style: TextStyle(
-                  color: net < 0 ? colors.expense : colors.text,
-                  fontSize: 12.5,
+                  color: valueColor ?? colors.text,
+                  fontSize: 28,
+                  height: 1.08,
                   fontWeight: FontWeight.w600,
+                  letterSpacing: -0.65,
                   fontFeatures: tabularFigures,
                 ),
               ),
             ),
-            const SizedBox(width: 4),
-            Icon(Icons.chevron_right_rounded, size: 16, color: colors.text3),
+            const SizedBox(height: 5),
+            Text(
+              caption,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: colors.text2,
+                fontSize: TypeScale.caption,
+                height: 1.25,
+                fontFeatures: tabularFigures,
+              ),
+            ),
+            if (progress case final ratio?) ...[
+              const SizedBox(height: Gaps.sm),
+              ProgressBar(
+                ratio: ratio,
+                color: progressColor ?? colors.primary,
+                trackColor: colors.block,
+                height: 3,
+              ),
+            ],
           ],
         ),
       ),

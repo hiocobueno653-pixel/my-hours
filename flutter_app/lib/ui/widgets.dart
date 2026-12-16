@@ -3,7 +3,7 @@
 ///
 /// Liquid Glass 仅用于导航和交互控件；内容表面使用稳定、不遮字的语义色。
 /// 独立可采样 BackdropLayer 驱动真实折射与色散、
-/// 指向性镜面高光棱边、跟随手指膨胀倾斜的水滴形变与弹簧回弹。
+/// 指向性镜面高光棱边、随手指下压和拉伸的水滴形变与弹簧回弹。
 library;
 
 import 'dart:async';
@@ -11,6 +11,8 @@ import 'dart:ui' show ImageFilter;
 
 import 'package:fluid_glass/fluid_glass.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart'
+    show PointerDeviceKind, computeHitSlop, kPrimaryButton;
 import 'package:flutter/material.dart';
 import 'package:flutter/physics.dart';
 import 'package:flutter/scheduler.dart';
@@ -346,38 +348,39 @@ class LiquidSpecularRimPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    if (size.isEmpty || intensity <= 0) return;
+    if (size.shortestSide <= strokeWidth * 2.1 || intensity <= 0) return;
     final rect = Offset.zero & size;
-    final path = shape.getOuterPath(rect.deflate(strokeWidth * 0.5));
-    final tint = accentTint;
-    final colors = isDark
-        ? <Color>[
-            Colors.white.withValues(alpha: (0.16 * intensity).clamp(0.0, 1.0)),
-            (tint ?? Colors.white).withValues(
-              alpha: (0.05 * intensity).clamp(0.0, 1.0),
+    final strength = intensity.clamp(0.0, 1.0);
+    final outer = shape.getOuterPath(rect.deflate(strokeWidth * 0.42));
+    final inner = shape.getOuterPath(rect.deflate(strokeWidth * 1.04));
+    canvas.drawPath(
+      outer,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = strokeWidth * 0.75
+        ..color = Colors.black.withValues(
+          alpha: (isDark ? 0.24 : 0.13) * strength,
+        ),
+    );
+    canvas.drawPath(
+      inner,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = strokeWidth * 0.85
+        ..shader = LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            Colors.white.withValues(alpha: (isDark ? 0.29 : 0.94) * strength),
+            (accentTint ?? Colors.white).withValues(
+              alpha: (isDark ? 0.10 : 0.42) * strength,
             ),
-            Colors.white.withValues(alpha: (0.015 * intensity).clamp(0.0, 1.0)),
-            Colors.white.withValues(alpha: (0.09 * intensity).clamp(0.0, 1.0)),
-          ]
-        : <Color>[
-            Colors.white.withValues(alpha: (0.90 * intensity).clamp(0.0, 1.0)),
-            (tint ?? const Color(0xFFD8E6FF)).withValues(
-              alpha: (0.34 * intensity).clamp(0.0, 1.0),
-            ),
-            const Color(0xFF0A1633)
-                .withValues(alpha: (0.045 * intensity).clamp(0.0, 1.0)),
-            Colors.white.withValues(alpha: (0.56 * intensity).clamp(0.0, 1.0)),
-          ];
-    final paint = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = strokeWidth
-      ..shader = LinearGradient(
-        begin: Alignment.topLeft,
-        end: Alignment.bottomRight,
-        colors: colors,
-        stops: const [0.0, 0.34, 0.68, 1.0],
-      ).createShader(rect);
-    canvas.drawPath(path, paint);
+            Colors.white.withValues(alpha: (isDark ? 0.025 : 0.11) * strength),
+            Colors.white.withValues(alpha: (isDark ? 0.13 : 0.72) * strength),
+          ],
+          stops: const [0.0, 0.30, 0.65, 1.0],
+        ).createShader(rect),
+    );
   }
 
   @override
@@ -470,11 +473,7 @@ class _LiquidGlassSurfaceState extends State<LiquidGlassSurface>
   void _applyLayerDeformation(GlassLayer layer) {
     final highlight = _highlight;
     if (highlight == null) return;
-    final press = LiquidPressDeformation.resolve(
-      layer.size,
-      offset: highlight.offset,
-      pressProgress: highlight.pressProgress,
-    );
+    final press = _resolveGlassDrop(layer.size, highlight);
     layer
       ..scaleX = press.scaleX
       ..scaleY = press.scaleY
@@ -526,7 +525,8 @@ class _LiquidGlassSurfaceState extends State<LiquidGlassSurface>
         !reduceEffects &&
         quality == GlassQuality.liquid &&
         backdrop != nativeBackdrop;
-    final enableInteractive = widget.interactive && !reduceEffects;
+    final enableInteractive =
+        widget.interactive && !reduceEffects && !highContrast;
     final highlight = enableInteractive ? _ensureHighlight() : null;
 
     final liquidFill =
@@ -592,12 +592,6 @@ class _LiquidGlassSurfaceState extends State<LiquidGlassSurface>
       final glassShape = widget.radius >= Radii.pill
           ? const Capsule()
           : RoundedRectangle(widget.radius);
-      Widget body = inner;
-      if (highlight != null) {
-        body = highlight.wrapOverlay(
-          child: highlight.wrapGestures(child: body),
-        );
-      }
       return DrawBackdrop(
         backdrop: backdrop,
         shape: () => glassShape,
@@ -623,7 +617,7 @@ class _LiquidGlassSurfaceState extends State<LiquidGlassSurface>
           colors.primary,
         ),
         isolateSurface: false,
-        child: body,
+        child: highlight?.wrapGestures(child: inner) ?? inner,
       );
     }
 
@@ -632,12 +626,6 @@ class _LiquidGlassSurfaceState extends State<LiquidGlassSurface>
     final sigma = (highContrast || reduceEffects || inHeader)
         ? 0.0
         : widget.blurSigma;
-    Widget surfaceContent = inner;
-    if (highlight != null) {
-      surfaceContent = highlight.wrapOverlay(
-        child: highlight.wrapGestures(child: surfaceContent),
-      );
-    }
     final surface = DecoratedBox(
       decoration: ShapeDecoration(
         shape: shape,
@@ -650,7 +638,7 @@ class _LiquidGlassSurfaceState extends State<LiquidGlassSurface>
           ],
         ),
       ),
-      child: surfaceContent,
+      child: highlight?.wrapGestures(child: inner) ?? inner,
     );
     final outerBorder = AppGlassTokens.outerStroke(
       colors,
@@ -689,7 +677,30 @@ class _LiquidGlassSurfaceState extends State<LiquidGlassSurface>
   }
 }
 
-/// 在降级磨砂路径上复用 `fluid_glass` 同一套水滴膨胀倾斜形变律。
+/// 压扁时沿边缘扩开，拖动时沿施力轴拉长。保留弹簧的负行程供抬手回弹。
+LiquidPressDeformation _resolveGlassDrop(
+  Size size,
+  InteractiveHighlight highlight,
+) {
+  if (size.isEmpty) return LiquidPressDeformation.none;
+  final press = highlight.pressProgress.clamp(-0.22, 1.15);
+  final travel = highlight.offset;
+  if (press.abs() <= 0.0005 && travel.distanceSquared <= 0.01) {
+    return LiquidPressDeformation.none;
+  }
+  final dx = LiquidSprings.rubberBandOffset(travel.dx, 14, constant: 0.38);
+  final dy = LiquidSprings.rubberBandOffset(travel.dy, 10, constant: 0.38);
+  final stretchX = dx.abs() / 14;
+  final stretchY = dy.abs() / 10;
+  return LiquidPressDeformation(
+    scaleX: 1 + 0.05 * press + 0.05 * stretchX - 0.025 * stretchY,
+    scaleY: 1 - 0.075 * press + 0.07 * stretchY - 0.025 * stretchX,
+    translationX: dx,
+    translationY: dy,
+  );
+}
+
+/// 在磨砂降级路径上复用折射控件的水滴形变。
 class _InteractiveLiquidTransform extends StatelessWidget {
   const _InteractiveLiquidTransform({
     required this.highlight,
@@ -710,30 +721,53 @@ class _InteractiveLiquidTransform extends StatelessWidget {
       listenable: highlight,
       child: child,
       builder: (context, child) {
-        final progress = highlight.pressProgress;
-        final offset = highlight.offset;
-        final Matrix4 matrix;
-        if (progress <= 0.0005 && offset.distanceSquared <= 0.01) {
-          matrix = _identity;
-        } else {
-          final box = context.findRenderObject() as RenderBox?;
-          final size = (box != null && box.hasSize)
-              ? box.size
-              : const Size(44, 44);
-          matrix = LiquidPressDeformation.resolve(
-            size,
-            offset: offset,
-            pressProgress: progress,
-          ).transform;
-        }
+        final box = context.findRenderObject() as RenderBox?;
+        final size = (box != null && box.hasSize) ? box.size : Size.zero;
+        final drop = _resolveGlassDrop(size, highlight);
         return Transform(
           alignment: Alignment.center,
-          transform: matrix,
+          transformHitTests: false,
+          transform: drop.isIdentity ? _identity : drop.transform,
           child: child,
         );
       },
     );
   }
+}
+
+/// 单道轮廓用上缘受光、下缘收暗表现厚度。
+class CardEdgePainter extends CustomPainter {
+  const CardEdgePainter({
+    required this.shape,
+    required this.light,
+    required this.shade,
+  });
+
+  final ShapeBorder shape;
+  final Color light;
+  final Color shade;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    const width = 0.75;
+    final rect = (Offset.zero & size).deflate(width / 2);
+    if (rect.isEmpty) return;
+    final edge = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = width
+      ..shader = LinearGradient(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        colors: [light, shade],
+      ).createShader(rect);
+    canvas.drawPath(shape.getOuterPath(rect), edge);
+  }
+
+  @override
+  bool shouldRepaint(CardEdgePainter oldDelegate) =>
+      oldDelegate.shape != shape ||
+      oldDelegate.light != light ||
+      oldDelegate.shade != shade;
 }
 
 /// 内容卡使用稳定语义色；Liquid Glass 仅用于悬浮导航与交互控件。
@@ -764,29 +798,39 @@ class GlassCard extends StatelessWidget {
     final colors = context.colors;
     final highContrast = MediaQuery.maybeOf(context)?.highContrast ?? false;
     final base = Radii.shape(radius);
-    // 内容卡片极简纯平：只靠明度差 + 0.5px 柔和边框 + 极轻接触影建立层级。
-    final borderColor = highContrast
-        ? colors.outline
-        : bordered
-        ? colors.cardBorder
-        : colors.isDark
-        ? Colors.white.withValues(alpha: 0.06)
-        : const Color(0xFF0F172A).withValues(alpha: 0.05);
-    final shape = base.copyWith(
-      side: BorderSide(
-        color: borderColor,
-        width: highContrast ? 1.2 : (bordered ? 0.9 : 0.5),
-      ),
-    );
+    final explicitBorder = highContrast || bordered;
+    final shape = explicitBorder
+        ? base.copyWith(
+            side: BorderSide(
+              color: highContrast ? colors.outline : colors.cardBorder,
+              width: highContrast ? 1.2 : 0.9,
+            ),
+          )
+        : base;
     final resolvedFill = color ?? colors.card;
     final content = Container(
-      padding: padding,
       decoration: ShapeDecoration(
         color: resolvedFill,
         shape: shape,
-        shadows: flat ? null : context.shadows,
+        shadows: flat ? null : context.tokens.paperShadows,
       ),
-      child: child,
+      child: CustomPaint(
+        foregroundPainter: explicitBorder
+            ? null
+            : CardEdgePainter(
+                shape: base,
+                light: colors.isDark
+                    ? Colors.white.withValues(alpha: 0.105)
+                    : Color.lerp(resolvedFill, colors.cardBorder, 0.28)!,
+                shade: colors.isDark
+                    ? Colors.white.withValues(alpha: 0.035)
+                    : Color.alphaBlend(
+                        colors.text.withValues(alpha: 0.095),
+                        resolvedFill,
+                      ),
+              ),
+        child: Padding(padding: padding, child: child),
+      ),
     );
     final wrapped = onTap == null
         ? content
@@ -829,8 +873,7 @@ class Pressable extends StatefulWidget {
   State<Pressable> createState() => _PressableState();
 }
 
-class _PressableState extends State<Pressable>
-    with SingleTickerProviderStateMixin {
+class _PressableState extends State<Pressable> with TickerProviderStateMixin {
   static const Animation<double> _identityScale =
       AlwaysStoppedAnimation<double>(1.0);
   static const Animation<double> _fullOverlay = AlwaysStoppedAnimation<double>(
@@ -839,9 +882,11 @@ class _PressableState extends State<Pressable>
 
   bool _pressed = false;
   bool _disableAnimations = false;
+  int? _pressPointer;
+  Offset _pressPosition = Offset.zero;
+  double _contactDepth = 1.0;
   Timer? _pressDelay;
   AnimationController? _controller;
-  CurvedAnimation? _curved;
   Animation<double>? _scaleAnimation;
 
   bool get _usesScale => widget.pressedScale != 1;
@@ -854,29 +899,23 @@ class _PressableState extends State<Pressable>
         : AnimationController(vsync: this, duration: Timings.fast);
     controller.addStatusListener(_handleAnimationStatus);
     _controller = controller;
-    _rebuildCurves();
+    _syncScaleAnimation();
     return controller;
   }
 
-  void _rebuildCurves() {
+  void _syncScaleAnimation() {
     final controller = _controller;
-    if (controller == null) return;
-    _curved?.dispose();
-    if (_usesScale) {
-      _curved = null;
-      _scaleAnimation = Tween<double>(
-        begin: 1.0,
-        end: widget.pressedScale,
-      ).animate(controller);
-    } else {
-      controller.duration = Timings.fast;
-      _curved = null;
-      _scaleAnimation = null;
-    }
+    _scaleAnimation = controller == null || !_usesScale
+        ? null
+        : Tween<double>(
+            begin: 1.0,
+            end: widget.pressedScale,
+          ).animate(controller);
   }
 
   void _handleAnimationStatus(AnimationStatus status) {
-    if ((status == AnimationStatus.dismissed ||
+    if (!_usesScale &&
+        (status == AnimationStatus.dismissed ||
             status == AnimationStatus.completed) &&
         !_pressed &&
         (_controller?.value.abs() ?? 0) < 0.002 &&
@@ -896,23 +935,16 @@ class _PressableState extends State<Pressable>
     final firstCreate = _controller == null;
     final controller = _ensureController();
     if (_usesScale) {
-      if (next) {
-        controller.animateTo(
-          1.0,
-          duration: Timings.instant,
-          curve: Curves2.out,
-        );
-        if (firstCreate && mounted) setState(() {});
-      } else {
-        controller.animateWith(
-          SpringSimulation(
-            LiquidSprings.pressRelease,
-            controller.value,
-            0.0,
-            -1.2,
-          ),
-        );
-      }
+      controller.animateWith(
+        SpringSimulation(
+          next ? LiquidSprings.pressContact : LiquidSprings.pressRelease,
+          controller.value,
+          next ? _contactDepth : 0.0,
+          controller.velocity.clamp(-14.0, 14.0),
+          snapToEnd: true,
+        ),
+      );
+      if (firstCreate && mounted) setState(() {});
     } else {
       if (next) {
         controller.forward();
@@ -936,18 +968,46 @@ class _PressableState extends State<Pressable>
   void didUpdateWidget(covariant Pressable oldWidget) {
     super.didUpdateWidget(oldWidget);
     if ((oldWidget.pressedScale != 1) != (widget.pressedScale != 1)) {
-      _curved?.dispose();
-      _curved = null;
+      _pressDelay?.cancel();
+      _pressPointer = null;
+      _pressed = false;
       _controller?.dispose();
       _controller = null;
       _scaleAnimation = null;
     } else if (oldWidget.pressedScale != widget.pressedScale) {
-      _rebuildCurves();
+      _syncScaleAnimation();
     }
     if (widget.onTap == null && _pressed) {
       _pressDelay?.cancel();
+      _pressPointer = null;
       _setPressed(false);
     }
+  }
+
+  // 形变只跟随当前触点。超出点击阈值时结束预览，实际操作仍由手势仲裁决定。
+  void _handlePointerDown(PointerDownEvent event) {
+    if (_pressPointer != null || event.buttons != kPrimaryButton) return;
+    _pressPointer = event.pointer;
+    _pressPosition = event.position;
+    _contactDepth = event.kind == PointerDeviceKind.mouse ? 0.55 : 1.0;
+    _setPressed(true);
+  }
+
+  void _handlePointerMove(PointerMoveEvent event) {
+    if (event.pointer != _pressPointer) return;
+    final limit = computeHitSlop(
+      event.kind,
+      MediaQuery.gestureSettingsOf(context),
+    );
+    if ((event.position - _pressPosition).distanceSquared > limit * limit) {
+      _handlePointerEnd(event);
+    }
+  }
+
+  void _handlePointerEnd(PointerEvent event) {
+    if (event.pointer != _pressPointer) return;
+    _pressPointer = null;
+    _setPressed(false);
   }
 
   void _handleTapDown(TapDownDetails details) {
@@ -964,11 +1024,13 @@ class _PressableState extends State<Pressable>
 
   void _handleTapCancel() {
     _pressDelay?.cancel();
+    _pressPointer = null;
     _setPressed(false);
   }
 
   void _handleTapUp(TapUpDetails details) {
     _pressDelay?.cancel();
+    _pressPointer = null;
     MotionOrigin.record(details.globalPosition);
     _setPressed(false);
   }
@@ -976,7 +1038,6 @@ class _PressableState extends State<Pressable>
   @override
   void dispose() {
     _pressDelay?.cancel();
-    _curved?.dispose();
     _controller?.dispose();
     super.dispose();
   }
@@ -986,9 +1047,11 @@ class _PressableState extends State<Pressable>
     final colors = context.colors;
     final disable = _disableAnimations;
     final usesScale = _usesScale;
+    final enabled = widget.onTap != null;
+    final watchPointer = enabled && usesScale;
     final showOverlay =
-        widget.onTap != null &&
-        !usesScale &&
+        enabled &&
+        (!usesScale || disable) &&
         (_pressed ||
             (!disable && _controller != null && _controller!.value > 0));
     final CustomPainter? overlayPainter = showOverlay
@@ -1002,32 +1065,42 @@ class _PressableState extends State<Pressable>
           )
         : null;
 
+    final surface = CustomPaint(
+      foregroundPainter: overlayPainter,
+      child: widget.child,
+    );
     final Widget visual = usesScale
         ? ScaleTransition(
             scale: disable
                 ? _identityScale
                 : (_scaleAnimation ?? _identityScale),
-            child: widget.child,
+            child: surface,
           )
-        : CustomPaint(foregroundPainter: overlayPainter, child: widget.child);
+        : surface;
 
     return Semantics(
       button: true,
-      enabled: widget.onTap != null,
+      enabled: enabled,
       onTap: widget.onTap,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTapDown: widget.onTap == null ? null : _handleTapDown,
-        onTapCancel: widget.onTap == null ? null : _handleTapCancel,
-        onTapUp: widget.onTap == null ? null : _handleTapUp,
-        onTap: widget.onTap == null
-            ? null
-            : () {
-                // 触摸抬起后才算一次点击，滚动列表时不会误触发震动。
-                if (widget.haptic) HapticFeedback.selectionClick();
-                widget.onTap!();
-              },
-        child: visual,
+      child: Listener(
+        onPointerDown: watchPointer ? _handlePointerDown : null,
+        onPointerMove: watchPointer ? _handlePointerMove : null,
+        onPointerUp: watchPointer ? _handlePointerEnd : null,
+        onPointerCancel: watchPointer ? _handlePointerEnd : null,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTapDown: enabled && !usesScale ? _handleTapDown : null,
+          onTapCancel: enabled ? _handleTapCancel : null,
+          onTapUp: enabled ? _handleTapUp : null,
+          onTap: enabled
+              ? () {
+                  // 触摸抬起后才算一次点击，滚动列表时不会误触发震动。
+                  if (widget.haptic) HapticFeedback.selectionClick();
+                  widget.onTap!();
+                }
+              : null,
+          child: visual,
+        ),
       ),
     );
   }

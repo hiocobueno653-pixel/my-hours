@@ -16,7 +16,7 @@ import 'dart:io';
 /// iconKey -> Fluent Emoji 资产目录名。
 const Map<String, String> manifest = <String, String>{
   // 生活 / 支出
-  'food': 'Steaming bowl',
+  'food': 'Bento box',
   'coffee': 'Hot beverage',
   'milk_tea': 'Bubble tea',
   'fruit': 'Red apple',

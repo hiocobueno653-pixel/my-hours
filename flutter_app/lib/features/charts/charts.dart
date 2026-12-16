@@ -1,8 +1,5 @@
 /// 图表：全部 `CustomPainter` 自绘，零第三方图表库。
 ///
-/// 平滑折线的算法借自 `E:/蒸馏/prism_ui/lib/line_chart.dart` 的手法
-/// （Catmull-Rom 斜率夹取 + 三次贝塞尔 + 面积填充），但这里带坐标轴与月份标签，
-/// 因为年度趋势需要刻度，而那个实现只是流式 sparkline。
 library;
 
 import 'dart:math' as math;
@@ -36,6 +33,15 @@ TextPainter _layoutTextPainter(String text, TextStyle style) {
     text: TextSpan(text: text, style: style),
     textDirection: TextDirection.ltr,
   )..layout();
+}
+
+double _plotWidth(double width, List<TextPainter> axisLabels) {
+  if (axisLabels.isEmpty) return width;
+  final widest = axisLabels.fold(
+    0.0,
+    (width, label) => math.max(width, label.width),
+  );
+  return width - math.min(widest + 9, width * 0.25);
 }
 
 /// 双序列柱状图（收入/支出）。
@@ -92,6 +98,7 @@ class _BarPairChartState extends State<BarPairChart>
       setState(() {});
     }
   }
+
   late final Listenable _repaint = Listenable.merge([
     _dataController,
     _selectController,
@@ -155,11 +162,8 @@ class _BarPairChartState extends State<BarPairChart>
           fontFeatures: tabularFigures,
         );
         _yLabelPainters = [
-          for (var i = 0; i < 4; i++)
-            _layoutTextPainter(
-              _compactNumber((targetMax * (4 - i) / 4).roundToDouble()),
-              yStyle,
-            ),
+          for (var i = 0; i <= 4; i++)
+            _layoutTextPainter(_axisNumber(targetMax * (4 - i) / 4), yStyle),
         ];
       }
     }
@@ -279,51 +283,35 @@ class _BarPairChartState extends State<BarPairChart>
             selectedLabelColor: colors.primary,
             fontFamily: fontFamily,
           );
+          final plotWidth = _plotWidth(constraints.maxWidth, _yLabelPainters);
+          void select(double localX, {bool skipSelected = false}) {
+            if (plotWidth <= 0 || widget.labels.isEmpty) return;
+            final slot = plotWidth / widget.labels.length;
+            final index = (localX / slot).floor().clamp(
+              0,
+              widget.labels.length - 1,
+            );
+            if (skipSelected && index == widget.selectedIndex) return;
+            HapticFeedback.selectionClick();
+            widget.onSelected?.call(index);
+          }
+
           return GestureDetector(
             behavior: HitTestBehavior.opaque,
             // 改用 onTapUp 避免竖向滑动统计页时误触切换月份。
             onTapUp: widget.onSelected == null || widget.labels.isEmpty
                 ? null
-                : (details) {
-                    final slot = constraints.maxWidth / widget.labels.length;
-                    if (slot <= 0) return;
-                    final index = (details.localPosition.dx / slot)
-                        .floor()
-                        .clamp(0, widget.labels.length - 1)
-                        .toInt();
-                    HapticFeedback.selectionClick();
-                    widget.onSelected!(index);
-                  },
+                : (details) => select(details.localPosition.dx),
             onHorizontalDragStart:
                 widget.onSelected == null || widget.labels.isEmpty
                 ? null
-                : (details) {
-                    final slot = constraints.maxWidth / widget.labels.length;
-                    if (slot <= 0) return;
-                    final index = (details.localPosition.dx / slot)
-                        .floor()
-                        .clamp(0, widget.labels.length - 1)
-                        .toInt();
-                    if (index != widget.selectedIndex) {
-                      HapticFeedback.selectionClick();
-                      widget.onSelected!(index);
-                    }
-                  },
+                : (details) =>
+                      select(details.localPosition.dx, skipSelected: true),
             onHorizontalDragUpdate:
                 widget.onSelected == null || widget.labels.isEmpty
                 ? null
-                : (details) {
-                    final slot = constraints.maxWidth / widget.labels.length;
-                    if (slot <= 0) return;
-                    final index = (details.localPosition.dx / slot)
-                        .floor()
-                        .clamp(0, widget.labels.length - 1)
-                        .toInt();
-                    if (index != widget.selectedIndex) {
-                      HapticFeedback.selectionClick();
-                      widget.onSelected!(index);
-                    }
-                  },
+                : (details) =>
+                      select(details.localPosition.dx, skipSelected: true),
             child: RepaintBoundary(
               child: CustomPaint(
                 isComplex: true,
@@ -367,6 +355,13 @@ class _BarPairChartState extends State<BarPairChart>
 String _compactNumber(double value) {
   if (value == value.roundToDouble()) return value.toInt().toString();
   return value.toStringAsFixed(1);
+}
+
+String _axisNumber(double value) {
+  if (value >= 100000000) return '${formatHoursValue(value / 100000000)}亿';
+  if (value >= 10000) return '${formatHoursValue(value / 10000)}万';
+  if (value == 0) return '0';
+  return value.toStringAsFixed(4).replaceFirst(RegExp(r'\.?0+$'), '');
 }
 
 /// nice-number 步长：1 / 2 / 2.5 / 5 的整十整百倍。
@@ -449,32 +444,43 @@ class _BarPairPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     if (labels.isEmpty) return;
     const bottomInset = 20.0;
-    final chartHeight = size.height - bottomInset;
+    const topInset = 7.0;
+    final chartHeight = math.max(topInset, size.height - bottomInset);
+    final plotWidth = _plotWidth(size.width, yLabelPainters);
+    final plotHeight = chartHeight - topInset;
     final t = LiquidSprings.smoothCurve.transform(dataAnimation.value);
-    final scale = targetMax <= 0 ? 1.0 : chartHeight / targetMax;
+    final scale = targetMax <= 0 ? 0.0 : plotHeight / targetMax;
 
     final gridPaint = Paint()
-      ..color = gridColor.withValues(alpha: 0.65)
+      ..color = gridColor
       ..style = PaintingStyle.stroke
       ..strokeWidth = 0.8;
     final dashPath = Path();
     for (var i = 0; i <= 4; i++) {
-      final y = chartHeight * i / 4;
+      final y = topInset + plotHeight * i / 4;
       if (i == 4) {
-        canvas.drawLine(Offset(0, y), Offset(size.width, y), gridPaint);
+        canvas.drawLine(Offset(0, y), Offset(plotWidth, y), gridPaint);
       } else {
-        _addDashedLine(dashPath, Offset(0, y), Offset(size.width, y));
+        _addDashedLine(dashPath, Offset(0, y), Offset(plotWidth, y));
       }
     }
     canvas.drawPath(dashPath, gridPaint);
 
-    if (yLabelPainters.length == 4) {
-      for (var i = 0; i < 4; i++) {
-        yLabelPainters[i].paint(canvas, Offset(0, chartHeight * i / 4 + 2));
+    if (yLabelPainters.length == 5) {
+      for (var i = 0; i <= 4; i++) {
+        final label = yLabelPainters[i];
+        final y = topInset + plotHeight * i / 4;
+        label.paint(
+          canvas,
+          Offset(
+            math.max(0, size.width - label.width),
+            math.max(0, y - label.height / 2),
+          ),
+        );
       }
     }
 
-    final slot = size.width / labels.length;
+    final slot = plotWidth / labels.length;
     final barWidth = math.min(9.0, slot * 0.28);
     final radius = Radius.circular(barWidth / 2);
     final notchPaint = Paint()..color = gridColor.withValues(alpha: 0.72);
@@ -496,28 +502,20 @@ class _BarPairPainter extends CustomPainter {
         0.0,
         (labels.length - 1).toDouble(),
       );
-      final left = slot * clampedSlot + 2;
-      final right = slot * (clampedSlot + 1) - 2;
+      final inset = math.min(2.0, slot / 4);
+      final left = slot * clampedSlot + inset;
+      final right = slot * (clampedSlot + 1) - inset;
       canvas.drawRRect(
         RRect.fromRectAndRadius(
-          Rect.fromLTRB(left, 0, right, chartHeight),
+          Rect.fromLTRB(left, topInset, right, chartHeight),
           const Radius.circular(10),
         ),
         Paint()..color = highlightColor,
       );
     }
 
-    final gradientA = LinearGradient(
-      begin: Alignment.topCenter,
-      end: Alignment.bottomCenter,
-      colors: [Color.lerp(colorA, Colors.white, 0.14)!, colorA],
-    );
-    final gradientB = LinearGradient(
-      begin: Alignment.topCenter,
-      end: Alignment.bottomCenter,
-      colors: [Color.lerp(colorB, Colors.white, 0.14)!, colorB],
-    );
     final barPaint = Paint();
+    final barGap = math.min(1.5, slot * 0.09);
 
     for (var i = 0; i < labels.length; i++) {
       final cx = slot * i + slot / 2;
@@ -539,17 +537,21 @@ class _BarPairPainter extends CustomPainter {
       }
       if (a > 0) {
         final rectA = Rect.fromLTWH(
-          cx - barWidth - 1.5,
+          cx - barWidth - barGap,
           chartHeight - a,
           barWidth,
           a,
         );
-        barPaint.shader = gradientA.createShader(rectA);
+        barPaint.color = colorA.withValues(
+          alpha: selectedIndex == i ? 1.0 : 0.76,
+        );
         canvas.drawRRect(RRect.fromRectAndRadius(rectA, radius), barPaint);
       }
       if (b > 0) {
-        final rectB = Rect.fromLTWH(cx + 1.5, chartHeight - b, barWidth, b);
-        barPaint.shader = gradientB.createShader(rectB);
+        final rectB = Rect.fromLTWH(cx + barGap, chartHeight - b, barWidth, b);
+        barPaint.color = colorB.withValues(
+          alpha: selectedIndex == i ? 1.0 : 0.76,
+        );
         canvas.drawRRect(RRect.fromRectAndRadius(rectB, radius), barPaint);
       }
       if (i < xLabelPainters.length) {
@@ -623,6 +625,7 @@ class _DonutChartState extends State<DonutChart>
       setState(() {});
     }
   }
+
   late List<double> _fromValues = List<double>.filled(widget.values.length, 0);
   bool _started = false;
 
@@ -684,7 +687,6 @@ class _DonutChartState extends State<DonutChart>
   @override
   Widget build(BuildContext context) {
     final tokens = context.colors;
-    final disable = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
     final fromTotal = _fromValues.fold<double>(0, (s, v) => s + v);
     return Semantics(
       container: true,
@@ -714,24 +716,15 @@ class _DonutChartState extends State<DonutChart>
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       if (widget.centerValue != null)
-                        AnimatedSwitcher(
-                          duration: motionDuration(
-                            Timings.fast,
-                            disableAnimations: disable,
-                          ),
-                          switchInCurve: Curves2.out,
-                          switchOutCurve: Curves2.out,
-                          child: Text(
-                            widget.centerValue!,
-                            key: ValueKey(widget.centerValue),
-                            maxLines: 1,
-                            style: TextStyle(
-                              fontSize: 16,
-                              fontWeight: FontWeight.w700,
-                              color: tokens.text,
-                              letterSpacing: 0,
-                              fontFeatures: tabularFigures,
-                            ),
+                        Text(
+                          widget.centerValue!,
+                          maxLines: 1,
+                          style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w700,
+                            color: tokens.text,
+                            letterSpacing: 0,
+                            fontFeatures: tabularFigures,
                           ),
                         ),
                       if (widget.centerLabel != null)
@@ -799,20 +792,17 @@ class _DonutPainter extends CustomPainter {
     final arcPaint = Paint()
       ..style = PaintingStyle.stroke
       ..strokeWidth = stroke
-      ..strokeCap = StrokeCap.round;
+      ..strokeCap = StrokeCap.butt;
     for (var i = 0; i < count; i++) {
       final fromVal = i < fromValues.length ? fromValues[i] : 0.0;
       final value = fromVal + (toValues[i] - fromVal) * t;
       final sweep = maxArc * (value / total);
       if (sweep <= 0) continue;
       arcPaint.color = colors[i % colors.length];
-      canvas.drawArc(
-        rect,
-        start,
-        math.max(0, sweep - 0.02 * sweepProgress),
-        false,
-        arcPaint,
-      );
+      final gap = sweep >= math.pi * 2 - 0.001
+          ? 0.0
+          : math.min(0.035, sweep * 0.22);
+      canvas.drawArc(rect, start + gap / 2, sweep - gap, false, arcPaint);
       start += sweep;
     }
   }
@@ -834,46 +824,44 @@ class ProgressBar extends StatelessWidget {
     required this.color,
     this.height = 8,
     this.trackColor,
+    this.completionSweep,
   });
 
   final double ratio;
   final Color color;
   final double height;
   final Color? trackColor;
+  final Animation<double>? completionSweep;
 
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
     final clamped = ratio.isNaN ? 0.0 : ratio.clamp(0.0, 1.0);
     final disable = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
-    final radius = BorderRadius.circular(height);
+    final direction = Directionality.of(context);
     return Semantics(
       container: true,
       label: '进度',
       value: '${(clamped * 100).round()}%',
       child: ExcludeSemantics(
-        child: SizedBox(
-          width: double.infinity,
-          height: height,
-          child: ClipRRect(
-            borderRadius: radius,
-            child: ColoredBox(
-              color: trackColor ?? colors.inset,
-              child: AnimatedFractionallySizedBox(
-                duration: motionDuration(
-                  Timings.slow,
-                  disableAnimations: disable,
-                ),
-                curve: LiquidSprings.smoothCurve,
-                alignment: Alignment.centerLeft,
-                widthFactor: clamped,
-                child: AnimatedContainer(
-                  duration: motionDuration(
-                    Timings.fast,
-                    disableAnimations: disable,
-                  ),
-                  curve: Curves2.soft,
-                  decoration: BoxDecoration(color: color, borderRadius: radius),
+        child: RepaintBoundary(
+          child: SizedBox(
+            width: double.infinity,
+            height: height,
+            child: TweenAnimationBuilder<double>(
+              tween: Tween(begin: clamped, end: clamped),
+              duration: motionDuration(
+                Timings.base,
+                disableAnimations: disable,
+              ),
+              curve: Curves2.out,
+              builder: (context, visualRatio, _) => CustomPaint(
+                painter: _ProgressBarPainter(
+                  ratio: disable ? clamped : visualRatio,
+                  color: color,
+                  trackColor: trackColor ?? colors.inset,
+                  rtl: direction == TextDirection.rtl,
+                  completionSweep: disable ? null : completionSweep,
                 ),
               ),
             ),
@@ -882,6 +870,64 @@ class ProgressBar extends StatelessWidget {
       ),
     );
   }
+}
+
+class _ProgressBarPainter extends CustomPainter {
+  _ProgressBarPainter({
+    required this.ratio,
+    required this.color,
+    required this.trackColor,
+    required this.rtl,
+    this.completionSweep,
+  }) : super(repaint: completionSweep);
+
+  final double ratio;
+  final Color color;
+  final Color trackColor;
+  final bool rtl;
+  final Animation<double>? completionSweep;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (size.isEmpty) return;
+    final bounds = Offset.zero & size;
+    final radius = Radius.circular(size.height / 2);
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(bounds, radius),
+      Paint()..color = trackColor,
+    );
+    final width = ratio.clamp(0.0, 1.0) * size.width;
+    if (width <= 0) return;
+    final fill = RRect.fromRectAndRadius(
+      Rect.fromLTWH(rtl ? size.width - width : 0, 0, width, size.height),
+      radius,
+    );
+    canvas.drawRRect(fill, Paint()..color = color);
+
+    final phase = completionSweep?.value ?? 0.0;
+    if (phase <= 0 || phase >= 1) return;
+    final bandWidth = size.width * 0.32;
+    final start = (size.width + bandWidth) * (rtl ? 1 - phase : phase);
+    final band = Rect.fromLTWH(start - bandWidth, 0, bandWidth, size.height);
+    canvas.save();
+    canvas.clipRRect(fill);
+    canvas.drawRect(
+      band,
+      Paint()
+        ..shader = const LinearGradient(
+          colors: [Color(0x00FFE4B2), Color(0xBBFFE4B2), Color(0x00FFE4B2)],
+        ).createShader(band),
+    );
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(_ProgressBarPainter old) =>
+      old.ratio != ratio ||
+      old.color != color ||
+      old.trackColor != trackColor ||
+      old.rtl != rtl ||
+      old.completionSweep != completionSweep;
 }
 
 /// 年度工时面积折线（带月份标签与基线）。
@@ -894,6 +940,7 @@ class TrendChart extends StatefulWidget {
     this.height = 150,
     this.semanticLabel,
     this.seriesName = '数值',
+    this.valueFormatter,
   });
 
   final List<double> values;
@@ -902,6 +949,7 @@ class TrendChart extends StatefulWidget {
   final double height;
   final String? semanticLabel;
   final String seriesName;
+  final String Function(double)? valueFormatter;
 
   @override
   State<TrendChart> createState() => _TrendChartState();
@@ -921,14 +969,13 @@ class _TrendChartState extends State<TrendChart>
       setState(() {});
     }
   }
+
   late List<double> _fromValues = List<double>.filled(widget.values.length, 0);
   bool _started = false;
   int? _xCacheKey;
   List<TextPainter> _xLabelPainters = const [];
   int? _yCacheKey;
   List<TextPainter> _yLabelPainters = const [];
-  int? _peakCacheKey;
-  TextPainter? _peakLabelPainter;
   int? _scrubIndex;
 
   void _updateScrub(double localX, double width, {bool toggleSame = false}) {
@@ -936,7 +983,11 @@ class _TrendChartState extends State<TrendChart>
     final count = widget.values.length;
     final index = count == 1
         ? 0
-        : ((localX / width) * (count - 1)).round().clamp(0, count - 1).toInt();
+        : ((localX - _trendEdge) /
+                  math.max(1, width - 2 * _trendEdge) *
+                  (count - 1))
+              .round()
+              .clamp(0, count - 1);
     if (toggleSame && _scrubIndex == index) {
       HapticFeedback.selectionClick();
       setState(() => _scrubIndex = null);
@@ -950,9 +1001,7 @@ class _TrendChartState extends State<TrendChart>
 
   void _syncLabelCaches({
     required double targetMax,
-    required double peakMax,
     required Color labelColor,
-    required Color onColor,
     required String? fontFamily,
   }) {
     final xKey = Object.hash(
@@ -988,28 +1037,11 @@ class _TrendChartState extends State<TrendChart>
           fontFeatures: tabularFigures,
         );
         _yLabelPainters = [
-          _layoutTextPainter(_compactNumber(targetMax), yStyle),
-          _layoutTextPainter(_compactNumber(targetMax / 2), yStyle),
+          _layoutTextPainter(_axisNumber(targetMax), yStyle),
+          _layoutTextPainter(_axisNumber(targetMax / 2), yStyle),
+          _layoutTextPainter('0', yStyle),
         ];
       }
-    }
-
-    final peakKey = Object.hash(peakMax, onColor.toARGB32(), fontFamily);
-    if (_peakCacheKey != peakKey) {
-      _peakLabelPainter?.dispose();
-      _peakCacheKey = peakKey;
-      _peakLabelPainter = peakMax <= 0
-          ? null
-          : _layoutTextPainter(
-              _compactNumber(peakMax),
-              TextStyle(
-                fontSize: 10.5,
-                fontWeight: FontWeight.w700,
-                color: onColor,
-                fontFamily: fontFamily,
-                fontFeatures: tabularFigures,
-              ),
-            );
     }
   }
 
@@ -1051,7 +1083,6 @@ class _TrendChartState extends State<TrendChart>
   void dispose() {
     _disposeTextPainters(_xLabelPainters);
     _disposeTextPainters(_yLabelPainters);
-    _peakLabelPainter?.dispose();
     _controller.dispose();
     super.dispose();
   }
@@ -1062,128 +1093,162 @@ class _TrendChartState extends State<TrendChart>
     final parts = <String>[];
     for (var i = 0; i < widget.values.length; i++) {
       final label = i < widget.labels.length ? widget.labels[i] : '${i + 1}';
-      parts.add('$label ${_compactNumber(widget.values[i])}');
+      parts.add('$label ${_formatValue(widget.values[i])}');
     }
     return '$prefix。${widget.seriesName}：${parts.join('，')}';
   }
+
+  String _formatValue(double value) =>
+      widget.valueFormatter?.call(value) ?? formatHoursValue(value);
 
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
     final fontFamily = DefaultTextStyle.of(context).style.fontFamily;
-    var targetMax = 0.0;
-    for (final v in widget.values) {
-      if (v > targetMax) targetMax = v;
+    var peakIndex = 0;
+    for (var index = 1; index < widget.values.length; index++) {
+      if (widget.values[index] > widget.values[peakIndex]) peakIndex = index;
     }
+    final targetMax = widget.values.isEmpty ? 0.0 : widget.values[peakIndex];
+    final focusIndex = _scrubIndex ?? (targetMax > 0 ? peakIndex : null);
+    final focusLabel = focusIndex == null
+        ? null
+        : (focusIndex < widget.labels.length
+              ? widget.labels[focusIndex]
+              : '${focusIndex + 1}');
+    final period = focusLabel != null && int.tryParse(focusLabel) != null
+        ? '$focusLabel月'
+        : focusLabel;
     final axisMax = _niceAxisMax(targetMax, intervals: 2);
     _syncLabelCaches(
       targetMax: axisMax,
-      peakMax: targetMax,
       labelColor: colors.text3,
-      onColor: colors.onPrimary,
       fontFamily: fontFamily,
     );
-    return Semantics(
+    final plot = Semantics(
       container: true,
       excludeSemantics: true,
       label: _semanticText,
+      hint: widget.values.isEmpty ? null : '轻点或横向滑动查看数值',
       child: SizedBox(
         height: widget.height,
         child: LayoutBuilder(
-          builder: (context, constraints) => GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            // 改用 onTapUp 而非 onTapDown：竖向滑动统计页时不会误触锁死在某个月份，
-            // 且再次轻点同一月份即可取消气泡、恢复峰值展示。
-            onTapUp: widget.values.isEmpty
-                ? null
-                : (details) => _updateScrub(
-                    details.localPosition.dx,
-                    constraints.maxWidth,
-                    toggleSame: true,
+          builder: (context, constraints) {
+            final plotWidth = _plotWidth(constraints.maxWidth, _yLabelPainters);
+            return GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              // 改用 onTapUp 而非 onTapDown：竖向滑动统计页时不会误触锁死在某个月份，
+              // 且再次轻点同一月份即可取消气泡、恢复峰值展示。
+              onTapUp: widget.values.isEmpty
+                  ? null
+                  : (details) => _updateScrub(
+                      details.localPosition.dx,
+                      plotWidth,
+                      toggleSame: true,
+                    ),
+              onHorizontalDragStart: widget.values.isEmpty
+                  ? null
+                  : (details) =>
+                        _updateScrub(details.localPosition.dx, plotWidth),
+              onHorizontalDragUpdate: widget.values.isEmpty
+                  ? null
+                  : (details) =>
+                        _updateScrub(details.localPosition.dx, plotWidth),
+              child: RepaintBoundary(
+                child: CustomPaint(
+                  isComplex: true,
+                  willChange: _controller.isAnimating || _scrubIndex != null,
+                  painter: _TrendPainter(
+                    animation: _controller,
+                    fromValues: _fromValues,
+                    toValues: widget.values,
+                    axisMax: axisMax,
+                    color: widget.color,
+                    surfaceColor: colors.card,
+                    gridColor: colors.divider,
+                    xLabelPainters: _xLabelPainters,
+                    yLabelPainters: _yLabelPainters,
+                    xCacheKey: _xCacheKey ?? 0,
+                    yCacheKey: _yCacheKey ?? 0,
+                    focusIndex: focusIndex,
                   ),
-            onHorizontalDragStart: widget.values.isEmpty
-                ? null
-                : (details) => _updateScrub(
-                    details.localPosition.dx,
-                    constraints.maxWidth,
-                  ),
-            onHorizontalDragUpdate: widget.values.isEmpty
-                ? null
-                : (details) => _updateScrub(
-                    details.localPosition.dx,
-                    constraints.maxWidth,
-                  ),
-            child: RepaintBoundary(
-              child: CustomPaint(
-                isComplex: true,
-                willChange: _controller.isAnimating || _scrubIndex != null,
-                painter: _TrendPainter(
-                  animation: _controller,
-                  fromValues: _fromValues,
-                  toValues: widget.values,
-                  labelMax: targetMax,
-                  axisMax: axisMax,
-                  labels: widget.labels,
-                  color: widget.color,
-                  onColor: colors.onPrimary,
-                  surfaceColor: colors.card,
-                  gridColor: colors.divider,
-                  fontFamily: fontFamily,
-                  xLabelPainters: _xLabelPainters,
-                  yLabelPainters: _yLabelPainters,
-                  peakLabelPainter: _peakLabelPainter,
-                  xCacheKey: _xCacheKey ?? 0,
-                  yCacheKey: _yCacheKey ?? 0,
-                  activeIndex: _scrubIndex,
+                  child: const SizedBox.expand(),
                 ),
-                child: const SizedBox.expand(),
               ),
-            ),
-          ),
+            );
+          },
         ),
       ),
     );
+    if (focusIndex == null) return plot;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Semantics(
+          liveRegion: _scrubIndex != null,
+          child: Padding(
+            padding: const EdgeInsets.only(bottom: Gaps.md),
+            child: Wrap(
+              spacing: Gaps.sm,
+              runSpacing: Gaps.xs,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Text(
+                  _scrubIndex == null ? '峰值 · $period' : period!,
+                  style: TextStyle(
+                    color: colors.text2,
+                    fontSize: TypeScale.caption,
+                  ),
+                ),
+                Text(
+                  _formatValue(widget.values[focusIndex]),
+                  style: TextStyle(
+                    color: colors.text,
+                    fontSize: TypeScale.section,
+                    fontWeight: FontWeight.w700,
+                    fontFeatures: tabularFigures,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        plot,
+      ],
+    );
   }
 }
+
+const double _trendEdge = 8;
 
 class _TrendPainter extends CustomPainter {
   _TrendPainter({
     required this.animation,
     required this.fromValues,
     required this.toValues,
-    required this.labelMax,
     required this.axisMax,
-    required this.labels,
     required this.color,
-    required this.onColor,
     required this.surfaceColor,
     required this.gridColor,
-    this.fontFamily,
     required this.xLabelPainters,
     required this.yLabelPainters,
-    required this.peakLabelPainter,
     required this.xCacheKey,
     required this.yCacheKey,
-    this.activeIndex,
+    this.focusIndex,
   }) : super(repaint: animation);
 
   final Animation<double> animation;
   final List<double> fromValues;
   final List<double> toValues;
-  final double labelMax;
   final double axisMax;
-  final List<String> labels;
   final Color color;
-  final Color onColor;
   final Color surfaceColor;
   final Color gridColor;
-  final String? fontFamily;
   final List<TextPainter> xLabelPainters;
   final List<TextPainter> yLabelPainters;
-  final TextPainter? peakLabelPainter;
   final int xCacheKey;
   final int yCacheKey;
-  final int? activeIndex;
+  final int? focusIndex;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -1196,44 +1261,25 @@ class _TrendPainter extends CustomPainter {
       return axisMax <= 0 ? 0.0 : value.clamp(0.0, axisMax);
     });
     const bottomInset = 18.0;
-    // 顶部预留气泡高度，保证峰值标签不被裁切。
-    const topInset = 18.0;
-    final chartHeight = size.height - bottomInset;
-    final plotHeight = math.max(1.0, chartHeight - topInset);
+    const topInset = 8.0;
+    final chartHeight = math.max(topInset, size.height - bottomInset);
+    final plotHeight = chartHeight - topInset;
+    final plotWidth = _plotWidth(size.width, yLabelPainters);
+    final edge = math.min(_trendEdge, plotWidth / 2);
     final top = axisMax <= 0 ? 1.0 : axisMax;
-    final step = values.length <= 1
-        ? size.width
-        : size.width / (values.length - 1);
+    final step = count <= 1 ? 0.0 : (plotWidth - 2 * edge) / (count - 1);
 
     final points = <Offset>[
       for (var i = 0; i < values.length; i++)
-        Offset(step * i, chartHeight - (values[i] / top) * plotHeight),
-    ];
-
-    // Catmull-Rom 斜率（夹取，避免过冲到负值）
-    final slopes = <double>[
-      for (var i = 0; i < points.length; i++)
-        if (i == 0 || i == points.length - 1)
-          0
-        else
-          ((points[i + 1].dy - points[i - 1].dy) / 2).clamp(
-            -3 * (chartHeight - points[i].dy),
-            3 * (chartHeight - points[i].dy),
-          ),
+        Offset(
+          count == 1 ? plotWidth / 2 : edge + step * i,
+          chartHeight - (values[i] / top) * plotHeight,
+        ),
     ];
 
     final path = Path()..moveTo(points.first.dx, points.first.dy);
-    for (var i = 1; i < points.length; i++) {
-      final p0 = points[i - 1];
-      final p1 = points[i];
-      path.cubicTo(
-        p0.dx + step / 3,
-        p0.dy + slopes[i - 1] / 3,
-        p1.dx - step / 3,
-        p1.dy - slopes[i] / 3,
-        p1.dx,
-        p1.dy,
-      );
+    for (final point in points.skip(1)) {
+      path.lineTo(point.dx, point.dy);
     }
 
     final area = Path.from(path)
@@ -1242,26 +1288,32 @@ class _TrendPainter extends CustomPainter {
       ..close();
 
     final gridPaint = Paint()
-      ..color = gridColor.withValues(alpha: 0.65)
+      ..color = gridColor
       ..style = PaintingStyle.stroke
       ..strokeWidth = 0.8;
     final dashPath = Path();
     for (var i = 0; i <= 2; i++) {
       final y = chartHeight - plotHeight * i / 2;
       if (i == 0) {
-        canvas.drawLine(Offset(0, y), Offset(size.width, y), gridPaint);
+        canvas.drawLine(Offset(0, y), Offset(plotWidth, y), gridPaint);
       } else {
-        _addDashedLine(dashPath, Offset(0, y), Offset(size.width, y));
+        _addDashedLine(dashPath, Offset(0, y), Offset(plotWidth, y));
       }
     }
     canvas.drawPath(dashPath, gridPaint);
 
-    if (yLabelPainters.length == 2) {
-      yLabelPainters[0].paint(canvas, Offset(0, chartHeight - plotHeight + 2));
-      yLabelPainters[1].paint(
-        canvas,
-        Offset(0, chartHeight - plotHeight / 2 + 2),
-      );
+    if (yLabelPainters.length == 3) {
+      for (var index = 0; index < 3; index++) {
+        final label = yLabelPainters[index];
+        final y = topInset + plotHeight * index / 2;
+        label.paint(
+          canvas,
+          Offset(
+            math.max(0, size.width - label.width),
+            math.max(0, y - label.height / 2),
+          ),
+        );
+      }
     }
 
     final areaPaint = Paint()
@@ -1270,7 +1322,7 @@ class _TrendPainter extends CustomPainter {
         end: Alignment.bottomCenter,
         colors: [
           color.withValues(alpha: 0.16),
-          color.withValues(alpha: 0.04),
+          color.withValues(alpha: 0.055),
           color.withValues(alpha: 0.0),
         ],
         stops: const [0.0, 0.65, 1.0],
@@ -1278,7 +1330,7 @@ class _TrendPainter extends CustomPainter {
 
     canvas
       ..save()
-      ..clipRect(Offset.zero & Size(size.width, chartHeight))
+      ..clipRect(Offset.zero & Size(plotWidth, chartHeight))
       ..drawPath(area, areaPaint)
       ..drawPath(
         path,
@@ -1303,95 +1355,36 @@ class _TrendPainter extends CustomPainter {
       }
     }
 
-    if (labelMax > 0 || activeIndex != null) {
-      final int focusIndex;
-      final requested = activeIndex;
-      if (requested != null && requested >= 0 && requested < values.length) {
-        focusIndex = requested;
-      } else {
-        var peakIdx = 0;
-        for (var i = 1; i < values.length; i++) {
-          if (values[i] > values[peakIdx]) peakIdx = i;
-        }
-        focusIndex = peakIdx;
-      }
-      final peak = points[focusIndex];
-      final focusValue = toValues[focusIndex];
-      final focusPrefix = activeIndex != null && focusIndex < labels.length
-          ? '${labels[focusIndex]}月 · '
-          : '';
-      final alpha = t.clamp(0.0, 1.0);
-      final peakDash = Path();
-      _addDashedLine(
-        peakDash,
-        Offset(peak.dx, peak.dy + 6),
-        Offset(peak.dx, chartHeight),
-      );
-      canvas.drawPath(
-        peakDash,
+    final selected = focusIndex;
+    if (selected != null && selected < points.length) {
+      final point = points[selected];
+      canvas.drawLine(
+        Offset(point.dx, topInset),
+        Offset(point.dx, chartHeight),
         Paint()
-          ..color = color.withValues(alpha: 0.34 * alpha)
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.0,
+          ..color = color.withValues(alpha: 0.35)
+          ..strokeWidth = 1,
       );
-      canvas.drawCircle(
-        peak,
-        8.5,
-        Paint()..color = color.withValues(alpha: 0.20 * alpha),
-      );
-      canvas.drawCircle(
-        peak,
-        4.4,
-        Paint()..color = color.withValues(alpha: alpha),
-      );
-      canvas.drawCircle(
-        peak,
-        2.0,
-        Paint()..color = surfaceColor.withValues(alpha: alpha),
-      );
-      final useCachedPeak =
-          activeIndex == null && alpha >= 0.99 && peakLabelPainter != null;
-      final peakTp = useCachedPeak
-          ? peakLabelPainter!
-          : _layoutTextPainter(
-              '$focusPrefix${_compactNumber(focusValue)}',
-              TextStyle(
-                fontSize: 10.5,
-                fontWeight: FontWeight.w700,
-                color: onColor.withValues(alpha: alpha),
-                fontFamily: fontFamily,
-                fontFeatures: tabularFigures,
-              ),
-            );
-      final pillW = peakTp.width + 12;
-      final pillH = peakTp.height + 5;
-      // 左右各留 4px：气泡文字与圆角必须 100% 完整露出，绝不贴边裁剪。
-      const edgePadding = 4.0;
-      final maxLeft = math.max(
-        edgePadding,
-        size.width - pillW - edgePadding,
-      );
-      final px = (peak.dx - pillW / 2).clamp(edgePadding, maxLeft);
-      final py = math.max(0.0, peak.dy - pillH - 9);
-      canvas.drawRRect(
-        RRect.fromRectAndRadius(
-          Rect.fromLTWH(px, py, pillW, pillH),
-          const Radius.circular(999),
-        ),
-        Paint()..color = color.withValues(alpha: alpha),
-      );
-      peakTp.paint(canvas, Offset(px + 6, py + 2.5));
-      if (!useCachedPeak) {
-        peakTp.dispose();
-      }
+      canvas.drawCircle(point, 6, Paint()..color = surfaceColor);
+      canvas.drawCircle(point, 4, Paint()..color = color);
     }
 
-    for (var i = 0; i < xLabelPainters.length; i++) {
-      final tp = xLabelPainters[i];
-      final x = (step * i - tp.width / 2)
-          .clamp(2.0, math.max(2.0, size.width - tp.width - 2.0))
-          .toDouble();
-      tp.paint(canvas, Offset(x, chartHeight + 5));
+    final labelCount = math.min(xLabelPainters.length, points.length);
+    if (labelCount == 0) return;
+    final lastStart = plotWidth - xLabelPainters[labelCount - 1].width;
+    var nextLeft = 0.0;
+    for (var index = 0; index < labelCount; index++) {
+      final label = xLabelPainters[index];
+      final left = (points[index].dx - label.width / 2).clamp(
+        0.0,
+        math.max(0.0, plotWidth - label.width),
+      );
+      if (index != labelCount - 1 &&
+          (left < nextLeft || left + label.width + 3 > lastStart)) {
+        continue;
+      }
+      label.paint(canvas, Offset(left.toDouble(), chartHeight + 5));
+      nextLeft = left + label.width + 3;
     }
   }
 
@@ -1399,17 +1392,13 @@ class _TrendPainter extends CustomPainter {
   bool shouldRepaint(_TrendPainter old) =>
       !listEquals(old.fromValues, fromValues) ||
       !listEquals(old.toValues, toValues) ||
-      old.labelMax != labelMax ||
       old.axisMax != axisMax ||
-      !listEquals(old.labels, labels) ||
       old.color != color ||
-      old.onColor != onColor ||
       old.surfaceColor != surfaceColor ||
       old.gridColor != gridColor ||
-      old.fontFamily != fontFamily ||
       old.xCacheKey != xCacheKey ||
       old.yCacheKey != yCacheKey ||
-      old.activeIndex != activeIndex;
+      old.focusIndex != focusIndex;
 }
 
 void _addDashedLine(

@@ -112,14 +112,15 @@ _TierPalette _paletteOf(AchievementTier tier, AppColors colors) {
     case AchievementTier.cobalt:
       // 若用户自选高明度主题色，将其压深至阳极钴金属明度区间，确保白色蚀刻文字始终清晰可读。
       final rawHsl = HSLColor.fromColor(colors.primary);
-      final base = rawHsl.lightness > 0.50
-          ? rawHsl.withLightness(0.42).toColor()
-          : colors.primary;
+      final base = rawHsl
+          .withSaturation(rawHsl.saturation * 0.62)
+          .withLightness(rawHsl.lightness.clamp(0.28, 0.39))
+          .toColor();
       return _TierPalette(
         stops: [
-          Color.lerp(base, const Color(0xFFBFD7FF), 0.30)!,
+          Color.lerp(base, const Color(0xFFCCD6E6), 0.18)!,
           Color.lerp(base, const Color(0xFF0A1D42), 0.12)!,
-          Color.lerp(base, const Color(0xFF7EA9F8), 0.16)!,
+          Color.lerp(base, const Color(0xFF91A4C0), 0.14)!,
           Color.lerp(base, const Color(0xFF050E24), 0.42)!,
           Color.lerp(base, const Color(0xFF10244D), 0.24)!,
         ],

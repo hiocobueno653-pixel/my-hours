@@ -179,7 +179,7 @@ void main() {
     await tester.pumpWidget(_host(_track(start: () {}), reduced: false));
     await tester.pumpWidget(_host(active, reduced: false));
     await tester.pumpWidget(_host(active));
-    expect(find.text('轻点或右滑开工'), findsNothing);
+    expect(find.text('开始计时'), findsNothing);
     final done = tester.getSemantics(find.bySemanticsLabel('收工完成'));
     expect(done.getSemanticsData().hasAction(SemanticsAction.tap), isFalse);
     await tester.tap(find.bySemanticsLabel('继续计时'));

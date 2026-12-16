@@ -39,4 +39,63 @@ void main() {
     await tester.pump();
     expect(selected, 1);
   });
+
+  testWidgets('窄屏趋势图可选首尾月份，保留小数与单位', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildAppTheme(AppColors.dark, AppTokens.darkTokens),
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context).copyWith(
+            textScaler: TextScaler.linear(1.3),
+            disableAnimations: true,
+          ),
+          child: child!,
+        ),
+        home: Scaffold(
+          body: Center(
+            child: SizedBox(
+              width: 220,
+              child: TrendChart(
+                values: const [3.75, 0, 0, 7, 0, 0, 0, 0, 0, 0, 0, 21.25],
+                labels: const [
+                  '1',
+                  '2',
+                  '3',
+                  '4',
+                  '5',
+                  '6',
+                  '7',
+                  '8',
+                  '9',
+                  '10',
+                  '11',
+                  '12',
+                ],
+                color: AppColors.dark.primary,
+                valueFormatter: _hoursLabel,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    final chart = find.byType(CustomPaint).hitTestable();
+    final plot = find.descendant(of: find.byType(TrendChart), matching: chart);
+    final bounds = tester.getRect(plot);
+    expect(find.text('峰值 · 12月'), findsOneWidget);
+    expect(find.text('21.25 h'), findsOneWidget);
+
+    await tester.tapAt(bounds.topLeft + const Offset(8, 45));
+    await tester.pump();
+    expect(find.text('1月'), findsOneWidget);
+    expect(find.text('3.75 h'), findsOneWidget);
+
+    await tester.tapAt(bounds.topRight + const Offset(-10, 45));
+    await tester.pump();
+    expect(find.text('12月'), findsOneWidget);
+    expect(find.text('21.25 h'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 }
+
+String _hoursLabel(double value) => '$value h';

@@ -67,11 +67,9 @@ class MyView extends ConsumerWidget {
                 // 首进错峰第 1 档：月度总览大卡先落位。
                 RevealOnMount(
                   delay: Duration.zero,
-                  child: Container(
-                    decoration: studioHeroDecoration(
-                      colors,
-                      radius: Radii.hero,
-                    ),
+                  child: GlassCard(
+                    radius: Radii.hero,
+                    padding: EdgeInsets.zero,
                     child: ClipPath(
                       clipper: ShapeBorderClipper(shape: heroShape),
                       child: Stack(
@@ -318,136 +316,75 @@ class MyView extends ConsumerWidget {
                   ),
                 ),
                 const SizedBox(height: Gaps.lg),
-                // 第 2 档：功能宫格标题与内容一起浮入。
-                RevealOnMount(
-                  delay: Timings.instant,
-                  child: SectionHeading(
-                    title: context.unit.id == 'hours'
-                        ? '记工与账务'
-                        : '${context.unit.quantity}与账务',
+                SectionHeading(
+                  title: context.unit.id == 'hours'
+                      ? '记工与账务'
+                      : '${context.unit.quantity}与账务',
+                ),
+                GlassCard(
+                  padding: const EdgeInsets.symmetric(vertical: Gaps.xs),
+                  child: Column(
+                    children: [
+                      ListRow(
+                        title: kHoursOnly
+                            ? '工作类型管理'
+                            : '工作与${context.unit.rateName}',
+                        subtitle: kHoursOnly
+                            ? '共 ${workProfiles.length} 项工作'
+                            : defaultWork == null || defaultWork.hourlyRate <= 0
+                            ? '配置默认${context.unit.rateName}'
+                            : '${defaultWork.name} · ¥${formatRate(defaultWork.hourlyRate)}/${context.unit.rateShort}',
+                        leading: const LineIconBadge(
+                          icon: Icons.work_outline_rounded,
+                        ),
+                        showChevron: true,
+                        onTap: () => showWorkManager(context),
+                      ),
+                      if (!kHoursOnly) ...[
+                        const Divider(height: 1, thickness: 0.5, indent: 60),
+                        ListRow(
+                          title: '工资结算明细',
+                          subtitle: settlement.pending > 0
+                              ? '待结 ${formatAmount(settlement.pending, withSymbol: true)}'
+                              : settlement.total > 0
+                              ? '全部工资已结清'
+                              : '本月暂无应得工资',
+                          leading: const LineIconBadge(
+                            icon: Icons.payments_outlined,
+                          ),
+                          showChevron: true,
+                          onTap: () => showWagePanel(context, month),
+                        ),
+                        const Divider(height: 1, thickness: 0.5, indent: 60),
+                        ListRow(
+                          title: '预算与月目标',
+                          subtitle: budget.monthlyExpenseBudget > 0
+                              ? '上限 ${formatAmount(budget.monthlyExpenseBudget, withSymbol: true)}'
+                              : budget.monthlyIncomeGoal > 0
+                              ? '目标 ${formatAmount(budget.monthlyIncomeGoal, withSymbol: true)}'
+                              : budget.hasWish
+                              ? '心愿 · ${budget.wishName}'
+                              : '设置支出上限与本月心愿',
+                          leading: const LineIconBadge(
+                            icon: Icons.track_changes_rounded,
+                          ),
+                          showChevron: true,
+                          onTap: () => showBudgetPanel(context),
+                        ),
+                        const Divider(height: 1, thickness: 0.5, indent: 60),
+                        ListRow(
+                          title: '账目分类管理',
+                          subtitle: '管理收支图标与分类',
+                          leading: const LineIconBadge(
+                            icon: Icons.sell_outlined,
+                          ),
+                          showChevron: true,
+                          onTap: () => showCategoryManager(context),
+                        ),
+                      ],
+                    ],
                   ),
                 ),
-                if (!kHoursOnly)
-                  Column(
-                    children: [
-                      IntrinsicHeight(
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            Expanded(
-                              child: _AtelierWorkspaceTile(
-                                title: '工作与${context.unit.rateName}',
-                                subtitle:
-                                    defaultWork == null ||
-                                        defaultWork.hourlyRate <= 0
-                                    ? '点此配置默认${context.unit.rateName}'
-                                    : '${defaultWork.name} · ¥${formatRate(defaultWork.hourlyRate)}/${context.unit.rateShort}',
-                                badge: '${workProfiles.length} 项',
-                                icon: Icons.work_outline_rounded,
-                                accent: colors.primary,
-                                onTap: () => showWorkManager(context),
-                              ),
-                            ),
-                            const SizedBox(width: Gaps.cardGap),
-                            Expanded(
-                              child: _AtelierWorkspaceTile(
-                                title: '工资结算明细',
-                                subtitle: settlement.pending > 0
-                                    ? '待结 ${formatAmount(settlement.pending, withSymbol: true)}'
-                                    : settlement.total > 0
-                                    ? '全部工资已结清'
-                                    : (defaultWork == null ||
-                                          defaultWork.hourlyRate <= 0)
-                                    ? '配置${context.unit.rateName}后自动核算'
-                                    : '本月暂无应得工资',
-                                badge: settlement.pending > 0
-                                    ? '待结'
-                                    : settlement.total > 0
-                                    ? '已清'
-                                    : '暂无',
-                                badgeColor: settlement.pending > 0
-                                    ? colors.warning
-                                    : settlement.total > 0
-                                    ? colors.income
-                                    : null,
-                                badgeBg: settlement.pending > 0
-                                    ? colors.warningSoft
-                                    : settlement.total > 0
-                                    ? colors.incomeSoft
-                                    : null,
-                                icon: Icons.payments_outlined,
-                                accent: colors.income,
-                                onTap: () => showWagePanel(context, month),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(height: Gaps.cardGap),
-                      IntrinsicHeight(
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            Expanded(
-                              child: _AtelierWorkspaceTile(
-                                title: '预算与月目标',
-                                subtitle: budget.monthlyExpenseBudget > 0
-                                    ? '上限 ${formatAmount(budget.monthlyExpenseBudget, withSymbol: true)}'
-                                    : budget.monthlyIncomeGoal > 0
-                                    ? '目标 ${formatAmount(budget.monthlyIncomeGoal, withSymbol: true)}'
-                                    : budget.hasWish
-                                    ? '心愿 · ${budget.wishName}'
-                                    : '设置支出上限与本月心愿',
-                                badge:
-                                    budget.monthlyExpenseBudget > 0 ||
-                                        budget.monthlyIncomeGoal > 0 ||
-                                        budget.hasWish
-                                    ? '已启用'
-                                    : '未设',
-                                badgeColor:
-                                    budget.monthlyExpenseBudget > 0 ||
-                                        budget.monthlyIncomeGoal > 0 ||
-                                        budget.hasWish
-                                    ? colors.primary
-                                    : null,
-                                badgeBg:
-                                    budget.monthlyExpenseBudget > 0 ||
-                                        budget.monthlyIncomeGoal > 0 ||
-                                        budget.hasWish
-                                    ? colors.primaryContainer
-                                    : null,
-                                icon: Icons.track_changes_rounded,
-                                accent: colors.warning,
-                                onTap: () => showBudgetPanel(context),
-                              ),
-                            ),
-                            const SizedBox(width: Gaps.cardGap),
-                            Expanded(
-                              child: _AtelierWorkspaceTile(
-                                title: '账目分类管理',
-                                subtitle: '管理收支图标与分类',
-                                badge: '自定义',
-                                icon: Icons.sell_outlined,
-                                accent: const Color(0xFF6E56CF),
-                                onTap: () => showCategoryManager(context),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  )
-                else
-                  GlassCard(
-                    padding: const EdgeInsets.symmetric(vertical: 4),
-                    child: ListRow(
-                      title: '工作类型管理',
-                      subtitle: '共 ${workProfiles.length} 项工作',
-                      leading: LineIconBadge(icon: Icons.work_outline_rounded),
-                      showChevron: true,
-                      onTap: () => showWorkManager(context),
-                    ),
-                  ),
                 const SizedBox(height: Gaps.lg),
                 // 第 3 档：数据与安全分组卡。
                 RevealOnMount(
@@ -707,95 +644,6 @@ class _MiniMetric extends StatelessWidget {
                   ),
                 ],
               ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-/// 2×2 核心工作台瓷格：打破全屏长列表的单调感，让高频工具一眼触达。
-class _AtelierWorkspaceTile extends StatelessWidget {
-  const _AtelierWorkspaceTile({
-    required this.title,
-    required this.subtitle,
-    required this.badge,
-    required this.icon,
-    required this.accent,
-    required this.onTap,
-    this.badgeColor,
-    this.badgeBg,
-  });
-
-  final String title;
-  final String subtitle;
-  final String badge;
-  final IconData icon;
-  final Color accent;
-  final VoidCallback onTap;
-  final Color? badgeColor;
-  final Color? badgeBg;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.colors;
-    return GlassCard(
-      radius: Radii.card,
-      padding: const EdgeInsets.fromLTRB(14, 13, 14, 13),
-      onTap: onTap,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              LineIconBadge(icon: icon, size: 32, iconSize: 17),
-              const Spacer(),
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 7,
-                  vertical: 2.5,
-                ),
-                decoration: ShapeDecoration(
-                  color:
-                      badgeBg ??
-                      colors.block.withValues(
-                        alpha: colors.isDark ? 0.85 : 0.72,
-                      ),
-                  shape: Radii.pillShape,
-                ),
-                child: Text(
-                  badge,
-                  style: TextStyle(
-                    fontSize: 10.5,
-                    fontWeight: FontWeight.w600,
-                    color: badgeColor ?? colors.text2,
-                    fontFeatures: tabularFigures,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          Text(
-            title,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              fontSize: 14,
-              fontWeight: FontWeight.w600,
-              color: colors.text,
-            ),
-          ),
-          const SizedBox(height: 3),
-          Text(
-            subtitle,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              fontSize: 11.5,
-              color: colors.text3,
-              fontFeatures: tabularFigures,
             ),
           ),
         ],

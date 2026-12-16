@@ -232,14 +232,14 @@ class _HeaderTitleState extends State<_HeaderTitle> {
   @override
   Widget build(BuildContext context) {
     final disable = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
-    final expandedSize = widget.compact ? 21.0 : 25.0;
+    final expandedSize = widget.compact ? 26.0 : 32.0;
     final inlineSize = widget.compact ? 20.0 : 21.0;
     final progress = widget.compactProgress.clamp(0.0, 1.0);
     final style = TextStyle(
       fontSize: expandedSize + (inlineSize - expandedSize) * progress,
       height: 1.18,
       fontWeight: FontWeight.w700,
-      letterSpacing: -0.2 * progress,
+      letterSpacing: -0.45 + 0.25 * progress,
       color: widget.color,
     );
     final textWidget = widget.animate

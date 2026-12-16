@@ -773,10 +773,15 @@ class _BottomNavBar extends StatelessWidget {
                         colors: LiquidGlassTheme.of(context).copyWith(
                           accent: colors.primary,
                           content: colors.text,
-                          container: AppGlassTokens.chromeFill(
-                            colors,
-                            highContrast: highContrast,
-                          ),
+                          container:
+                              AppGlassTokens.chromeFill(
+                                colors,
+                                highContrast: highContrast,
+                              ).withValues(
+                                alpha: highContrast
+                                    ? 1.0
+                                    : (colors.isDark ? 0.82 : 0.76),
+                              ),
                         ),
                         child: LiquidBottomTabs(
                           selectedTabIndex: activeIndex,
@@ -846,7 +851,7 @@ class _QuickAddButton extends StatelessWidget {
       child: Pressable(
         onTap: onTap,
         shape: Radii.pillShape,
-        pressedScale: 0.92,
+        pressedScale: glass == null ? 0.92 : 0.97,
         child: glass == null
             ? SizedBox.square(
                 dimension: 48,
@@ -865,6 +870,7 @@ class _QuickAddButton extends StatelessWidget {
                   width: _BottomNavBar.dockHeight,
                   height: _BottomNavBar.dockHeight,
                   radius: Radii.pill,
+                  selected: true,
                   interactive:
                       !MediaQuery.highContrastOf(context) &&
                       !MediaQuery.disableAnimationsOf(context),
@@ -872,7 +878,7 @@ class _QuickAddButton extends StatelessWidget {
                     child: Icon(
                       Icons.add_rounded,
                       size: 27,
-                      color: colors.primary,
+                      color: colors.onPrimaryContainer,
                     ),
                   ),
                 ),

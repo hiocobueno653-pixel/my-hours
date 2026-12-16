@@ -268,6 +268,8 @@ void main() {
     addTearDown(tester.view.reset);
     await _boot(tester, const AppShell(hoursOnly: false, largeText: false));
     await _capture(tester, 'work-light');
+    await tester.ensureVisible(find.text('本月概览'));
+    await _capture(tester, 'work-overview-light');
   });
 
   testWidgets('记工页 · 暗色', (tester) async {
@@ -280,6 +282,8 @@ void main() {
       dark: true,
     );
     await _capture(tester, 'work-dark');
+    await tester.ensureVisible(find.text('本月概览'));
+    await _capture(tester, 'work-overview-dark');
   });
 
   testWidgets('记账页 · 亮色', (tester) async {
@@ -539,21 +543,11 @@ void main() {
     tester.view.devicePixelRatio = 2;
     addTearDown(tester.view.reset);
     await _boot(tester, ThemePage(onBack: () {}));
-    final ctx = tester.element(find.byType(ThemePage));
-    unawaited(
-      showDropletGlassMenu(
-        ctx,
-        anchorRect: const Rect.fromLTWH(286, 360, 74, 34),
-        panelWidth: 162,
-        preferRightAlign: true,
-        items: [
-          GlassMenuAction(label: '鲜明', selected: true, onSelected: () {}),
-          GlassMenuAction(label: '氛围', onSelected: () {}),
-          GlassMenuAction(label: '柔和', onSelected: () {}),
-          GlassMenuAction(label: '单色', onSelected: () {}),
-        ],
-      ),
-    );
+    final trigger = find.byType(GlassSelectMenu<AppColorStyle>);
+    await tester.ensureVisible(trigger);
+    await tester.pumpAndSettle();
+    await tester.tap(trigger);
+    await tester.pump();
     Future<void> snapAt(String name, int ms) async {
       await tester.pump(Duration(milliseconds: ms));
       final boundary = tester.renderObject(

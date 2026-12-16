@@ -6,7 +6,7 @@
 ///   选中态只在圆底外加一圈动态主题色细描边。统一用 [EntityIcon]。
 ///
 /// 3D 素材来自 Microsoft Fluent Emoji（MIT），由 `tool/fetch_3d_icons.dart` 拉取、
-/// `tool/compress_icons.py` 压缩为 128x128 WebP，缺资源时平滑回退到线性图标。
+/// `tool/compress_icons.py` 压缩为 160×160 WebP，缺资源时回退到线性图标。
 library;
 
 import 'package:flutter/material.dart';
@@ -73,8 +73,24 @@ const List<String> kEntityIconKeys = <String>[
   'income_other',
 ];
 
-/// 图标键 -> 资源路径。
-String entityIconAssetPath(String key) => 'assets/icons/3d/$key.webp';
+const _ledgerArtKeys = <String>{
+  'food',
+  'transport',
+  'shopping',
+  'home',
+  'medical',
+  'study',
+  'entertainment',
+  'other',
+  'salary',
+  'bonus',
+  'parttime',
+  'reimburse',
+  'income_other',
+};
+
+String entityIconAssetPath(String key) =>
+    'assets/icons/${_ledgerArtKeys.contains(key) ? 'ledger' : '3d'}/$key.webp';
 
 /// 分类实体 id：自定义图标偏好的键（存 SharedPreferences，不进备份 JSON）。
 String categoryEntityId(LedgerType type, String name) =>
@@ -191,12 +207,14 @@ class EntityIcon extends StatelessWidget {
     required this.iconKey,
     this.size = 52,
     this.selected = false,
+    this.bare = false,
     this.fallbackIcon,
   });
 
   final String iconKey;
   final double size;
   final bool selected;
+  final bool bare;
 
   /// 资源缺失时回退的线性图标。
   final IconData? fallbackIcon;
@@ -204,68 +222,40 @@ class EntityIcon extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    final base = colors.isDark
-        ? colors.block
-        : const Color(0xFFF2F4F8);
-    final ring = selected
-        ? BorderSide(color: colors.primary, width: 1.8)
-        : BorderSide.none;
-    // 图标占圆底 62%–68%，居中并垫一层极淡底部投影增强悬浮感。
-    final inner = size * 0.66;
+    final base = colors.block;
+    final inner = bare ? size : size * 0.78;
+    final graphic = Image.asset(
+      entityIconAssetPath(iconKey),
+      width: inner,
+      height: inner,
+      fit: BoxFit.contain,
+      filterQuality: FilterQuality.medium,
+      excludeFromSemantics: true,
+      errorBuilder: (context, error, stackTrace) => Icon(
+        fallbackIcon ?? Icons.category_outlined,
+        size: inner * 0.62,
+        color: colors.text2,
+      ),
+    );
+    if (bare) return graphic;
     return Container(
       width: size,
       height: size,
       alignment: Alignment.center,
       decoration: ShapeDecoration(
-        color: base,
-        shape: CircleBorder(side: ring),
-        shadows: selected
-            ? [
-                BoxShadow(
-                  color: colors.primary.withValues(alpha: 0.18),
-                  blurRadius: 8,
-                  spreadRadius: 1,
-                ),
-              ]
-            : null,
-      ),
-      child: Stack(
-        alignment: Alignment.center,
-        children: [
-          Positioned(
-            bottom: inner * 0.02,
-            child: Container(
-              width: inner * 0.62,
-              height: inner * 0.14,
-              decoration: BoxDecoration(
-                color: Colors.black.withValues(
-                  alpha: colors.isDark ? 0.34 : 0.10,
-                ),
-                borderRadius: BorderRadius.circular(inner),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withValues(
-                      alpha: colors.isDark ? 0.30 : 0.10,
-                    ),
-                    blurRadius: inner * 0.14,
-                  ),
-                ],
-              ),
-            ),
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [Color.lerp(base, colors.card, 0.48)!, base],
+        ),
+        shape: CircleBorder(
+          side: BorderSide(
+            color: selected ? colors.primary : colors.cardBorder,
+            width: selected ? 1.5 : 0.5,
           ),
-          Image.asset(
-            entityIconAssetPath(iconKey),
-            width: inner,
-            height: inner,
-            fit: BoxFit.contain,
-            errorBuilder: (context, error, stackTrace) => Icon(
-              fallbackIcon ?? Icons.category_outlined,
-              size: size * 0.46,
-              color: colors.text2,
-            ),
-          ),
-        ],
+        ),
       ),
+      child: graphic,
     );
   }
 }
@@ -288,9 +278,7 @@ class LineIconBadge extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    final base = colors.isDark
-        ? colors.block
-        : const Color(0xFFF1F3F7);
+    final base = colors.isDark ? colors.block : const Color(0xFFF1F3F7);
     return Container(
       width: size,
       height: size,

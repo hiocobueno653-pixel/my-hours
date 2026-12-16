@@ -32,7 +32,7 @@ import 'month_detail.dart';
 import 'wage_panel.dart';
 import 'work_bento_header.dart';
 
-/// 工时主页：今日一体工作台 + 月汇总条 + 可交互月历 + 选中日就地详情。
+/// 工时主页：今日工作台、可交互月历、选中日详情与月度概览。
 class MonthView extends ConsumerStatefulWidget {
   const MonthView({super.key, this.onOpenLedger});
 
@@ -211,7 +211,6 @@ class _MonthViewState extends ConsumerState<MonthView> {
     final monthLedger = ref.watch(currentMonthLedgerViewDataProvider);
     final monthPay = monthWork.monthPay;
     final settlement = monthWork.settlement;
-    final monthDelta = monthWork.monthDelta;
     final ledgerSummary = monthLedger.summary;
     final todayEntries = month == currentMonthKey()
         ? (monthLedger.entriesByDate[today] ?? const <LedgerEntry>[])
@@ -228,12 +227,6 @@ class _MonthViewState extends ConsumerState<MonthView> {
         todayExpense += entry.amount;
       }
     }
-    final deltaText = monthDelta == null
-        ? null
-        : '${monthDelta.delta >= 0 ? '↑' : '↓'} 比上月 '
-              '${monthDelta.delta >= 0 ? '+' : ''}'
-              '${formatHoursValue(monthDelta.delta.abs())} ${context.unit.name}'
-              '（${monthDelta.percent >= 0 ? '+' : ''}${monthDelta.percent}%）';
     final dates = monthWork.dates;
     final workdays = monthWork.workdays;
     final recordsByDate = monthWork.recordsByDate;
@@ -241,6 +234,7 @@ class _MonthViewState extends ConsumerState<MonthView> {
     final activeDate = _resolveSelectedDate(month, today, dates, recordsByDate);
     final activeRecord = recordsByDate[activeDate];
     final activeEntries = entriesByDate[activeDate] ?? const <LedgerEntry>[];
+    final reduceMotion = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
 
     final visibleDashboardCards = [
       for (final id in dashboardCards)
@@ -252,6 +246,85 @@ class _MonthViewState extends ConsumerState<MonthView> {
     final effectiveDashboardCards = visibleDashboardCards.isEmpty
         ? const [DashboardCardIds.monthQuantity, DashboardCardIds.monthSalary]
         : visibleDashboardCards;
+
+    final calendar = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        RepaintBoundary(
+          child: _SwipeableCalendar(
+            month: month,
+            allRecords: records,
+            allEntries: entries,
+            today: today,
+            selectedDate: activeDate,
+            onTapDate: (date) {
+              HapticFeedback.selectionClick();
+              if (date == activeDate && date.compareTo(today) <= 0) {
+                _openDay(date);
+              } else {
+                _selectDay(date);
+              }
+            },
+            onLongPressDate: (date, globalPos) => _showDayContextMenu(
+              context,
+              date: date,
+              record: recordsByDate[date],
+              globalPosition: globalPos,
+            ),
+            onOpenDetail: () => showMonthDetail(context, month),
+            onSelectMonth: _changeMonth,
+          ),
+        ),
+        const SizedBox(height: Gaps.cardGap),
+        GlassCard(
+          key: _selectionKey,
+          onTap: activeDate.compareTo(today) > 0
+              ? null
+              : () => _openDay(activeDate, directEdit: activeRecord == null),
+          padding: const EdgeInsets.fromLTRB(
+            Gaps.lg,
+            Gaps.sm,
+            Gaps.lg,
+            Gaps.md,
+          ),
+          child: AnimatedSwitcher(
+            duration: motionDuration(
+              Timings.fast,
+              disableAnimations: reduceMotion,
+            ),
+            layoutBuilder: (currentChild, previousChildren) => Stack(
+              alignment: Alignment.topCenter,
+              children: [
+                if (!reduceMotion)
+                  for (final child in previousChildren)
+                    ExcludeSemantics(child: IgnorePointer(child: child)),
+                ?currentChild,
+              ],
+            ),
+            transitionBuilder: (child, animation) {
+              if (reduceMotion) return child;
+              // 正放与倒放使用相同的半程透明区，连续点选时两份内容不会互相穿透。
+              return FadeTransition(
+                opacity: animation.drive(
+                  CurveTween(curve: const Interval(0.5, 1, curve: Curves2.out)),
+                ),
+                child: child,
+              );
+            },
+            child: _SelectedDayContents(
+              key: ValueKey('selected-day-$activeDate'),
+              date: activeDate,
+              isToday: activeDate == today,
+              record: activeRecord,
+              entries: activeEntries,
+              profiles: profiles,
+              onEdit: () => _openDay(activeDate, directEdit: true),
+              onAddLedger: kHoursOnly ? null : () => _openLedger(activeDate),
+            ),
+          ),
+        ),
+      ],
+    );
 
     return LiquidBackdropScaffold(
       body: ListView(
@@ -275,7 +348,7 @@ class _MonthViewState extends ConsumerState<MonthView> {
                   ),
                   const SizedBox(height: Gaps.sm),
                 ],
-                if (_editingLayout && settings != null)
+                if (_editingLayout && settings != null) ...[
                   _DashboardLayoutEditor(
                     cards: effectiveDashboardCards,
                     labelOf: (id) => _dashboardCardLabel(context, id),
@@ -284,10 +357,13 @@ class _MonthViewState extends ConsumerState<MonthView> {
                       if (mounted) setState(() {});
                     },
                     onDone: () => setState(() => _editingLayout = false),
-                  )
-                else
+                  ),
+                  const SizedBox(height: Gaps.cardGap),
+                  calendar,
+                ] else
                   RepaintBoundary(
                     child: WorkBentoHeader(
+                      calendar: calendar,
                       showToday: month == currentMonthKey(),
                       date: today,
                       record: todayRecord,
@@ -298,7 +374,6 @@ class _MonthViewState extends ConsumerState<MonthView> {
                       summary: summary,
                       ledgerSummary: ledgerSummary,
                       cards: effectiveDashboardCards,
-                      todayEntries: todayEntries,
                       monthPay: monthPay,
                       settlement: settlement,
                       workdays: workdays,
@@ -312,94 +387,8 @@ class _MonthViewState extends ConsumerState<MonthView> {
                           ? () => showMonthDetail(context, month)
                           : () => showWagePanel(context, month),
                       onOpenWorkManager: () => showWorkManager(context),
-                      deltaText: deltaText,
-                      deltaColor: monthDelta != null && monthDelta.delta >= 0
-                          ? colors.income
-                          : colors.expense,
                     ),
                   ),
-                const SizedBox(height: Gaps.cardGap),
-                // 首进错峰最后一档：日历卡是工时页的主视觉，最后落位。
-                RepaintBoundary(
-                  child: RevealOnMount(
-                    delay: Timings.base,
-                    child: _SwipeableCalendar(
-                      month: month,
-                      allRecords: records,
-                      allEntries: entries,
-                      today: today,
-                      selectedDate: activeDate,
-                      onTapDate: (date) {
-                        HapticFeedback.selectionClick();
-                        if (date == activeDate && date.compareTo(today) <= 0) {
-                          _openDay(date);
-                        } else {
-                          _selectDay(date);
-                        }
-                      },
-                      onLongPressDate: (date, globalPos) => _showDayContextMenu(
-                        context,
-                        date: date,
-                        record: recordsByDate[date],
-                        globalPosition: globalPos,
-                      ),
-                      onOpenDetail: () => showMonthDetail(context, month),
-                      onSelectMonth: _changeMonth,
-                    ),
-                  ),
-                ),
-                const SizedBox(height: Gaps.cardGap),
-                AnimatedSwitcher(
-                  key: _selectionKey,
-                  duration: motionDuration(
-                    Timings.fast,
-                    disableAnimations:
-                        MediaQuery.maybeDisableAnimationsOf(context) ?? false,
-                  ),
-                  switchInCurve: Curves2.linear,
-                  switchOutCurve: Curves2.linear,
-                  layoutBuilder: (currentChild, previousChildren) => Stack(
-                    alignment: Alignment.topCenter,
-                    children: [
-                      for (final child in previousChildren)
-                        ExcludeSemantics(child: IgnorePointer(child: child)),
-                      ?currentChild,
-                    ],
-                  ),
-                  transitionBuilder: (child, animation) {
-                    final fade = animation.drive(
-                      CurveTween(curve: Curves2.out),
-                    );
-                    final slide =
-                        Tween<Offset>(
-                          begin: const Offset(0, 0.04),
-                          end: Offset.zero,
-                        ).animate(
-                          animation.drive(
-                            CurveTween(curve: LiquidSprings.snappyCurve),
-                          ),
-                        );
-                    return FadeTransition(
-                      opacity: fade,
-                      child: SlideTransition(position: slide, child: child),
-                    );
-                  },
-                  child: _SelectedDayCard(
-                    key: ValueKey('selected-day-$activeDate'),
-                    date: activeDate,
-                    isToday: activeDate == today,
-                    record: activeRecord,
-                    entries: activeEntries,
-                    profiles: profiles,
-                    onEdit: () => _openDay(activeDate, directEdit: true),
-                    onDetail: activeRecord == null
-                        ? null
-                        : () => _openDay(activeDate),
-                    onAddLedger: kHoursOnly
-                        ? null
-                        : () => _openLedger(activeDate),
-                  ),
-                ),
               ],
             ),
           ),
@@ -742,8 +731,8 @@ class _PastMonthBanner extends StatelessWidget {
   }
 }
 
-class _SelectedDayCard extends StatelessWidget {
-  const _SelectedDayCard({
+class _SelectedDayContents extends StatelessWidget {
+  const _SelectedDayContents({
     super.key,
     required this.date,
     required this.isToday,
@@ -751,7 +740,6 @@ class _SelectedDayCard extends StatelessWidget {
     required this.entries,
     required this.profiles,
     required this.onEdit,
-    required this.onDetail,
     required this.onAddLedger,
   });
 
@@ -761,17 +749,19 @@ class _SelectedDayCard extends StatelessWidget {
   final List<LedgerEntry> entries;
   final List<WorkProfile> profiles;
   final VoidCallback onEdit;
-  final VoidCallback? onDetail;
   final VoidCallback? onAddLedger;
 
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
     final parsed = DateTime.tryParse(date);
-    final weekday = parsed == null ? '' : '周${weekdayName(parsed.weekday % 7)}';
-    final pay = record == null ? 0.0 : recordPay(record!, profiles);
+    final weekday = parsed == null
+        ? ''
+        : ' 周${weekdayName(parsed.weekday % 7)}';
+    final record = this.record;
+    final pay = record == null ? 0.0 : recordPay(record, profiles);
     final settled = !kHoursOnly && record?.settled == true;
-    final workName = record == null ? '' : workNameOf(record!, profiles);
+    final workName = record == null ? '' : workNameOf(record, profiles);
     final isFuture = date.compareTo(todayISO()) > 0;
 
     var netLedger = 0.0;
@@ -781,159 +771,176 @@ class _SelectedDayCard extends StatelessWidget {
           : -entry.amount;
     }
 
-    return GlassCard(
-      onTap: isFuture ? null : (onDetail ?? onEdit),
-      padding: const EdgeInsets.fromLTRB(16, 14, 14, 14),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
+    final heading = Wrap(
+      spacing: 6,
+      runSpacing: Gaps.xs,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        Text.rich(
+          TextSpan(
+            text: formatDateLabel(date),
             children: [
-              Expanded(
-                child: Wrap(
-                  spacing: 6,
-                  runSpacing: 4,
+              TextSpan(
+                text: weekday,
+                style: TextStyle(
+                  fontSize: TypeScale.caption,
+                  fontWeight: FontWeight.w500,
+                  color: colors.text2,
+                ),
+              ),
+            ],
+          ),
+          style: TextStyle(
+            fontSize: TypeScale.title,
+            fontWeight: FontWeight.w700,
+            color: colors.text,
+            fontFeatures: tabularFigures,
+          ),
+        ),
+        if (isToday)
+          Text(
+            '今天',
+            style: TextStyle(
+              fontSize: TypeScale.micro,
+              fontWeight: FontWeight.w600,
+              color: colors.onPrimaryContainer,
+            ),
+          ),
+        if (settled)
+          Text(
+            '已结算',
+            style: TextStyle(
+              fontSize: TypeScale.micro,
+              fontWeight: FontWeight.w600,
+              color: colors.income,
+            ),
+          ),
+      ],
+    );
+
+    final actions = [
+      if (!isFuture) ...[
+        if (onAddLedger != null)
+          _InlineAction(
+            label: '记账',
+            icon: Icons.receipt_long_outlined,
+            onTap: onAddLedger!,
+          ),
+        _InlineAction(
+          label: record == null ? '记录' : '编辑',
+          icon: Icons.edit_outlined,
+          primary: record == null,
+          onTap: onEdit,
+        ),
+      ],
+    ];
+    final detailsStyle = TextStyle(
+      fontSize: TypeScale.caption,
+      color: colors.text2,
+      fontFeatures: tabularFigures,
+    );
+    final showLedger = !kHoursOnly && entries.isNotEmpty;
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final scale = MediaQuery.textScalerOf(context).scale(1);
+        final inline =
+            actions.isNotEmpty &&
+            constraints.maxWidth >= (actions.length == 2 ? 298 : 225) * scale;
+        final controls = Wrap(spacing: Gaps.xs, children: actions);
+
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (inline)
+              Row(
+                children: [
+                  Expanded(child: heading),
+                  const SizedBox(width: Gaps.sm),
+                  controls,
+                ],
+              )
+            else ...[
+              const SizedBox(height: Gaps.xs),
+              heading,
+            ],
+            SizedBox(height: inline ? 2 : Gaps.sm),
+            if (isFuture)
+              Text('未来日期暂不可录入${context.unit.quantity}', style: detailsStyle)
+            else ...[
+              if (record == null)
+                Text(
+                  showLedger ? '未记录${context.unit.quantity}' : '这天还没有记录',
+                  style: detailsStyle,
+                )
+              else
+                Wrap(
+                  spacing: Gaps.sm,
+                  runSpacing: Gaps.xs,
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     Text(
-                      '${formatDateLabel(date)} $weekday',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w700,
+                      record.hours == 0
+                          ? '休息日'
+                          : '${formatHoursValue(record.hours)} ${context.unit.name}',
+                      style: detailsStyle.copyWith(
+                        fontSize: TypeScale.title,
+                        fontWeight: FontWeight.w600,
                         color: colors.text,
                       ),
                     ),
-                    if (isToday) ...[
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 7,
-                          vertical: 2,
-                        ),
-                        decoration: ShapeDecoration(
-                          color: colors.primaryContainer,
-                          shape: Radii.pillShape,
-                        ),
-                        child: Text(
-                          '今天',
-                          style: TextStyle(
-                            fontSize: 10.5,
-                            fontWeight: FontWeight.w600,
-                            color: colors.onPrimaryContainer,
-                          ),
-                        ),
-                      ),
-                    ],
-                    if (settled) ...[
+                    if (!kHoursOnly && pay > 0)
                       Text(
-                        '已结算',
-                        style: TextStyle(
-                          fontSize: 11,
+                        formatAmount(pay, withSymbol: true),
+                        style: detailsStyle.copyWith(
                           fontWeight: FontWeight.w600,
-                          color: colors.income,
+                          color: colors.text,
                         ),
                       ),
-                    ],
+                    if (workName.isNotEmpty)
+                      Text(
+                        workName,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: detailsStyle,
+                      ),
                   ],
                 ),
-              ),
-              const SizedBox(width: 6),
-              if (!isFuture) ...[
-                if (onAddLedger != null)
-                  _InlineAction(
-                    label: '记账',
-                    icon: Icons.add_rounded,
-                    onTap: onAddLedger!,
-                  ),
-                const SizedBox(width: 4),
-                _InlineAction(
-                  label: record == null ? '记录' : '编辑',
-                  icon: record == null
-                      ? Icons.add_task_rounded
-                      : Icons.edit_rounded,
-                  primary: record == null,
-                  onTap: onEdit,
+              if (showLedger) ...[
+                Divider(height: Gaps.md, thickness: 0.6, color: colors.divider),
+                Wrap(
+                  spacing: Gaps.sm,
+                  runSpacing: Gaps.xs,
+                  children: [
+                    Text('账目 ${entries.length} 笔', style: detailsStyle),
+                    Text(
+                      '${netLedger >= 0 ? '+' : ''}'
+                      '${formatAmount(netLedger, withSymbol: true)}',
+                      style: detailsStyle.copyWith(
+                        fontWeight: FontWeight.w600,
+                        color: netLedger >= 0 ? colors.income : colors.expense,
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+              if (record != null && record.remark.isNotEmpty) ...[
+                const SizedBox(height: Gaps.xs),
+                Text(
+                  record.remark,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: detailsStyle,
                 ),
               ],
             ],
-          ),
-          const SizedBox(height: 6),
-          if (isFuture)
-            Text(
-              '未来日期暂不可录入${context.unit.quantity}',
-              style: TextStyle(fontSize: 12.5, color: colors.text3),
-            )
-          else if (record == null && (kHoursOnly || entries.isEmpty))
-            Text(
-              kHoursOnly
-                  ? '暂无${context.unit.quantity}记录，点右上角或再点日历快速录入。'
-                  : '暂无${context.unit.quantity}或账目，点右上角或再点日历快速录入。',
-              style: TextStyle(fontSize: 12.5, color: colors.text3),
-            )
-          else ...[
-            Wrap(
-              spacing: 10,
-              runSpacing: 4,
-              alignment: WrapAlignment.spaceBetween,
-              children: [
-                if (record != null)
-                  Text(
-                    record!.hours == 0
-                        ? '休息日'
-                        : '${formatHoursValue(record!.hours)} ${context.unit.name}'
-                              '${!kHoursOnly && pay > 0 ? ' · ${formatAmount(pay, withSymbol: true)}' : ''}'
-                              '${workName.isNotEmpty ? ' · $workName' : ''}',
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w500,
-                      color: colors.text,
-                      fontFeatures: tabularFigures,
-                    ),
-                  )
-                else
-                  Text(
-                    '未记录${context.unit.quantity}',
-                    style: TextStyle(fontSize: 12.5, color: colors.text3),
-                  ),
-                if (!kHoursOnly && entries.isNotEmpty)
-                  Wrap(
-                    spacing: 5,
-                    runSpacing: 2,
-                    children: [
-                      Text(
-                        '账目 ${entries.length} 笔',
-                        style: TextStyle(fontSize: 12, color: colors.text2),
-                      ),
-                      Text(
-                        '${netLedger >= 0 ? '+' : ''}${formatAmount(netLedger, withSymbol: true)}',
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                          color: netLedger >= 0
-                              ? colors.income
-                              : colors.expense,
-                          fontFeatures: tabularFigures,
-                        ),
-                      ),
-                    ],
-                  ),
-              ],
-            ),
-            if (record != null && record!.remark.isNotEmpty) ...[
-              const SizedBox(height: 4),
-              Text(
-                record!.remark,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(fontSize: 12, color: colors.text2),
-              ),
+            if (!inline && actions.isNotEmpty) ...[
+              const SizedBox(height: Gaps.xs),
+              Align(alignment: Alignment.centerRight, child: controls),
             ],
           ],
-        ],
-      ),
+        );
+      },
     );
   }
 }
@@ -954,50 +961,40 @@ class _InlineAction extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    final shape = Radii.pillShape;
+    final foreground = primary ? colors.onPrimaryContainer : colors.text2;
     return Pressable(
       onTap: onTap,
-      shape: shape,
-      pressedScale: 0.92,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
-        decoration: ShapeDecoration(
-          color: primary
-              ? colors.primaryContainer
-              : (colors.isDark
-                    ? Colors.white.withValues(alpha: 0.08)
-                    : colors.block),
-          shape: shape.copyWith(
-            side: BorderSide(
-              color: primary
-                  ? colors.primary.withValues(
-                      alpha: colors.isDark ? 0.24 : 0.14,
-                    )
-                  : colors.cardBorder.withValues(
-                      alpha: colors.isDark ? 0.65 : 0.55,
+      shape: Radii.pillShape,
+      pressedScale: 0.95,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+        child: Center(
+          widthFactor: 1,
+          heightFactor: 1,
+          child: DecoratedBox(
+            decoration: ShapeDecoration(
+              color: primary ? colors.primaryContainer : Colors.transparent,
+              shape: Radii.pillShape,
+            ),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(icon, size: 14, color: foreground),
+                  const SizedBox(width: Gaps.xs),
+                  Text(
+                    label,
+                    style: TextStyle(
+                      fontSize: TypeScale.caption,
+                      fontWeight: FontWeight.w600,
+                      color: foreground,
                     ),
-              width: 0.75,
-            ),
-          ),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              icon,
-              size: 14,
-              color: primary ? colors.primary : colors.text2,
-            ),
-            const SizedBox(width: 3),
-            Text(
-              label,
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
-                color: primary ? colors.primary : colors.text,
+                  ),
+                ],
               ),
             ),
-          ],
+          ),
         ),
       ),
     );
@@ -1216,6 +1213,7 @@ class _SwipeableCalendarState extends State<_SwipeableCalendar> {
     final textScale = MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 1.3);
     final cellExtent = 44.0 * textScale;
     const rowGap = 4.0;
+    const columnGap = 3.0;
     final viewportHeight = 6 * cellExtent + 5 * rowGap;
     final currentRecords = _recordsByMonth[widget.month] ?? const {};
     final recordedCount = currentRecords.values
@@ -1223,59 +1221,61 @@ class _SwipeableCalendarState extends State<_SwipeableCalendar> {
         .length;
 
     return GlassCard(
-      radius: Radii.hero,
-      padding: const EdgeInsets.fromLTRB(0, 14, 0, 12),
+      radius: Radii.card,
+      padding: const EdgeInsets.fromLTRB(0, Gaps.xs, 0, Gaps.md),
       child: Column(
         children: [
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12),
+            padding: const EdgeInsets.symmetric(horizontal: Gaps.lg),
             child: Row(
               children: [
-                Text(
-                  '本月日历',
-                  style: TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w600,
-                    color: colors.text,
-                  ),
-                ),
-                const SizedBox(width: 6),
                 Expanded(
-                  child: Text(
-                    '已记 $recordedCount 天',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w500,
-                      color: colors.text3,
-                      fontFeatures: tabularFigures,
-                    ),
+                  child: Wrap(
+                    spacing: Gaps.sm,
+                    runSpacing: 2,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      Text(
+                        '本月日历',
+                        style: TextStyle(
+                          fontSize: TypeScale.title,
+                          fontWeight: FontWeight.w600,
+                          color: colors.text,
+                        ),
+                      ),
+                      Text(
+                        '已记 $recordedCount 天',
+                        style: TextStyle(
+                          fontSize: TypeScale.caption,
+                          color: colors.text3,
+                          fontFeatures: tabularFigures,
+                        ),
+                      ),
+                    ],
                   ),
                 ),
+                const SizedBox(width: Gaps.sm),
                 Pressable(
                   onTap: widget.onOpenDetail,
-                  shape: Radii.shape(8),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 5,
-                      vertical: 3,
-                    ),
+                  shape: Radii.pillShape,
+                  pressedScale: 0.96,
+                  child: SizedBox(
+                    height: 44,
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Text(
                           '月明细',
                           style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w500,
-                            color: colors.primary,
+                            fontSize: TypeScale.caption,
+                            fontWeight: FontWeight.w600,
+                            color: colors.onPrimaryContainer,
                           ),
                         ),
                         Icon(
                           Icons.chevron_right_rounded,
                           size: 15,
-                          color: colors.primary,
+                          color: colors.onPrimaryContainer,
                         ),
                       ],
                     ),
@@ -1284,26 +1284,26 @@ class _SwipeableCalendarState extends State<_SwipeableCalendar> {
               ],
             ),
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: Gaps.xs),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 12),
             child: Row(
               children: [
-                for (var i = 0; i < 7; i++)
+                for (var i = 0; i < 7; i++) ...[
+                  if (i > 0) const SizedBox(width: columnGap),
                   Expanded(
                     child: Center(
                       child: Text(
                         const ['一', '二', '三', '四', '五', '六', '日'][i],
                         style: TextStyle(
-                          fontSize: 11.5,
+                          fontSize: TypeScale.micro,
                           fontWeight: FontWeight.w600,
-                          color: i >= 5
-                              ? colors.text3.withValues(alpha: 0.72)
-                              : colors.text3,
+                          color: i >= 5 ? colors.text3 : colors.text2,
                         ),
                       ),
                     ),
                   ),
+                ],
               ],
             ),
           ),
@@ -1357,7 +1357,7 @@ class _SwipeableCalendarState extends State<_SwipeableCalendar> {
                       gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                         crossAxisCount: 7,
                         mainAxisSpacing: rowGap,
-                        crossAxisSpacing: 3,
+                        crossAxisSpacing: columnGap,
                         mainAxisExtent: cellExtent,
                       ),
                       itemBuilder: (context, cellIndex) {
@@ -1408,20 +1408,22 @@ class _SwipeableCalendarState extends State<_SwipeableCalendar> {
                       _CalendarLegendDot(
                         color: colors.income,
                         label: '已结算',
-                        pill: true,
+                        icon: Icons.check_rounded,
                       ),
                     ],
                     _CalendarLegendDot(
                       color: colors.warning,
                       label: context.unit.id == 'hours' ? '加班' : '超额',
-                      pill: true,
                     ),
                   ],
                 ),
                 Text(
                   '左右滑动切月 · 长按快记',
                   textAlign: TextAlign.right,
-                  style: TextStyle(fontSize: 10.5, color: colors.text3),
+                  style: TextStyle(
+                    fontSize: TypeScale.micro,
+                    color: colors.text3,
+                  ),
                 ),
               ],
             ),
@@ -1436,12 +1438,12 @@ class _CalendarLegendDot extends StatelessWidget {
   const _CalendarLegendDot({
     required this.color,
     required this.label,
-    this.pill = false,
+    this.icon,
   });
 
   final Color color;
   final String label;
-  final bool pill;
+  final IconData? icon;
 
   @override
   Widget build(BuildContext context) {
@@ -1449,20 +1451,8 @@ class _CalendarLegendDot extends StatelessWidget {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        if (pill)
-          Container(
-            width: 9,
-            height: 9,
-            decoration: ShapeDecoration(
-              color: color.withValues(alpha: colors.isDark ? 0.26 : 0.18),
-              shape: Radii.shape(3).copyWith(
-                side: BorderSide(
-                  color: color.withValues(alpha: 0.55),
-                  width: 0.75,
-                ),
-              ),
-            ),
-          )
+        if (icon case final symbol?)
+          Icon(symbol, color: color, size: 11)
         else
           Container(
             width: 5,
@@ -1519,87 +1509,46 @@ class _CalendarCell extends StatelessWidget {
       }
     }
 
-    // 微光热力月历：
-    // - 过去空日柔和浅灰底、未来空日更轻浅底（保持七列矩阵完整不断裂）；
-    // - 有工时日按占比呈现三档柔和主题色微光填充，且无多余彩色细线框；
-    // - 仅「选中日 / 今天」保留克制主题描边，已结算右上角绿点、加班左上角琥珀点，杜绝蓝底橙字红点撞色。
-    final hasWorkHours = hasRecord && hours > 0;
-    final heatLevel = !hasWorkHours
-        ? 0
-        : hours >= dailyThreshold
-        ? 3
-        : hours > dailyThreshold * 0.5
-        ? 2
-        : 1;
-    final heatAlpha = switch (heatLevel) {
-      1 => colors.isDark ? 0.12 : 0.08,
-      2 => colors.isDark ? 0.21 : 0.15,
-      3 => colors.isDark ? 0.30 : 0.23,
-      _ => 0.0,
-    };
-    final raised = hasRecord || isToday || isSelected;
-    final ghostFuture = isFuture && !raised;
-    final Color cellBg;
-    if (hasWorkHours) {
-      cellBg = Color.alphaBlend(
-        colors.primary.withValues(alpha: heatAlpha),
-        colors.card,
-      );
-    } else if (raised) {
-      cellBg = colors.card;
-    } else if (ghostFuture) {
-      cellBg = colors.isDark
-          ? Colors.white.withValues(alpha: 0.024)
-          : colors.block.withValues(alpha: 0.32);
-    } else {
-      cellBg = colors.isDark
-          ? Colors.white.withValues(alpha: 0.05)
-          : colors.block.withValues(alpha: 0.58);
-    }
+    final hasWorkHours = hours > 0;
+    final strength = (hours / dailyThreshold).clamp(0.0, 1.0);
+    final hasTile = isSelected || hasRecord;
+    final baseTile = Color.lerp(
+      colors.card,
+      colors.block,
+      0.32 + strength * 0.56,
+    )!;
+    final cellBg = isSelected
+        ? colors.primaryContainer
+        : Color.lerp(baseTile, colors.primary, strength * 0.035)!;
+    final cellLight = Color.lerp(
+      cellBg,
+      colors.card,
+      isSelected ? 0.24 : 0.68,
+    )!;
     final showAccentBar = isToday || isSelected;
-
-    // 高档微光底上保证数字与工时高对比可读（兼顾浅色与深色高亮自定义色）。
-    final cellLum = cellBg.computeLuminance();
-    final highHeat = heatLevel == 3;
-    final highHeatNeedsWhite = highHeat && !colors.isDark && cellLum < 0.38;
-    final highHeatNeedsDark = highHeat && colors.isDark && cellLum > 0.54;
-    final dayColor = isFuture
-        ? colors.text3.withValues(alpha: 0.62)
-        : highHeatNeedsWhite
-        ? Colors.white
-        : highHeatNeedsDark
-        ? const Color(0xFF0F172A)
-        : (isToday || isSelected)
-        ? colors.primary
+    final hasIncome = !kHoursOnly && income > 0;
+    final hasExpense = !kHoursOnly && expense > 0;
+    final hasMarkers = showAccentBar || hasIncome || hasExpense;
+    final dayColor = isSelected
+        ? colors.onPrimaryContainer
+        : isFuture
+        ? colors.text3
         : isWeekend
         ? colors.text2
         : colors.text;
 
-    final hoursColor = isRest
+    final hoursColor = isSelected
+        ? colors.onPrimaryContainer
+        : isRest
         ? colors.text3
-        : highHeatNeedsWhite
-        ? Colors.white.withValues(alpha: 0.90)
-        : highHeatNeedsDark
-        ? const Color(0xFF0F172A).withValues(alpha: 0.85)
-        : isSettled
-        ? colors.income
-        : heatLevel >= 2
-        ? (colors.isDark ? colors.text : colors.primary)
         : colors.text2;
 
-    final BorderSide cellSide = isSelected
+    final cellSide = isSelected
+        ? BorderSide(color: colors.primary.withValues(alpha: 0.56), width: 0.95)
+        : hasTile
         ? BorderSide(
-            color: colors.primary.withValues(
-              alpha: colors.isDark ? 0.72 : 0.58,
-            ),
-            width: 1.35,
-          )
-        : isToday
-        ? BorderSide(
-            color: colors.primary.withValues(
-              alpha: colors.isDark ? 0.42 : 0.32,
-            ),
-            width: 0.95,
+            color: Color.lerp(colors.cardBorder, cellBg, 0.34)!,
+            width: 0.55,
           )
         : BorderSide.none;
 
@@ -1614,8 +1563,9 @@ class _CalendarCell extends StatelessWidget {
         if (isRest) '休息日',
         if (hasWorkHours) '${formatHoursValue(hours)}${context.unit.name}',
         if (isSettled) '已结算',
-        if (!kHoursOnly && income > 0) '收入${formatAmount(income)}元',
-        if (!kHoursOnly && expense > 0) '支出${formatAmount(expense)}元',
+        if (isOvertime) context.unit.id == 'hours' ? '加班' : '超额',
+        if (hasIncome) '收入${formatAmount(income)}元',
+        if (hasExpense) '支出${formatAmount(expense)}元',
       ].join('，'),
       onTap: onTap,
       excludeSemantics: true,
@@ -1630,19 +1580,14 @@ class _CalendarCell extends StatelessWidget {
           pressedScale: 0.92,
           child: _LazyDecoratedBox(
             decoration: ShapeDecoration(
-              color: cellBg,
-              shape: cellShape.copyWith(side: cellSide),
-              shadows: (isSelected || isToday)
-                  ? [
-                      BoxShadow(
-                        color: colors.primary.withValues(
-                          alpha: colors.isDark ? 0.16 : 0.09,
-                        ),
-                        blurRadius: 6,
-                        offset: const Offset(0, 2),
-                      ),
-                    ]
+              gradient: hasTile
+                  ? LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [cellLight, cellBg],
+                    )
                   : null,
+              shape: cellShape.copyWith(side: cellSide),
             ),
             child: Stack(
               children: [
@@ -1661,61 +1606,48 @@ class _CalendarCell extends StatelessWidget {
                   ),
                 if (isSettled)
                   Positioned(
-                    top: 4.5,
-                    right: 4.5,
-                    child: Container(
-                      width: 4.5,
-                      height: 4.5,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        gradient: const LinearGradient(
-                          begin: Alignment.topLeft,
-                          end: Alignment.bottomRight,
-                          colors: [Color(0xFF4CD98C), Color(0xFF1F9D63)],
-                        ),
-                      ),
+                    top: 3,
+                    right: 3,
+                    child: Icon(
+                      Icons.check_rounded,
+                      size: 9,
+                      color: colors.income,
                     ),
                   ),
                 Center(
                   child: Padding(
-                    padding: EdgeInsets.fromLTRB(
-                      2,
-                      showAccentBar ? 0 : 1,
-                      2,
-                      hasRecord ? 6.5 : (showAccentBar ? 6 : 2),
-                    ),
+                    padding: EdgeInsets.fromLTRB(2, 0, 2, hasMarkers ? 7 : 0),
                     child: Column(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
                         Text(
                           '${day.day}',
                           style: TextStyle(
-                            fontSize: 13.5,
+                            fontSize: 14,
                             height: 1.08,
-                            fontWeight: (isToday || isSelected)
+                            fontWeight: isToday || isSelected
                                 ? FontWeight.w700
+                                : hasRecord
+                                ? FontWeight.w600
                                 : FontWeight.w500,
                             color: dayColor,
                             fontFeatures: tabularFigures,
                           ),
                         ),
                         if (hasRecord) ...[
-                          const SizedBox(height: 1),
-                          SizedBox(
-                            height: 10.5,
-                            child: FittedBox(
-                              fit: BoxFit.scaleDown,
-                              child: Text(
-                                isRest
-                                    ? '休'
-                                    : '${formatHoursValue(hours)}${context.unit.short}',
-                                style: TextStyle(
-                                  fontSize: 9.5,
-                                  height: 1.0,
-                                  fontWeight: FontWeight.w600,
-                                  color: hoursColor,
-                                  fontFeatures: tabularFigures,
-                                ),
+                          const SizedBox(height: 2),
+                          FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Text(
+                              isRest
+                                  ? '休'
+                                  : '${formatHoursValue(hours)}${context.unit.short}',
+                              style: TextStyle(
+                                fontSize: TypeScale.micro,
+                                height: 1.0,
+                                fontWeight: FontWeight.w500,
+                                color: hoursColor,
+                                fontFeatures: tabularFigures,
                               ),
                             ),
                           ),
@@ -1724,33 +1656,26 @@ class _CalendarCell extends StatelessWidget {
                     ),
                   ),
                 ),
-                if (showAccentBar)
+                if (hasMarkers)
                   Positioned(
                     left: 0,
                     right: 0,
-                    bottom: 3.5,
-                    child: Center(
-                      child: Container(
-                        width: 12,
-                        height: 2.4,
-                        decoration: BoxDecoration(
-                          color: colors.primary,
-                          borderRadius: BorderRadius.circular(2),
-                        ),
-                      ),
-                    ),
-                  )
-                else if (!kHoursOnly && (income > 0 || expense > 0))
-                  Positioned(
-                    left: 0,
-                    right: 0,
-                    bottom: 2.5,
+                    bottom: 3,
                     child: Row(
                       mainAxisAlignment: MainAxisAlignment.center,
-                      mainAxisSize: MainAxisSize.min,
                       children: [
-                        if (income > 0) _CellDot(color: colors.income),
-                        if (expense > 0) _CellDot(color: colors.expense),
+                        if (hasIncome) _CellDot(color: colors.income),
+                        if (showAccentBar)
+                          Container(
+                            width: isSelected ? 12 : 7,
+                            height: 2.5,
+                            margin: const EdgeInsets.symmetric(horizontal: 1),
+                            decoration: BoxDecoration(
+                              color: colors.primary,
+                              borderRadius: BorderRadius.circular(2),
+                            ),
+                          ),
+                        if (hasExpense) _CellDot(color: colors.expense),
                       ],
                     ),
                   ),
@@ -2103,6 +2028,15 @@ class _LazyDecoratedBoxState extends State<_LazyDecoratedBox>
   Animation<Decoration>? _animation;
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (MediaQuery.maybeDisableAnimationsOf(context) ?? false) {
+      _controller?.stop();
+      _animation = null;
+    }
+  }
+
+  @override
   void didUpdateWidget(covariant _LazyDecoratedBox oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.decoration == widget.decoration) return;
@@ -2117,10 +2051,7 @@ class _LazyDecoratedBoxState extends State<_LazyDecoratedBox>
       vsync: this,
       duration: Timings.micro,
     );
-    _curved ??= CurvedAnimation(
-      parent: controller,
-      curve: LiquidSprings.snappyCurve,
-    );
+    _curved ??= CurvedAnimation(parent: controller, curve: Curves2.out);
     _animation = DecorationTween(
       begin: from,
       end: widget.decoration,

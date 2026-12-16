@@ -173,6 +173,14 @@ abstract final class LiquidSprings {
         bounce: 0.16,
       );
 
+  /// 触点压下时快速建立阻力，允许中途抬手接回当前速度。
+  static final SpringDescription pressContact =
+      SpringDescription.withDampingRatio(
+        mass: 1.0,
+        stiffness: 780.0,
+        ratio: 0.9,
+      );
+
   /// 按压抬手专属水滴弹簧：释放后柔和回弹不僵硬。
   static final SpringDescription pressRelease =
       SpringDescription.withDampingRatio(

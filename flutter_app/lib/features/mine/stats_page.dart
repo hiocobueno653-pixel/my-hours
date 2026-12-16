@@ -90,6 +90,9 @@ class _StatsPageState extends ConsumerState<StatsPage> {
     });
     final categoryMonth =
         '$_year-${(parseMonthKey(selectedMonth)?.month ?? DateTime.now().month).toString().padLeft(2, '0')}';
+    final cashFlowIndex = ledgerTrend.indexWhere(
+      (point) => point.yearMonth == categoryMonth,
+    );
     final allCategories = getMonthCategoryTotals(entries, categoryMonth);
     final categories = allCategories
         .where((row) => row.type == _categoryType)
@@ -187,34 +190,9 @@ class _StatsPageState extends ConsumerState<StatsPage> {
                     year: _year,
                   ),
                 ),
-                if (!kHoursOnly) ...[
-                  const SizedBox(height: Gaps.cardGap),
-                  RevealOnMount(
-                    delay: Timings.instant,
-                    child: _YearLedgerStrip(year: _year, summary: summary),
-                  ),
-                ],
-                if (!kHoursOnly) ...[
-                  const SizedBox(height: Gaps.cardGap),
-                  RevealOnMount(
-                    delay: Timings.micro,
-                    child: _MonthNarrativeCard(
-                      monthLabel: formatMonthLabel(selectedMonth),
-                      earned: monthWork.monthPay,
-                      settled: monthWork.settlement.settled,
-                      pending: monthWork.settlement.pending,
-                      expense: monthLedger.summary.expense,
-                      balance: monthLedger.summary.balance,
-                      budgetTargets: budgetTargets,
-                      effectiveHourlyRate: effectiveHourlyRate,
-                      onOpenBudget: () => showBudgetPanel(context),
-                    ),
-                  ),
-                ],
                 const SizedBox(height: Gaps.cardGap),
-                // 首进错峰最后一档：趋势卡随区块顺序最晚落位。
                 RevealOnMount(
-                  delay: Timings.base,
+                  delay: Timings.instant,
                   child: GlassCard(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -252,6 +230,8 @@ class _StatsPageState extends ConsumerState<StatsPage> {
                             color: colors.primary,
                             semanticLabel: '全年${context.unit.quantity}趋势',
                             seriesName: context.unit.quantity,
+                            valueFormatter: (value) =>
+                                '${formatHoursValue(value)} ${context.unit.short}',
                           )
                         else
                           _ChartEmptyHint(
@@ -264,6 +244,30 @@ class _StatsPageState extends ConsumerState<StatsPage> {
                     ),
                   ),
                 ),
+                if (!kHoursOnly) ...[
+                  const SizedBox(height: Gaps.cardGap),
+                  RevealOnMount(
+                    delay: Timings.instant,
+                    child: _YearLedgerStrip(year: _year, summary: summary),
+                  ),
+                ],
+                if (!kHoursOnly) ...[
+                  const SizedBox(height: Gaps.cardGap),
+                  RevealOnMount(
+                    delay: Timings.micro,
+                    child: _MonthNarrativeCard(
+                      monthLabel: formatMonthLabel(selectedMonth),
+                      earned: monthWork.monthPay,
+                      settled: monthWork.settlement.settled,
+                      pending: monthWork.settlement.pending,
+                      expense: monthLedger.summary.expense,
+                      balance: monthLedger.summary.balance,
+                      budgetTargets: budgetTargets,
+                      effectiveHourlyRate: effectiveHourlyRate,
+                      onOpenBudget: () => showBudgetPanel(context),
+                    ),
+                  ),
+                ],
                 if (workBreakdown.isNotEmpty) ...[
                   const SizedBox(height: Gaps.cardGap),
                   GlassCard(
@@ -363,7 +367,13 @@ class _StatsPageState extends ConsumerState<StatsPage> {
                           ],
                         ),
                         const SizedBox(height: Gaps.md),
-                        if (hasLedgerData)
+                        if (hasLedgerData) ...[
+                          if (cashFlowIndex >= 0) ...[
+                            _MonthlyCashFlowReadout(
+                              point: ledgerTrend[cashFlowIndex],
+                            ),
+                            const SizedBox(height: Gaps.md),
+                          ],
                           BarPairChart(
                             labels: [
                               for (final point in ledgerTrend)
@@ -377,17 +387,17 @@ class _StatsPageState extends ConsumerState<StatsPage> {
                             semanticLabel: '每月收入与支出',
                             seriesAName: '收入',
                             seriesBName: '支出',
-                            selectedIndex: ledgerTrend.indexWhere(
-                              (point) => point.yearMonth == categoryMonth,
-                            ),
+                            selectedIndex: cashFlowIndex < 0
+                                ? null
+                                : cashFlowIndex,
                             onSelected: (index) {
                               if (index < 0 || index >= ledgerTrend.length) {
                                 return;
                               }
                               _selectMonth(ledgerTrend[index].yearMonth);
                             },
-                          )
-                        else
+                          ),
+                        ] else
                           _ChartEmptyHint(
                             icon: Icons.bar_chart_rounded,
                             title: '还没有收支数据',
@@ -1036,6 +1046,66 @@ class _YearLedgerStrip extends StatelessWidget {
               );
             },
           ),
+        ],
+      ),
+    );
+  }
+}
+
+class _MonthlyCashFlowReadout extends StatelessWidget {
+  const _MonthlyCashFlowReadout({required this.point});
+
+  final MonthLedgerPoint point;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(
+        horizontal: Gaps.md,
+        vertical: Gaps.sm,
+      ),
+      decoration: ShapeDecoration(
+        color: colors.block.withValues(alpha: 0.62),
+        shape: Radii.shape(Radii.md),
+      ),
+      child: Wrap(
+        spacing: Gaps.md,
+        runSpacing: Gaps.xs,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          Text(
+            '${parseMonthKey(point.yearMonth)?.month ?? point.yearMonth}月',
+            style: TextStyle(
+              color: colors.text,
+              fontSize: TypeScale.caption,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          for (final (label, amount) in [
+            ('收入', point.income),
+            ('支出', point.expense),
+          ])
+            Text.rich(
+              TextSpan(
+                text: '$label ',
+                children: [
+                  TextSpan(
+                    text: formatAmount(amount, withSymbol: true),
+                    style: TextStyle(
+                      color: colors.text,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ],
+              ),
+              style: TextStyle(
+                color: colors.text2,
+                fontSize: TypeScale.caption,
+                fontFeatures: tabularFigures,
+              ),
+            ),
         ],
       ),
     );

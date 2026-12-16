@@ -330,7 +330,7 @@ const String kDisplayFont = 'Outfit';
 /// 顶部浮岛、按钮组、底部 Dock 共用同一组折射与底色参数；
 /// 弹层、菜单、对话框与撤销条共用同一组磨砂表面参数。
 abstract final class AppGlassTokens {
-  static const double chromeBlur = 8.0;
+  static const double chromeBlur = 10.0;
   static const double plainChromeSigma = 18.0;
   static const double overlaySigma = 24.0;
   static const double backdropMotionPixelRatio = 0.75;
@@ -343,7 +343,7 @@ abstract final class AppGlassTokens {
   }) {
     if (selected) {
       return colors.primaryContainer.withValues(
-        alpha: highContrast ? 1.0 : (colors.isDark ? 0.76 : 0.84),
+        alpha: highContrast ? 1.0 : (colors.isDark ? 0.81 : 0.86),
       );
     }
     final base = colors.isDark
@@ -352,7 +352,7 @@ abstract final class AppGlassTokens {
     return base.withValues(
       alpha: highContrast
           ? 1.0
-          : (colors.isDark ? (bright ? 0.72 : 0.64) : (bright ? 0.70 : 0.62)),
+          : (colors.isDark ? (bright ? 0.76 : 0.68) : (bright ? 0.74 : 0.66)),
     );
   }
 
@@ -414,11 +414,7 @@ ShapeDecoration studioHeroDecoration(
   );
 }
 
-/// 首页 Hero 卡的双态表面（待机瓷白 / 专注深曜）。
-///
-/// 待机态：浅色下为高光瓷白表面 + 右上角动态主题氛围微光 + 0.75px 主题微边框
-/// （不再用高饱和纯色砖块压死内容），深色下为精致深蓝灰表面（纯黑模式下自动沉降）；
-/// 专注态：开始计时后平滑变身为深曜石 / 深海夜光专注表面，暂停时转为沉静琥珀微光。
+/// 今日工作台的哑光待机面和深色计时面。
 class HeroSurface {
   const HeroSurface({
     required this.gradient,
@@ -428,13 +424,11 @@ class HeroSurface {
     required this.stroke,
     required this.well,
     required this.accent,
-    required this.glow,
-    required this.glowAlpha,
     required this.shadow,
     required this.onSaturated,
   });
 
-  /// 卡片主渐变（左上 → 右下）。
+  /// 卡片上缘与下缘的表面色。
   final List<Color> gradient;
 
   /// 主数字与标题。
@@ -446,7 +440,7 @@ class HeroSurface {
   /// 角标、单位与最弱信息。
   final Color foreground3;
 
-  /// 极细主题微边框。
+  /// 卡片下缘细边。
   final Color stroke;
 
   /// 卡内嵌块（辅助条、状态底）填充。
@@ -454,12 +448,6 @@ class HeroSurface {
 
   /// 进度环与高光用的强调色。
   final Color accent;
-
-  /// 右上角氛围微光色。
-  final Color glow;
-
-  /// 右上角氛围微光强度。
-  final double glowAlpha;
 
   /// 弥散影颜色。
   final Color shadow;
@@ -480,78 +468,37 @@ class HeroSurface {
       stroke: Color.lerp(a.stroke, b.stroke, k)!,
       well: Color.lerp(a.well, b.well, k)!,
       accent: Color.lerp(a.accent, b.accent, k)!,
-      glow: Color.lerp(a.glow, b.glow, k)!,
-      glowAlpha: a.glowAlpha + (b.glowAlpha - a.glowAlpha) * k,
       shadow: Color.lerp(a.shadow, b.shadow, k)!,
       onSaturated: k >= 0.5 ? b.onSaturated : a.onSaturated,
     );
   }
 }
 
-/// 待机态 Hero 表面：浅色为高光瓷白 + 柔和动态主题氛围微光；深色为深蓝灰精致表面。
+/// 待机面从页面中性色取材，主题色轻染朝光的一侧。
 HeroSurface heroSurface(AppColors colors, AppColorStyle style) {
-  final primary = colors.primary;
-  final isMono = style == AppColorStyle.monochrome;
-  final glowBoost = switch (style) {
-    AppColorStyle.vivid => 1.0,
-    AppColorStyle.atmospheric => 0.88,
-    AppColorStyle.soft => 0.70,
-    AppColorStyle.monochrome => 0.36,
-  };
-
-  if (colors.isDark) {
-    final isPureBlack = colors.page.toARGB32() == 0xFF000000;
-    final topBase = isPureBlack
-        ? const Color(0xFF141821)
-        : const Color(0xFF1A2233);
-    final bottomBase = isPureBlack
-        ? const Color(0xFF0C0E14)
-        : const Color(0xFF121826);
-    final tintRatio = isMono
-        ? 0.0
-        : (style == AppColorStyle.vivid ? 0.14 : 0.09);
-    return HeroSurface(
-      gradient: [
-        Color.lerp(topBase, primary, tintRatio)!,
-        Color.lerp(bottomBase, primary, tintRatio * 0.45)!,
-      ],
-      foreground: colors.text,
-      foreground2: colors.text2,
-      foreground3: colors.text3,
-      stroke: isMono
-          ? Colors.white.withValues(alpha: 0.11)
-          : primary.withValues(alpha: 0.24),
-      well: Colors.white.withValues(alpha: 0.07),
-      accent: primary,
-      glow: isMono ? Colors.white : primary,
-      glowAlpha: 0.20 * glowBoost,
-      shadow: const Color(0x52000000),
-      onSaturated: false,
-    );
-  }
-
-  // 浅色待机态：纯净瓷白表面 + 极克制的主题微光与中性细边，消除刺眼线框感。
-  final bottomTint = switch (style) {
-    AppColorStyle.vivid => 0.028,
-    AppColorStyle.atmospheric => 0.024,
-    AppColorStyle.soft => 0.016,
+  final tint = switch (style) {
+    AppColorStyle.vivid => 0.035,
+    AppColorStyle.atmospheric => 0.025,
+    AppColorStyle.soft => 0.012,
     AppColorStyle.monochrome => 0.0,
   };
-  final porcelainTop = const Color(0xFFFFFFFF);
-  final porcelainBottom = isMono
-      ? const Color(0xFFF9FAFC)
-      : Color.lerp(const Color(0xFFFCFDFE), primary, bottomTint)!;
+  final top = Color.lerp(
+    colors.heroHighlight,
+    colors.primary,
+    colors.isDark ? tint * 1.5 : tint * 0.4,
+  )!;
+  final base = Color.lerp(colors.card, colors.page, 0.32)!;
   return HeroSurface(
-    gradient: [porcelainTop, porcelainBottom],
+    gradient: [top, base],
     foreground: colors.text,
     foreground2: colors.text2,
     foreground3: colors.text3,
-    stroke: colors.cardBorder,
-    well: colors.block.withValues(alpha: 0.72),
-    accent: primary,
-    glow: isMono ? const Color(0xFF64748B) : primary,
-    glowAlpha: 0.085 * glowBoost,
-    shadow: const Color(0x120F172A),
+    stroke: colors.isDark
+        ? Colors.white.withValues(alpha: 0.065)
+        : colors.cardBorder,
+    well: colors.heroWell,
+    accent: colors.primary,
+    shadow: colors.isDark ? const Color(0x45000000) : const Color(0x160F172A),
     onSaturated: false,
   );
 }
@@ -573,22 +520,20 @@ HeroSurface focusHeroSurface(
       ? const Color(0xFF1E2432)
       : (isMono
             ? const Color(0xFF1D222C)
-            : Color.lerp(const Color(0xFF152036), primary, 0.26)!);
+            : Color.lerp(const Color(0xFF1A2230), primary, 0.12)!);
   final deepBottom = paused
       ? const Color(0xFF141925)
       : (isMono
             ? const Color(0xFF12161E)
-            : Color.lerp(const Color(0xFF0E1627), primary, 0.14)!);
+            : Color.lerp(const Color(0xFF101620), primary, 0.065)!);
   return HeroSurface(
     gradient: [deepTop, deepBottom],
     foreground: const Color(0xFFF8FAFC),
     foreground2: const Color(0xFFD4DEEC),
     foreground3: const Color(0xFF98A8C0),
-    stroke: focusAccent.withValues(alpha: paused ? 0.24 : 0.30),
+    stroke: Colors.white.withValues(alpha: 0.09),
     well: Colors.white.withValues(alpha: 0.10),
     accent: focusAccent,
-    glow: focusAccent,
-    glowAlpha: paused ? 0.14 : 0.26,
     shadow: deepTop.withValues(alpha: colors.isDark ? 0.48 : 0.22),
     onSaturated: true,
   );
@@ -716,9 +661,9 @@ class AppTokens extends ThemeExtension<AppTokens> {
   List<BoxShadow> get paperShadows => colors.isDark
       ? const <BoxShadow>[
           BoxShadow(
-            color: Color(0x40000000),
-            blurRadius: 16,
-            offset: Offset(0, 6),
+            color: Color(0x29000000),
+            blurRadius: 14,
+            offset: Offset(0, 4),
           ),
           BoxShadow(
             color: Color(0x1F000000),
@@ -728,12 +673,12 @@ class AppTokens extends ThemeExtension<AppTokens> {
         ]
       : const <BoxShadow>[
           BoxShadow(
-            color: Color(0x0A000000),
-            blurRadius: 14,
+            color: Color(0x080F172A),
+            blurRadius: 12,
             offset: Offset(0, 4),
           ),
           BoxShadow(
-            color: Color(0x06000000),
+            color: Color(0x060F172A),
             blurRadius: 2,
             offset: Offset(0, 1),
           ),

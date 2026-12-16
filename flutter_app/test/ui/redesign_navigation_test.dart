@@ -16,6 +16,7 @@ import 'package:my_hours/features/mine/settings_page.dart';
 import 'package:my_hours/features/mine/theme_page.dart';
 import 'package:my_hours/features/work/month_view.dart';
 import 'package:my_hours/state/app_controller.dart';
+import 'package:my_hours/ui/widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
@@ -154,20 +155,31 @@ void main() {
       kHoursOnly ? findsNothing : findsOneWidget,
     );
 
+    Finder cardFor(String date) => find.ancestor(
+      of: find.byKey(ValueKey('selected-day-$date')),
+      matching: find.byType(GlassCard),
+    );
+    final initialCard = tester.element(cardFor(todayISO()));
+
     await tester.tap(find.bySemanticsLabel('$targetDay日'));
     await tester.pumpAndSettle();
 
+    expect(tester.element(cardFor(targetDate)), same(initialCard));
     expect(
       find.textContaining('${int.parse(parts[1])}月$targetDay日'),
       findsOneWidget,
     );
-    expect(find.text('数学辅导'), findsOneWidget);
-    expect(
-      find.text(kHoursOnly ? '6 小时 · 兼职家教' : '6 小时 · ¥540 · 兼职家教'),
-      findsOneWidget,
-    );
+    final selectedDay = find.byKey(ValueKey('selected-day-$targetDate'));
+    Finder inSummary(String text) =>
+        find.descendant(of: selectedDay, matching: find.text(text));
+    expect(inSummary('数学辅导'), findsOneWidget);
+    expect(inSummary('6 小时'), findsOneWidget);
+    expect(inSummary('兼职家教'), findsOneWidget);
+    expect(inSummary('¥540'), kHoursOnly ? findsNothing : findsOneWidget);
+    expect(find.byType(DayDetailSheet), findsNothing);
     await tester.runAsync(
-      () => container.read(appControllerProvider.notifier).flushPendingPersist(),
+      () =>
+          container.read(appControllerProvider.notifier).flushPendingPersist(),
     );
   });
 
