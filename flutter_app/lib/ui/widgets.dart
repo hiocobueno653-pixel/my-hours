@@ -768,6 +768,16 @@ class GlassCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
+    if (PrismUiScope.enabledOf(context)) {
+      final card = pu.Card(
+        onPressed: onTap,
+        radius: radius,
+        padding: padding.resolve(Directionality.of(context)),
+        fill: color,
+        child: child,
+      );
+      return margin == null ? card : Padding(padding: margin!, child: card);
+    }
     final highContrast = MediaQuery.maybeOf(context)?.highContrast ?? false;
     final base = Radii.shape(radius);
     final explicitBorder = highContrast || bordered;
@@ -1358,6 +1368,25 @@ class PrimaryButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
+    if (PrismUiScope.enabledOf(context) && !danger && onPressed != null) {
+      final btn = pu.FilledButton(
+        onPressed: onPressed,
+        child: Row(
+          mainAxisSize: expand ? MainAxisSize.max : MainAxisSize.min,
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            if (icon != null) ...[
+              Icon(icon, size: 18),
+              const SizedBox(width: Gaps.sm),
+            ],
+            Flexible(
+              child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
+            ),
+          ],
+        ),
+      );
+      return expand ? SizedBox(width: double.infinity, child: btn) : btn;
+    }
     final scheme = Theme.of(context).colorScheme;
     final bg = danger ? colors.expense : colors.primary;
     final fg = danger ? scheme.onError : colors.onPrimary;
@@ -1472,6 +1501,25 @@ class GhostButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
+    if (PrismUiScope.enabledOf(context) && !danger && onPressed != null) {
+      final btn = pu.OutlinedButton(
+        onPressed: onPressed,
+        child: Row(
+          mainAxisSize: expand ? MainAxisSize.max : MainAxisSize.min,
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            if (icon != null) ...[
+              Icon(icon, size: 18),
+              const SizedBox(width: Gaps.sm),
+            ],
+            Flexible(
+              child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
+            ),
+          ],
+        ),
+      );
+      return expand ? SizedBox(width: double.infinity, child: btn) : btn;
+    }
     final fg = danger ? colors.expense : colors.text;
     final bg = danger ? colors.expenseSoft : colors.block;
     final shape = Radii.pillShape;
@@ -2077,6 +2125,13 @@ class Segmented<T> extends StatelessWidget {
     final disable = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
     final count = values.length;
     if (count == 0) return const SizedBox.shrink();
+    if (PrismUiScope.enabledOf(context)) {
+      return pu.SegmentedControl<T>(
+        segments: [for (final value in values) (value, labelOf(value))],
+        value: selected,
+        onChanged: onChanged,
+      );
+    }
     final selectedIndex = values.indexOf(selected).clamp(0, count - 1);
     final trackColor = colors.isDark
         ? Colors.white.withValues(alpha: 0.08)
@@ -2349,17 +2404,23 @@ class LiquidSwitchRow extends StatelessWidget {
                 ignoring: !enabled,
                 child: ExcludeSemantics(
                   excluding: !enabled,
-                  child: ColorFiltered(
-                    colorFilter: enabled
-                        ? _identityColorFilter
-                        : _desaturatedColorFilter,
-                    child: LiquidToggle(
-                      selected: value,
-                      onSelect: enabled ? onChanged : _noopToggle,
-                      backdrop: backdrop,
-                      semanticLabel: title,
-                    ),
-                  ),
+                  child: PrismUiScope.enabledOf(context)
+                      ? pu.Switch(
+                          value: value,
+                          onChanged: enabled ? onChanged : null,
+                          semanticLabel: title,
+                        )
+                      : ColorFiltered(
+                          colorFilter: enabled
+                              ? _identityColorFilter
+                              : _desaturatedColorFilter,
+                          child: LiquidToggle(
+                            selected: value,
+                            onSelect: enabled ? onChanged : _noopToggle,
+                            backdrop: backdrop,
+                            semanticLabel: title,
+                          ),
+                        ),
                 ),
               ),
             ),
@@ -2385,6 +2446,14 @@ class SectionHeading extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
+    final headingStyle = PrismUiScope.enabledOf(context)
+        ? pu.AppTextStyle.caption1.of(context).copyWith(color: colors.text3)
+        : TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.w500,
+            color: colors.text3,
+            letterSpacing: 0,
+          );
     return Padding(
       padding: const EdgeInsets.only(left: 4, bottom: 7),
       child: Row(
@@ -2394,12 +2463,7 @@ class SectionHeading extends StatelessWidget {
               title,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w500,
-                color: colors.text3,
-                letterSpacing: 0,
-              ),
+              style: headingStyle,
             ),
           ),
           if (trailing != null) ...[const SizedBox(width: Gaps.sm), trailing!],

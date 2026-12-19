@@ -400,6 +400,14 @@ class _AboutPageState extends ConsumerState<AboutPage>
 
 const List<(String, List<String>)> _changelog = [
   (
+    '1.8.16',
+    [
+      '整站 UI 按 prism_ui 设计系统重做：卡片、分段选择、开关、按钮与标题统一采用其组件与文字层级',
+      '玻璃材质统一为 prism_ui LiquidGlass；NavigationDock 与独立记一笔圆钮同档 pill 材质',
+      '业务数据与功能保持不变，版本 1.8.16+52',
+    ],
+  ),
+  (
     '1.8.15',
     [
       '接入 prism_ui 液态玻璃与 NavigationDock：透镜随指滑动、弹性放大回弹',
