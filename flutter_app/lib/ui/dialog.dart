@@ -2,10 +2,12 @@
 library;
 
 import 'package:flutter/material.dart';
+import 'package:prism_ui/prism_ui.dart' as pu;
 
 import '../core/motion.dart';
 import '../core/motion_origin.dart';
 import '../core/theme_tokens.dart';
+import 'prism_scope.dart';
 import 'widgets.dart';
 
 Future<bool?> showConfirmDialog(
@@ -16,6 +18,28 @@ Future<bool?> showConfirmDialog(
   String cancelLabel = '取消',
   bool danger = false,
 }) {
+  if (PrismUiScope.availableOf(context)) {
+    return pu.showFloatingDialog<bool>(
+      context: context,
+      child: Builder(
+        builder: (dialogContext) => pu.AlertDialog(
+          title: title,
+          destructive: danger,
+          actions: [
+            pu.TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: Text(cancelLabel),
+            ),
+            pu.TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              child: Text(confirmLabel),
+            ),
+          ],
+          child: description == null ? null : Text(description),
+        ),
+      ),
+    );
+  }
   final disable = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
   // 仅在弹窗打开前消费一次来源坐标，避免 pageBuilder 重建把 origin 清空导致回弹错位。
   final dialogOrigin = MotionOrigin.consumeRecent();
@@ -84,8 +108,7 @@ Future<bool?> showConfirmDialog(
               child: AnimatedBuilder(
                 animation: animation,
                 builder: (context, child) {
-                  final reversing =
-                      animation.status == AnimationStatus.reverse;
+                  final reversing = animation.status == AnimationStatus.reverse;
                   Widget content = child!;
                   if (!disable) {
                     final entering = !reversing;

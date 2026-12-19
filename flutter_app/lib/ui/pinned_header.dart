@@ -8,9 +8,11 @@ import 'dart:ui' show ImageFilter, lerpDouble;
 import 'package:fluid_glass/fluid_glass.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:prism_ui/prism_ui.dart' as pu;
 
 import '../core/motion.dart';
 import '../core/theme_tokens.dart';
+import 'prism_scope.dart';
 import 'widgets.dart';
 
 /// 顶栏渐变遮罩在标题行之下继续淡出的尾段高度。
@@ -123,6 +125,59 @@ class PinnedHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (PrismUiScope.availableOf(context)) {
+      final topInset = MediaQuery.paddingOf(context).top;
+      final total = totalHeight(
+        context,
+        height: height,
+        hasBottom: bottom != null,
+        bottomHeight: bottomHeight,
+      );
+      final scheme = pu.Theme.of(context).colorScheme;
+      final onLongPress = onTitleLongPress;
+      Widget titleWidget = Text(
+        title,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+      );
+      if (onLongPress != null) {
+        titleWidget = Semantics(
+          header: true,
+          hint: titleHint,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onLongPressStart: (details) {
+              HapticFeedback.mediumImpact();
+              onLongPress(details.globalPosition);
+            },
+            child: titleWidget,
+          ),
+        );
+      }
+      return SizedBox(
+        height: total + _headerVeilTail,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            SizedBox(
+              height: topInset + height,
+              child: ColoredBox(
+                color: scheme.surface,
+                child: pu.AppBar(
+                  leading: leading,
+                  title: titleWidget,
+                  titleTextStyle: pu.AppTextStyle.largeTitle.of(context),
+                  actions: actions ?? const <Widget>[],
+                  toolbarHeight: height,
+                ),
+              ),
+            ),
+            if (bottom != null) SizedBox(height: bottomHeight, child: bottom!),
+            const SizedBox(height: _headerVeilTail),
+          ],
+        ),
+      );
+    }
     final colors = context.colors;
     final topInset = MediaQuery.paddingOf(context).top;
     final compact = MediaQuery.sizeOf(context).width < 360;
@@ -306,6 +361,38 @@ class PinnedSubHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (PrismUiScope.availableOf(context)) {
+      final scheme = pu.Theme.of(context).colorScheme;
+      final total = totalHeight(context);
+      return SizedBox(
+        height: total + _headerVeilTail,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Expanded(
+              child: ColoredBox(
+                color: scheme.surface,
+                child: pu.AppBar(
+                  leading: pu.IconButton(
+                    onPressed: onBack,
+                    tooltip: '返回',
+                    icon: const Icon(Icons.arrow_back_ios_new_rounded),
+                  ),
+                  title: Text(
+                    title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  actions: actions ?? const <Widget>[],
+                  toolbarHeight: Gaps.headerHeight,
+                ),
+              ),
+            ),
+            const SizedBox(height: _headerVeilTail),
+          ],
+        ),
+      );
+    }
     final colors = context.colors;
     final topInset = MediaQuery.paddingOf(context).top;
     final total = totalHeight(context);

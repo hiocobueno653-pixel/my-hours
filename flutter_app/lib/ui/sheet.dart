@@ -11,11 +11,13 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/physics.dart';
 import 'package:flutter/services.dart';
+import 'package:prism_ui/prism_ui.dart' as pu;
 
 import '../core/formatters.dart';
 import '../core/motion.dart';
 import '../core/theme_tokens.dart';
 import 'dialog.dart';
+import 'prism_scope.dart';
 import 'widgets.dart';
 
 Future<T?> showAppSheet<T>({
@@ -23,6 +25,9 @@ Future<T?> showAppSheet<T>({
   required WidgetBuilder builder,
   bool dismissible = true,
 }) {
+  if (PrismUiScope.availableOf(context)) {
+    return pu.showSheet<T>(context: context, builder: builder);
+  }
   final disable = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
   return showGeneralDialog<T>(
     context: context,

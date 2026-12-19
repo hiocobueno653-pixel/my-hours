@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:prism_ui/prism_ui.dart' as pu;
 
 import '../../core/app_version.dart';
 import '../../core/formatters.dart';
@@ -15,6 +16,7 @@ import '../../ui/month_picker.dart';
 import '../../ui/page_route.dart';
 import '../../ui/entity_icon.dart';
 import '../../ui/pinned_header.dart';
+import '../../ui/prism_scope.dart';
 import '../../ui/widgets.dart';
 import '../charts/charts.dart';
 import '../ledger/category_manager.dart';
@@ -576,6 +578,15 @@ void _openSubpage(
   Widget Function(VoidCallback close) builder,
 ) {
   final disable = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+  if (PrismUiScope.availableOf(context)) {
+    Navigator.of(context).push(
+      pu.HomeRoute<void>(
+        builder: (pageContext) =>
+            builder(() => Navigator.of(pageContext).maybePop()),
+      ),
+    );
+    return;
+  }
   Navigator.of(context).push(
     AppCardPageRoute<void>(
       disableAnimations: disable,

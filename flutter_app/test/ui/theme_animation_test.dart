@@ -1,12 +1,12 @@
-import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:my_hours/core/settings.dart';
 import 'package:my_hours/main.dart';
+import 'package:prism_ui/prism_ui.dart' as pu;
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
-  testWidgets('主题切换不触发整页渐变过渡', (tester) async {
+  testWidgets('应用根改用 prism_ui 的 PrismApp', (tester) async {
     SharedPreferences.setMockInitialValues({});
     final settings = await AppSettings.load();
 
@@ -17,7 +17,7 @@ void main() {
       ),
     );
 
-    final app = tester.widget<MaterialApp>(find.byType(MaterialApp));
-    expect(app.themeAnimationDuration, Duration.zero);
+    expect(find.byType(pu.PrismApp), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 }

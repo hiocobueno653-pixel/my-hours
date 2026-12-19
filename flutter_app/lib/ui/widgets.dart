@@ -768,7 +768,7 @@ class GlassCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    if (PrismUiScope.enabledOf(context)) {
+    if (PrismUiScope.availableOf(context)) {
       final card = pu.Card(
         onPressed: onTap,
         radius: radius,
@@ -1368,7 +1368,7 @@ class PrimaryButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    if (PrismUiScope.enabledOf(context) && !danger && onPressed != null) {
+    if (PrismUiScope.availableOf(context) && !danger && onPressed != null) {
       final btn = pu.FilledButton(
         onPressed: onPressed,
         child: Row(
@@ -1501,7 +1501,7 @@ class GhostButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    if (PrismUiScope.enabledOf(context) && !danger && onPressed != null) {
+    if (PrismUiScope.availableOf(context) && !danger && onPressed != null) {
       final btn = pu.OutlinedButton(
         onPressed: onPressed,
         child: Row(
@@ -2125,7 +2125,7 @@ class Segmented<T> extends StatelessWidget {
     final disable = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
     final count = values.length;
     if (count == 0) return const SizedBox.shrink();
-    if (PrismUiScope.enabledOf(context)) {
+    if (PrismUiScope.availableOf(context)) {
       return pu.SegmentedControl<T>(
         segments: [for (final value in values) (value, labelOf(value))],
         value: selected,
@@ -2404,7 +2404,7 @@ class LiquidSwitchRow extends StatelessWidget {
                 ignoring: !enabled,
                 child: ExcludeSemantics(
                   excluding: !enabled,
-                  child: PrismUiScope.enabledOf(context)
+                  child: PrismUiScope.availableOf(context)
                       ? pu.Switch(
                           value: value,
                           onChanged: enabled ? onChanged : null,
@@ -2446,7 +2446,7 @@ class SectionHeading extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    final headingStyle = PrismUiScope.enabledOf(context)
+    final headingStyle = PrismUiScope.availableOf(context)
         ? pu.AppTextStyle.caption1.of(context).copyWith(color: colors.text3)
         : TextStyle(
             fontSize: 12,

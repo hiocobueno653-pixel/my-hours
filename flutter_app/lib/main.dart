@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:prism_ui/prism_ui.dart' as pu;
 import 'package:fluid_glass/fluid_glass.dart';
 import 'package:path_provider/path_provider.dart';
 
@@ -19,6 +20,7 @@ import 'data/persistence.dart';
 import 'features/onboarding/welcome_screen.dart';
 import 'state/app_controller.dart';
 import 'ui/dialog.dart';
+import 'ui/prism_l10n.dart';
 import 'ui/prism_scope.dart';
 import 'ui/theme_cross_fade.dart';
 import 'ui/toast.dart';
@@ -237,10 +239,11 @@ class MyHoursApp extends StatefulWidget {
 }
 
 class _MyHoursAppState extends State<MyHoursApp> {
-  final AppToastRouteObserver _toastObserver = AppToastRouteObserver();
   int? _themeCacheKey;
   late ThemeData _lightTheme;
   late ThemeData _darkTheme;
+  late pu.ThemeData _lightPrismTheme;
+  late pu.ThemeData _darkPrismTheme;
 
   void _ensureThemes() {
     final settings = widget.settings;
@@ -275,6 +278,8 @@ class _MyHoursAppState extends State<MyHoursApp> {
       AppTokens.darkTokens.copyWith(colors: darkColors),
       fontFamily: settings.fontFamily,
     );
+    _lightPrismTheme = prismThemeFor(lightColors);
+    _darkPrismTheme = prismThemeFor(darkColors);
   }
 
   @override
@@ -284,113 +289,142 @@ class _MyHoursAppState extends State<MyHoursApp> {
       animation: settings,
       builder: (context, _) {
         _ensureThemes();
-        return MaterialApp(
+        final prismMode = switch (settings.themeMode) {
+          ThemeMode.light => pu.ThemeMode.light,
+          ThemeMode.dark => pu.ThemeMode.dark,
+          ThemeMode.system => pu.ThemeMode.system,
+        };
+        return pu.PrismApp(
           title: kHoursOnly ? '时页·${settings.measureUnit.quantity}' : '时页',
           debugShowCheckedModeBanner: false,
-          theme: _lightTheme,
-          darkTheme: _darkTheme,
-          themeMode: settings.themeMode,
-          navigatorObservers: [_toastObserver],
-          scrollBehavior: const _LiquidScrollBehavior(),
-          // 主题切换是状态变化，不是空间动画；不要整页渐变 200ms。
-          themeAnimationDuration: Duration.zero,
+          theme: _lightPrismTheme,
+          darkTheme: _darkPrismTheme,
+          themeMode: prismMode,
+          liquidGlass: settings.glassPreference == AppGlassPreference.none
+              ? null
+              : pu.LiquidGlassQuality.standard,
           locale: const Locale('zh', 'CN'),
           supportedLocales: const [Locale('zh', 'CN'), Locale('en', 'US')],
           localizationsDelegates: const [
+            ZhUiLocalizations.delegate,
             GlobalMaterialLocalizations.delegate,
             GlobalWidgetsLocalizations.delegate,
             GlobalCupertinoLocalizations.delegate,
           ],
           builder: (context, child) {
-            final media = MediaQuery.of(context);
-            final isDark = Theme.of(context).brightness == Brightness.dark;
-            final colors = context.colors;
-            final reduceEffects =
-                media.disableAnimations || settings.reduceMotion;
-            final glassPreference = settings.glassPreference;
-            // 单位作用域包在 Navigator 之上：所有路由都能取到当前单位，
-            // 设置页切换后整棵树跟着更新。
-            final appContent = MeasureUnitScope(
-              unit: settings.measureUnit,
-              child: MediaQuery(
-                data: media.copyWith(
-                  textScaler:
-                      (!settings.followSystemText && !settings.largeText)
-                      ? TextScaler.linear(settings.customTextScale)
-                            .clamp(maxScaleFactor: 1.30)
-                      : AppTextScaler(
-                          media.textScaler,
-                          settings.textScale,
-                        ).clamp(maxScaleFactor: 1.30),
-                  disableAnimations: reduceEffects,
-                  // 内容延伸到系统栏下方后，三页的吸顶栏自己消费 padding.top；
-                  // 这里保留原始 padding，不做二次扣减。
-                ),
-                // 主题快照也要服从合并后的应用内「减少动效」。
-                child: ThemeCrossFade(
-                  signature: Object.hash(
-                    isDark,
-                    settings.pureBlack,
-                    settings.accentColor.toARGB32(),
-                    settings.colorStyle,
-                    settings.fontFamily,
-                  ),
-                  child: child ?? const SizedBox.shrink(),
-                ),
-              ),
-            );
-            final gestureAwareContent = Listener(
-              behavior: HitTestBehavior.translucent,
-              onPointerDown: (event) => MotionOrigin.record(event.position),
-              child: appContent,
-            );
-            // 状态栏图标颜色必须跟随主题，否则深色模式会出现"黑底黑字"。
-            return GlassLightScope(
-              child: LiquidGlassTheme(
-                colors:
-                    LiquidGlassColors.forBrightness(
-                      isDark ? Brightness.dark : Brightness.light,
-                    ).copyWith(
-                      accent: colors.primary,
-                      toggleAccent: colors.income,
-                      content: colors.text,
-                      container: colors.isDark
-                          ? const Color(0xFF1C1E26).withValues(alpha: 0.48)
-                          : Colors.white.withValues(alpha: 0.44),
-                      track: colors.isDark
-                          ? const Color(0xFF787880).withValues(alpha: 0.38)
-                          : const Color(0xFF787880).withValues(alpha: 0.22),
-                    ),
-                child: AnnotatedRegion<SystemUiOverlayStyle>(
-                  value: SystemUiOverlayStyle(
-                    statusBarColor: Colors.transparent,
-                    statusBarIconBrightness: isDark
-                        ? Brightness.light
-                        : Brightness.dark,
-                    statusBarBrightness: isDark
-                        ? Brightness.dark
-                        : Brightness.light,
-                    systemNavigationBarColor: Colors.transparent,
-                    systemNavigationBarDividerColor: Colors.transparent,
-                    systemNavigationBarIconBrightness: isDark
-                        ? Brightness.light
-                        : Brightness.dark,
-                    systemNavigationBarContrastEnforced: false,
-                  ),
-                  child: GlassMaterialScope(
-                    opaque: glassPreference == AppGlassPreference.none,
-                    child: GlassQualityScope(
-                      quality: globalGlassQualityFor(
-                        glassPreference,
-                        reduceEffects: reduceEffects,
-                      ),
-                      child: PrismUiScope(
-                        enabled:
-                            glassPreference != AppGlassPreference.none &&
-                            !reduceEffects,
-                        child: gestureAwareContent,
-                      ),
-                    ),
+            final isDark =
+                pu.Theme.of(context).colorScheme.brightness == Brightness.dark;
+            final size = MediaQuery.sizeOf(context);
+            // prism_ui 的 AppBar / Sheet / 列表都要从 ViewScope 读尺寸与是否手机。
+            return pu.ViewScope(
+              size: size,
+              isMobile: size.width < 600,
+              child: Theme(
+                data: isDark ? _darkTheme : _lightTheme,
+                child: ScaffoldMessenger(
+                  child: Builder(
+                    builder: (context) {
+                      final media = MediaQuery.of(context);
+                      final colors = context.colors;
+                      final reduceEffects =
+                          media.disableAnimations || settings.reduceMotion;
+                      final glassPreference = settings.glassPreference;
+                      // 单位作用域包在 Navigator 之上：所有路由都能取到当前单位，
+                      // 设置页切换后整棵树跟着更新。
+                      final appContent = MeasureUnitScope(
+                        unit: settings.measureUnit,
+                        child: MediaQuery(
+                          data: media.copyWith(
+                            textScaler:
+                                (!settings.followSystemText &&
+                                    !settings.largeText)
+                                ? TextScaler.linear(settings.customTextScale)
+                                      .clamp(maxScaleFactor: 1.30)
+                                : AppTextScaler(
+                                    media.textScaler,
+                                    settings.textScale,
+                                  ).clamp(maxScaleFactor: 1.30),
+                            disableAnimations: reduceEffects,
+                            // 内容延伸到系统栏下方后，三页的吸顶栏自己消费 padding.top；
+                            // 这里保留原始 padding，不做二次扣减。
+                          ),
+                          // 主题快照也要服从合并后的应用内「减少动效」。
+                          child: ThemeCrossFade(
+                            signature: Object.hash(
+                              isDark,
+                              settings.pureBlack,
+                              settings.accentColor.toARGB32(),
+                              settings.colorStyle,
+                              settings.fontFamily,
+                            ),
+                            child: child ?? const SizedBox.shrink(),
+                          ),
+                        ),
+                      );
+                      final gestureAwareContent = Listener(
+                        behavior: HitTestBehavior.translucent,
+                        onPointerDown: (event) =>
+                            MotionOrigin.record(event.position),
+                        child: appContent,
+                      );
+                      // 状态栏图标颜色必须跟随主题，否则深色模式会出现"黑底黑字"。
+                      return GlassLightScope(
+                        child: LiquidGlassTheme(
+                          colors:
+                              LiquidGlassColors.forBrightness(
+                                isDark ? Brightness.dark : Brightness.light,
+                              ).copyWith(
+                                accent: colors.primary,
+                                toggleAccent: colors.income,
+                                content: colors.text,
+                                container: colors.isDark
+                                    ? const Color(0xFF1C1E26)
+                                          .withValues(alpha: 0.48)
+                                    : Colors.white.withValues(alpha: 0.44),
+                                track: colors.isDark
+                                    ? const Color(0xFF787880)
+                                          .withValues(alpha: 0.38)
+                                    : const Color(0xFF787880)
+                                          .withValues(alpha: 0.22),
+                              ),
+                          child: AnnotatedRegion<SystemUiOverlayStyle>(
+                            value: SystemUiOverlayStyle(
+                              statusBarColor: Colors.transparent,
+                              statusBarIconBrightness: isDark
+                                  ? Brightness.light
+                                  : Brightness.dark,
+                              statusBarBrightness: isDark
+                                  ? Brightness.dark
+                                  : Brightness.light,
+                              systemNavigationBarColor: Colors.transparent,
+                              systemNavigationBarDividerColor:
+                                  Colors.transparent,
+                              systemNavigationBarIconBrightness: isDark
+                                  ? Brightness.light
+                                  : Brightness.dark,
+                              systemNavigationBarContrastEnforced: false,
+                            ),
+                            child: GlassMaterialScope(
+                              opaque:
+                                  glassPreference == AppGlassPreference.none,
+                              child: GlassQualityScope(
+                                quality: globalGlassQualityFor(
+                                  glassPreference,
+                                  reduceEffects: reduceEffects,
+                                ),
+                                child: PrismUiScope(
+                                  enabled:
+                                      glassPreference !=
+                                          AppGlassPreference.none &&
+                                      !reduceEffects,
+                                  child: gestureAwareContent,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      );
+                    },
                   ),
                 ),
               ),
@@ -401,22 +435,6 @@ class _MyHoursAppState extends State<MyHoursApp> {
       },
     );
   }
-}
-
-/// 全局 iOS 弹性橡皮筋滚动行为：消除 Android 发光拉伸，保持全站统一流体惯性。
-class _LiquidScrollBehavior extends MaterialScrollBehavior {
-  const _LiquidScrollBehavior();
-
-  @override
-  ScrollPhysics getScrollPhysics(BuildContext context) =>
-      const BouncingScrollPhysics();
-
-  @override
-  Widget buildOverscrollIndicator(
-    BuildContext context,
-    Widget child,
-    ScrollableDetails details,
-  ) => child;
 }
 
 /// 首次启动先展示欢迎页；写入标记后用淡入过渡进入记工主页。

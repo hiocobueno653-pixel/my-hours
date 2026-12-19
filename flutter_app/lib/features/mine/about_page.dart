@@ -400,6 +400,14 @@ class _AboutPageState extends ConsumerState<AboutPage>
 
 const List<(String, List<String>)> _changelog = [
   (
+    '1.8.17',
+    [
+      '应用根改用 prism_ui.PrismApp：主题、ViewScope 与单一 LiquidGlassHost 全部由其提供',
+      '确认弹窗、底部弹层、二级页路由与顶栏分别改用 AlertDialog / showSheet / HomeRoute / AppBar',
+      '补充 prism_ui 中文 UiLocalizations，避免组件文案断言与英文残留',
+    ],
+  ),
+  (
     '1.8.16',
     [
       '整站 UI 按 prism_ui 设计系统重做：卡片、分段选择、开关、按钮与标题统一采用其组件与文字层级',
