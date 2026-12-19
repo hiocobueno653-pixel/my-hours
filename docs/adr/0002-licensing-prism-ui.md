@@ -1,6 +1,6 @@
 # ADR-002：prism_ui 采用「路线 C：许可白名单 vendor + 其余自研」
 
-- 状态：已采纳（Flutter 版 v1）
+- 状态：已被 ADR-0011 取代（2026-12-19 起直接采用 GitHub main 的 prism_ui，GPL-3.0）
 - 日期：2026-11-08
 - 相关：`E:/蒸馏/prism_ui/`、`E:/蒸馏/FlClash_UI/docs/03-动效系统.md`
 

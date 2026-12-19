@@ -19,6 +19,7 @@ import 'data/persistence.dart';
 import 'features/onboarding/welcome_screen.dart';
 import 'state/app_controller.dart';
 import 'ui/dialog.dart';
+import 'ui/prism_scope.dart';
 import 'ui/theme_cross_fade.dart';
 import 'ui/toast.dart';
 import 'ui/widgets.dart';
@@ -383,7 +384,12 @@ class _MyHoursAppState extends State<MyHoursApp> {
                         glassPreference,
                         reduceEffects: reduceEffects,
                       ),
-                      child: gestureAwareContent,
+                      child: PrismUiScope(
+                        enabled:
+                            glassPreference != AppGlassPreference.none &&
+                            !reduceEffects,
+                        child: gestureAwareContent,
+                      ),
                     ),
                   ),
                 ),

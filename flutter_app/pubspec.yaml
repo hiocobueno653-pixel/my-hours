@@ -7,8 +7,8 @@ environment:
   sdk: ">=3.13.0 <4.0.0"
   flutter: ">=3.47.0"
 
-# 依赖白名单（见 docs/adr/0002-licensing-prism-ui.md）：
-# 不得引入 prism_ui 或其他 GPL-3.0 组件；third_party/ 仅允许 ADR 中列出的许可文件。
+# prism_ui 以源码形式适配在 third_party/prism_ui（GitHub main，2026-12-17）。
+# 这是一次经确认的 GPL-3.0 引入，见 docs/adr/0011-adopt-prism-ui.md。
 dependencies:
   flutter:
     sdk: flutter
@@ -22,6 +22,8 @@ dependencies:
   flutter_riverpod: ^3.0.0
   fluid_glass: ^0.5.7
   animations: ^3.0.0
+  prism_ui:
+    path: third_party/prism_ui
 
 dev_dependencies:
   flutter_test:

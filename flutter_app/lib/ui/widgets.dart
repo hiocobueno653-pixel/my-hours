@@ -17,11 +17,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter/physics.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
+import 'package:prism_ui/prism_ui.dart' as pu;
 
 import '../core/formatters.dart';
 import '../core/glass_policy.dart';
 import 'status_bar.dart';
 import 'toast.dart';
+import 'prism_scope.dart';
 import '../core/motion.dart';
 import '../core/motion_origin.dart';
 import '../core/theme_tokens.dart';
@@ -551,6 +553,24 @@ class _LiquidGlassSurfaceState extends State<LiquidGlassSurface>
       inner = SizedBox(
         width: widget.width,
         height: widget.height,
+        child: inner,
+      );
+    }
+
+    // prism_ui 液态玻璃：由它统一接管折射、边缘高光与镜面厚度。
+    // 无着色器 / 减少动效 / 纯色模式走原实现（实底、无模糊）。
+    if (PrismUiScope.enabledOf(context)) {
+      final scheme = pu.Theme.of(context).colorScheme;
+      return pu.LiquidGlass(
+        style: widget.selected
+            ? pu.LiquidGlassStyle.tinted(scheme, scheme.primary)
+            : pu.LiquidGlassStyle.regular(scheme),
+        borderRadius: BorderRadius.circular(
+          widget.radius >= Radii.pill ? 999 : widget.radius,
+        ),
+        shadows: widget.showShadow
+            ? AppGlassTokens.chromeShadows(colors)
+            : const <BoxShadow>[],
         child: inner,
       );
     }

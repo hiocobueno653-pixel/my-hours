@@ -19,9 +19,17 @@ The full Apache-2.0 license and upstream file-level mapping are distributed
 with the FluidGlass package in its `LICENSE`, `NOTICE` and
 `THIRD_PARTY_NOTICES.md` files.
 
-No `prism_ui` or FlClash source code, shaders, glyph assets or fonts are
-included. The FlClash_UI distillation was used only for design measurements
-and token values; see `../docs/adr/0004-flclash-visual-language.md`.
+## prism_ui 0.1.3（GitHub main，commit 56c7cde，2026-12-17）
+
+- Licensed under GNU General Public License v3.0（GPL-3.0）
+- Source: https://github.com/chen08209/prism_ui
+- Bundled at `third_party/prism_ui/`（含上游 `LICENSE` 与 `NOTICE`）
+- 本地兼容补丁：`lib/prism_list.dart` 与 `lib/route_motion_hold.dart` 增加
+  `package:flutter/rendering.dart show ScrollCacheExtent` import，以便在 Flutter 3.47 上编译。
+
+prism_ui 的 NOTICE 列出其内嵌的第三方来源（material_color_utilities、shapes、
+super_sliver_list、navigator_resizable、Flutter ink_sparkle），详见
+`third_party/prism_ui/NOTICE`。
 
 ## Outfit Font
 

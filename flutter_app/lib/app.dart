@@ -5,6 +5,8 @@ import 'package:fluid_glass/fluid_glass.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:prism_ui/icons/glyph_icon.dart';
+import 'package:prism_ui/prism_ui.dart' as pu;
 
 import 'core/glass_policy.dart';
 import 'core/measure_unit.dart';
@@ -20,6 +22,8 @@ import 'platform/back_navigation.dart';
 import 'state/app_controller.dart';
 import 'state/timer_controller.dart';
 import 'ui/toast.dart';
+import 'ui/prism_glyphs.dart';
+import 'ui/prism_scope.dart';
 import 'ui/widgets.dart';
 
 /// 四个核心入口：工时 / 账本 / 统计 / 我的（HOURS_ONLY 省略账本）。
@@ -675,6 +679,53 @@ class _BottomNavBar extends StatelessWidget {
     final highContrast = MediaQuery.maybeOf(context)?.highContrast ?? false;
     final activeIndex = tabs.indexOf(active).clamp(0, tabs.length - 1);
 
+    // prism_ui 的 NavigationDock：透镜跟随手指、逐项放大、弹性回弹。
+    // 玻璃开启时接管悬浮底栏；其余（减少动效 / 高对比 / 纯色）仍走原实现。
+    if (floating &&
+        !disable &&
+        !highContrast &&
+        PrismUiScope.enabledOf(context)) {
+      final dock = pu.NavigationDock(
+        destinations: [
+          for (final tab in tabs)
+            pu.NavigationDockDestination(
+              glyph: switch (tab) {
+                AppTab.work => PrismGlyphs.work,
+                AppTab.ledger => PrismGlyphs.ledger,
+                AppTab.stats => PrismGlyphs.stats,
+                AppTab.mine => PrismGlyphs.mine,
+              },
+              label: labelOf(context, tab),
+            ),
+        ],
+        selectedIndex: activeIndex,
+        onSelected: (index) {
+          if (index == activeIndex) {
+            onReselect();
+          } else {
+            onSelect(tabs[index]);
+          }
+        },
+      );
+      // 「记一笔」独立成一颗玻璃圆钮，不与四个页面入口同槽位：
+      // 右侧留出 16 + 56 + 10 的宽度，让 dock 让位、互不重叠。
+      final bottomMargin = math.max(21.0, MediaQuery.paddingOf(context).bottom);
+      return Stack(
+        clipBehavior: Clip.none,
+        children: [
+          Padding(padding: const EdgeInsets.only(right: 82), child: dock),
+          Positioned(
+            right: 16,
+            bottom: bottomMargin + 3,
+            child: _PrismQuickAddButton(
+              hoursOnly: !tabs.contains(AppTab.ledger),
+              onTap: onQuickAdd,
+            ),
+          ),
+        ],
+      );
+    }
+
     if (!floating) {
       final barColor = AppGlassTokens.overlayFill(
         colors,
@@ -851,6 +902,48 @@ class _BottomNavBar extends StatelessWidget {
       ],
     ),
   );
+}
+
+/// prism_ui 底栏旁独立的快捷记账圆钮。
+class _PrismQuickAddButton extends StatelessWidget {
+  const _PrismQuickAddButton({required this.hoursOnly, required this.onTap});
+
+  final bool hoursOnly;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = pu.Theme.of(context).colorScheme;
+    final label = hoursOnly ? '记工时' : '记一笔';
+    return Tooltip(
+      message: label,
+      child: Semantics(
+        button: true,
+        label: label,
+        child: Pressable(
+          onTap: onTap,
+          shape: Radii.pillShape,
+          pressedScale: 0.94,
+          child: SizedBox.square(
+            dimension: 56,
+            child: pu.LiquidGlass(
+              // 与 NavigationDock 的 _DockSurface 使用同一档 pill 玻璃材质，
+              // 不换 regular（那会让圆钮比底栏更白、更霧）。
+              style: pu.LiquidGlassStyle.pill(scheme),
+              borderRadius: BorderRadius.circular(28),
+              child: Center(
+                child: GlyphIcon(
+                  PrismGlyphs.plus,
+                  size: 26,
+                  color: scheme.primary,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 /// 三种导航布局共用同一快捷入口，纯工时版直接编辑今天的记录。
