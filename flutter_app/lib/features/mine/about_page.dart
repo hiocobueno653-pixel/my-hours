@@ -400,6 +400,14 @@ class _AboutPageState extends ConsumerState<AboutPage>
 
 const List<(String, List<String>)> _changelog = [
   (
+    '1.8.15',
+    [
+      '接入 prism_ui 液态玻璃与 NavigationDock：透镜随指滑动、弹性放大回弹',
+      '「记一笔」独立为右侧玻璃圆钮，与底栏共用同一档 pill 玻璃材质',
+      '引入 prism_ui 0.1.3（GPL-3.0）适配 Flutter 3.47，保留原数据与功能',
+    ],
+  ),
+  (
     '1.8.14',
     [
       '顶栏按钮、弹出菜单、底部导航和新增按钮统一中性玻璃材质与边缘光泽',
