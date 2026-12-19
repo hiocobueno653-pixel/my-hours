@@ -19,7 +19,7 @@ import '../../data/constants.dart';
 import '../../data/dates.dart';
 import '../../data/records.dart';
 import '../../state/timer_controller.dart';
-import '../../ui/widgets.dart';
+import '../../ui/prism_widgets.dart';
 
 // 从后台恢复时，新建组件可能已经错过上一条生命周期通知。
 bool get _initiallyResumed {
@@ -898,46 +898,40 @@ class _PunchInTrackState extends State<PunchInTrack>
                             width: 1.1,
                           ),
                         )
-                      : Radii.pillShape,
+                      : Radii.pillShape.copyWith(
+                          side: BorderSide(
+                            color: topLight.withValues(alpha: 0.55),
+                            width: 0.8,
+                          ),
+                        ),
                   color: fill,
                 ),
-                child: CustomPaint(
-                  foregroundPainter: highContrast
-                      ? null
-                      : CardEdgePainter(
-                          shape: Radii.pillShape,
-                          light: topLight,
-                          shade: Colors.black.withValues(
-                            alpha: 0.15 + t * 0.12,
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    if (!widget.active || idleOpacity > 0)
+                      ExcludeSemantics(
+                        excluding: widget.active,
+                        child: IgnorePointer(
+                          ignoring: !_canStart,
+                          child: Opacity(
+                            opacity: idleOpacity,
+                            child: _buildIdleTrack(colors),
                           ),
                         ),
-                  child: Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      if (!widget.active || idleOpacity > 0)
-                        ExcludeSemantics(
-                          excluding: widget.active,
-                          child: IgnorePointer(
-                            ignoring: !_canStart,
-                            child: Opacity(
-                              opacity: idleOpacity,
-                              child: _buildIdleTrack(colors),
-                            ),
+                      ),
+                    if (widget.active || activeOpacity > 0)
+                      ExcludeSemantics(
+                        excluding: !widget.active,
+                        child: IgnorePointer(
+                          ignoring: !_canControl,
+                          child: Opacity(
+                            opacity: activeOpacity,
+                            child: _buildActiveControls(colors, t),
                           ),
                         ),
-                      if (widget.active || activeOpacity > 0)
-                        ExcludeSemantics(
-                          excluding: !widget.active,
-                          child: IgnorePointer(
-                            ignoring: !_canControl,
-                            child: Opacity(
-                              opacity: activeOpacity,
-                              child: _buildActiveControls(colors, t),
-                            ),
-                          ),
-                        ),
-                    ],
-                  ),
+                      ),
+                  ],
                 ),
               ),
             );

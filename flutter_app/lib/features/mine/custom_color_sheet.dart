@@ -10,7 +10,7 @@ import '../../core/formatters.dart';
 import '../../core/motion.dart';
 import '../../core/theme_tokens.dart';
 import '../../ui/sheet.dart';
-import '../../ui/widgets.dart';
+import '../../ui/prism_widgets.dart';
 
 enum _PaletteMode { grid, spectrum, sliders }
 

@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:prism_ui/prism_ui.dart' as pu;
 
 import '../../core/formatters.dart';
 import '../../core/measure_unit.dart';
@@ -16,10 +17,8 @@ import '../../data/records.dart';
 import '../../platform/export_service.dart';
 import '../../state/app_controller.dart';
 import '../../state/timer_controller.dart';
-import '../../ui/entity_icon.dart';
-import '../../ui/pinned_header.dart';
-import '../../ui/widgets.dart';
 import '../../ui/dialog.dart';
+import '../../ui/prism_widgets.dart';
 
 /// 数据与备份：导出 / 导入 / 迁移对账。
 class BackupPage extends ConsumerStatefulWidget {
@@ -150,7 +149,6 @@ class _BackupPageState extends ConsumerState<BackupPage> {
       try {
         picked = await ExportService.pickBackupText();
       } on BackupParseException catch (error) {
-        // 大小/编码在读取阶段就可能被拒，不能只在 parse 时捕获
         if (mounted) setState(() => _status = '导入失败：${error.message}');
         return;
       } on Object {
@@ -187,12 +185,9 @@ class _BackupPageState extends ConsumerState<BackupPage> {
       try {
         final controller = ref.read(appControllerProvider.notifier);
         if (!await _prepareReplacement(controller) || !mounted) return;
-        // 对账基准必须是「预期终态」而不是备份原文：replaceAll 会顺手对账
-        // （补/删工资账目），拿原文比对必然把正确结果判成不一致。
         final expected = resolveImportedState(parsed);
         final written = controller.replaceAll(parsed);
         if (!mounted) return;
-
         final report = MigrationReport.compare(
           expected: expected,
           actual: ref.read(appControllerProvider),
@@ -296,410 +291,296 @@ class _BackupPageState extends ConsumerState<BackupPage> {
     final categoryCount = ref.watch(
       customCategoriesProvider.select((c) => c.length),
     );
-    return Scaffold(
-      backgroundColor: colors.page,
-      body: AppPageBackground(
-        child: LiquidBackdropScaffold(
-          body: ListView(
-            physics: const BouncingScrollPhysics(
-              parent: AlwaysScrollableScrollPhysics(),
+    final monthLabel = formatMonthLabel(ref.watch(selectedMonthProvider));
+    return PrismPageScaffold(
+      title: _operation ?? '数据与备份',
+      leading: PrismIconAction(
+        glyph: prismGlyphFor(Icons.arrow_back_ios_new_rounded),
+        tooltip: '返回',
+        onPressed: widget.onBack,
+      ),
+      body: PrismPageList(
+        children: [
+          Padding(
+            padding: EdgeInsets.symmetric(
+              horizontal: pu.ListInsets.of(context).margin,
             ),
-            padding: EdgeInsets.only(
-              top: PinnedSubHeader.contentTopPadding(context),
-              bottom: MediaQuery.paddingOf(context).bottom + 36,
-            ),
-            children: [
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: Gaps.lg),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    GlassCard(
-                      radius: Radii.hero,
-                      padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            '当前数据',
-                            style: TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w600,
-                              color: colors.text2,
-                            ),
-                          ),
-                          const SizedBox(height: Gaps.md),
-                          Row(
-                            children: [
-                              _Count(
-                                label: '${context.unit.quantity}记录',
-                                value: recordCount,
-                              ),
-                              if (!kHoursOnly)
-                                _Count(label: '账目', value: entryCount),
-                              _Count(label: '工作', value: workCount),
-                              if (!kHoursOnly)
-                                _Count(label: '自定义分类', value: categoryCount),
-                            ],
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: Gaps.cardGap),
-                    GlassCard(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              LineIconBadge(
-                                icon: Icons.history_rounded,
-                                size: 30,
-                                iconSize: 17,
-                              ),
-                              const SizedBox(width: 10),
-                              Text(
-                                '本机自动快照',
-                                style: TextStyle(
-                                  fontSize: 14,
-                                  fontWeight: FontWeight.w600,
-                                  color: colors.text,
-                                ),
-                              ),
-                              const Spacer(),
-                              if (_snapshots.isNotEmpty)
-                                Text(
-                                  '${_snapshots.length} 份',
-                                  style: TextStyle(
-                                    fontSize: 11,
-                                    color: colors.text3,
-                                  ),
-                                ),
-                            ],
-                          ),
-                          const SizedBox(height: 5),
-                          Text(
-                            '每天首次打开或保存时自动留档，保留最近 7 天；恢复前会再保留当前现场。',
-                            style: TextStyle(
-                              fontSize: 11.5,
-                              height: 1.5,
-                              color: colors.text3,
-                            ),
-                          ),
-                          if (_snapshots.isEmpty)
-                            Padding(
-                              padding: const EdgeInsets.only(top: 10),
-                              child: Text(
-                                '还没有自动快照',
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  color: colors.text2,
-                                ),
-                              ),
-                            )
-                          else
-                            for (
-                              var index = 0;
-                              index < _snapshots.length;
-                              index++
-                            ) ...[
-                              if (index == 0)
-                                const SizedBox(height: 8)
-                              else
-                                Divider(height: 1, color: colors.divider),
-                              Pressable(
-                                shape: Radii.shape(Radii.sm),
-                                pressedScale: 0.98,
-                                onTap: () =>
-                                    _restoreSnapshot(_snapshots[index]),
-                                child: Padding(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 2,
-                                    vertical: 9,
-                                  ),
-                                  child: Row(
-                                    children: [
-                                      Icon(
-                                        Icons.restore_rounded,
-                                        size: 17,
-                                        color: colors.text2,
-                                      ),
-                                      const SizedBox(width: 9),
-                                      Expanded(
-                                        child: Column(
-                                          crossAxisAlignment:
-                                              CrossAxisAlignment.start,
-                                          children: [
-                                            Text(
-                                              _snapshotLabel(_snapshots[index]),
-                                              style: TextStyle(
-                                                fontSize: 12.5,
-                                                fontWeight: FontWeight.w600,
-                                                color: colors.text,
-                                              ),
-                                            ),
-                                            const SizedBox(height: 2),
-                                            Text(
-                                              '本机安全副本 · ${_snapshotSize(_snapshots[index])}',
-                                              style: TextStyle(
-                                                fontSize: TypeScale.micro,
-                                                color: colors.text3,
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                      Icon(
-                                        Icons.chevron_right_rounded,
-                                        size: 18,
-                                        color: colors.text3,
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ),
-                            ],
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: Gaps.cardGap),
-                    GlassCard(
-                      padding: const EdgeInsets.symmetric(vertical: Gaps.xs),
-                      child: Column(
-                        children: [
-                          ListRow(
-                            title: '保存数据备份（JSON）',
-                            subtitle: 'v4 格式，可直接用于本版导入',
-                            leading: LineIconBadge(
-                              icon: Icons.save_alt_rounded,
-                            ),
-                            showChevron: true,
-                            onTap: _exportJson,
-                          ),
-                          Divider(
-                            height: 1,
-                            color: colors.divider,
-                            indent: 64,
-                            endIndent: 16,
-                          ),
-                          ListRow(
-                            title:
-                                '导出 ${formatMonthLabel(ref.watch(selectedMonthProvider))} ${context.unit.quantity}表（CSV）',
-                            subtitle: '含星期、${context.unit.name}、备注与月总计',
-                            leading: LineIconBadge(
-                              icon: Icons.table_rows_rounded,
-                            ),
-                            showChevron: true,
-                            onTap: () => _exportCsv('hours'),
-                          ),
-                          if (!kHoursOnly) ...[
-                            Divider(
-                              height: 1,
-                              color: colors.divider,
-                              indent: 64,
-                              endIndent: 16,
-                            ),
-                            ListRow(
-                              title:
-                                  '导出 ${formatMonthLabel(ref.watch(selectedMonthProvider))} 账本（CSV）',
-                              subtitle: '含类型、分类、金额与月结余',
-                              leading: const LineIconBadge(
-                                icon: Icons.receipt_long_rounded,
-                              ),
-                              showChevron: true,
-                              onTap: () => _exportCsv('ledger'),
-                            ),
-                            Divider(
-                              height: 1,
-                              color: colors.divider,
-                              indent: 64,
-                              endIndent: 16,
-                            ),
-                            ListRow(
-                              title: '导出月度概览（CSV）',
-                              subtitle: '${context.unit.quantity} + 收支 + 分类小计',
-                              leading: const LineIconBadge(
-                                icon: Icons.assessment_outlined,
-                              ),
-                              showChevron: true,
-                              onTap: () => _exportCsv('overview'),
-                            ),
-                          ],
-                          Divider(
-                            height: 1,
-                            color: colors.divider,
-                            indent: 64,
-                            endIndent: 16,
-                          ),
-                          ListRow(
-                            title: '加载备份数据',
-                            subtitle: '导入会替换当前全部数据',
-                            leading: LineIconBadge(
-                              icon: Icons.file_open_rounded,
-                            ),
-                            showChevron: true,
-                            onTap: _import,
-                          ),
-                        ],
-                      ),
-                    ),
-                    if (_status != null) ...[
-                      const SizedBox(height: Gaps.md),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                PrismCard(
+                  padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
                       Text(
-                        _status!,
-                        style: TextStyle(
-                          fontSize: 12.5,
+                        '当前数据',
+                        style: pu.AppTextStyle.subheadline
+                            .of(context, emphasized: true)
+                            .copyWith(color: colors.text2),
+                      ),
+                      const SizedBox(height: 12),
+                      Row(
+                        children: [
+                          _Count(
+                            label: '${context.unit.quantity}记录',
+                            value: recordCount,
+                          ),
+                          if (!kHoursOnly)
+                            _Count(label: '账目', value: entryCount),
+                          _Count(label: '工作', value: workCount),
+                          if (!kHoursOnly)
+                            _Count(label: '自定义分类', value: categoryCount),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 10),
+                PrismCard(
+                  padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          const PrismIconBadge(
+                            icon: Icons.history_rounded,
+                            size: 32,
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              '本机自动快照',
+                              style: pu.AppTextStyle.subheadline.of(
+                                context,
+                                emphasized: true,
+                              ),
+                            ),
+                          ),
+                          if (_snapshots.isNotEmpty)
+                            Text(
+                              '${_snapshots.length} 份',
+                              style: pu.AppTextStyle.caption1
+                                  .of(context)
+                                  .copyWith(color: colors.text3),
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        '每天首次打开或保存时自动留档，保留最近 7 天；恢复前会再保留当前现场。',
+                        style: pu.AppTextStyle.caption1
+                            .of(context)
+                            .copyWith(color: colors.text3, height: 1.5),
+                      ),
+                      if (_snapshots.isEmpty)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 10),
+                          child: Text(
+                            '还没有自动快照',
+                            style: pu.AppTextStyle.caption1
+                                .of(context)
+                                .copyWith(color: colors.text2),
+                          ),
+                        )
+                      else
+                        for (final snapshot in _snapshots)
+                          ListRow(
+                            title: _snapshotLabel(snapshot),
+                            subtitle: '本机安全副本 · ${_snapshotSize(snapshot)}',
+                            leading: const PrismIconBadge(
+                              icon: Icons.restore_rounded,
+                              size: 32,
+                            ),
+                            showChevron: true,
+                            onTap: () => _restoreSnapshot(snapshot),
+                          ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 10),
+                PrismGroupCard(
+                  children: [
+                    ListRow(
+                      title: '保存数据备份（JSON）',
+                      subtitle: 'v4 格式，可直接用于本版导入',
+                      leading: const PrismIconBadge(
+                        icon: Icons.save_alt_rounded,
+                      ),
+                      showChevron: true,
+                      onTap: _exportJson,
+                    ),
+                    ListRow(
+                      title: '导出 $monthLabel ${context.unit.quantity}表（CSV）',
+                      subtitle: '含星期、${context.unit.name}、备注与月总计',
+                      leading: const PrismIconBadge(
+                        icon: Icons.table_rows_rounded,
+                      ),
+                      showChevron: true,
+                      onTap: () => _exportCsv('hours'),
+                    ),
+                    if (!kHoursOnly) ...[
+                      ListRow(
+                        title: '导出 $monthLabel 账本（CSV）',
+                        subtitle: '含类型、分类、金额与月结余',
+                        leading: const PrismIconBadge(
+                          icon: Icons.receipt_long_rounded,
+                        ),
+                        showChevron: true,
+                        onTap: () => _exportCsv('ledger'),
+                      ),
+                      ListRow(
+                        title: '导出月度概览（CSV）',
+                        subtitle: '${context.unit.quantity} + 收支 + 分类小计',
+                        leading: const PrismIconBadge(
+                          icon: Icons.assessment_outlined,
+                        ),
+                        showChevron: true,
+                        onTap: () => _exportCsv('overview'),
+                      ),
+                    ],
+                    ListRow(
+                      title: '加载备份数据',
+                      subtitle: '导入会替换当前全部数据',
+                      leading: const PrismIconBadge(
+                        icon: Icons.file_open_rounded,
+                      ),
+                      showChevron: true,
+                      onTap: _import,
+                    ),
+                  ],
+                ),
+                if (_status != null) ...[
+                  const SizedBox(height: 12),
+                  Text(
+                    _status!,
+                    style: pu.AppTextStyle.footnote
+                        .of(context)
+                        .copyWith(
                           color: _report != null && !_report!.ok
                               ? colors.expense
                               : colors.text2,
                           height: 1.5,
                         ),
-                      ),
-                    ],
-                    if (_report != null) ...[
-                      const SizedBox(height: Gaps.md),
-                      GlassCard(
-                        flat: true,
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              '迁移对账',
-                              style: TextStyle(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w600,
-                                color: colors.text,
-                              ),
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              '对比「备份文件」与「导入后数据」，任一项不一致即需人工核对。',
-                              style: TextStyle(
-                                fontSize: 11.5,
-                                color: colors.text3,
-                                height: 1.5,
-                              ),
-                            ),
-                            const SizedBox(height: Gaps.md),
-                            for (final row in _report!.rows)
-                              Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  vertical: 5,
+                  ),
+                ],
+                if (_report != null) ...[
+                  const SizedBox(height: 10),
+                  PrismCard(
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '迁移对账',
+                          style: pu.AppTextStyle.subheadline.of(
+                            context,
+                            emphasized: true,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          '对比「备份文件」与「导入后数据」，任一项不一致即需人工核对。',
+                          style: pu.AppTextStyle.caption1
+                              .of(context)
+                              .copyWith(color: colors.text3, height: 1.5),
+                        ),
+                        const SizedBox(height: 10),
+                        for (final row in _report!.rows)
+                          Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 5),
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    row.label,
+                                    style: pu.AppTextStyle.caption1
+                                        .of(context)
+                                        .copyWith(color: colors.text2),
+                                  ),
                                 ),
-                                child: Row(
-                                  children: [
-                                    Expanded(
-                                      child: Text(
-                                        row.label,
-                                        style: TextStyle(
-                                          fontSize: 12.5,
-                                          color: colors.text2,
-                                        ),
-                                      ),
-                                    ),
-                                    Text(
-                                      row.expected,
-                                      style: TextStyle(
-                                        fontSize: 12.5,
+                                Text(
+                                  row.expected,
+                                  style: pu.AppTextStyle.caption1
+                                      .of(context)
+                                      .copyWith(
                                         color: colors.text3,
                                         fontFeatures: tabularFigures,
                                       ),
-                                    ),
-                                    Padding(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 6,
-                                      ),
-                                      child: Icon(
-                                        row.ok
-                                            ? Icons.check_rounded
-                                            : Icons.close_rounded,
-                                        size: 15,
-                                        color: row.ok
-                                            ? colors.income
-                                            : colors.expense,
-                                      ),
-                                    ),
-                                    Text(
-                                      row.actual,
-                                      style: TextStyle(
-                                        fontSize: 12.5,
-                                        fontWeight: FontWeight.w600,
+                                ),
+                                Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 6,
+                                  ),
+                                  child: PrismGlyphOrIcon(
+                                    row.ok
+                                        ? Icons.check_rounded
+                                        : Icons.close_rounded,
+                                    size: 15,
+                                    color: row.ok
+                                        ? colors.income
+                                        : colors.expense,
+                                  ),
+                                ),
+                                Text(
+                                  row.actual,
+                                  style: pu.AppTextStyle.caption1
+                                      .of(context, emphasized: true)
+                                      .copyWith(
                                         color: row.ok
                                             ? colors.text
                                             : colors.expense,
                                         fontFeatures: tabularFigures,
                                       ),
-                                    ),
-                                  ],
                                 ),
-                              ),
-                            if (_report!.monthDiffs.isNotEmpty) ...[
-                              const SizedBox(height: Gaps.md),
-                              Text(
-                                '按月份核对（只列出不一致）',
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w600,
-                                  color: colors.expense,
-                                ),
-                              ),
-                              const SizedBox(height: 6),
-                              for (final diff in _report!.monthDiffs)
-                                _MonthDiffBlock(diff: diff),
-                            ],
-                          ],
-                        ),
-                      ),
-                    ],
-                    const SizedBox(height: Gaps.md),
-                    Container(
-                      padding: const EdgeInsets.all(Gaps.lg),
-                      decoration: ShapeDecoration(
-                        color: colors.isDark ? colors.block : colors.inset,
-                        shape: Radii.shape(Radii.md),
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            '迁移说明',
-                            style: TextStyle(
-                              fontSize: 12.5,
-                              fontWeight: FontWeight.w600,
-                              color: colors.text2,
+                              ],
                             ),
+                          ),
+                        if (_report!.monthDiffs.isNotEmpty) ...[
+                          const SizedBox(height: 10),
+                          Text(
+                            '按月份核对（只列出不一致）',
+                            style: pu.AppTextStyle.caption1
+                                .of(context, emphasized: true)
+                                .copyWith(color: colors.expense),
                           ),
                           const SizedBox(height: 6),
-                          Text(
-                            '换机或从旧版迁移时：先在旧版「我的 → 数据与设置 → 保存数据备份」导出 JSON，'
-                            '再回到本页导入。直接卸载旧版会连同浏览器数据一起删除，无法恢复。',
-                            style: TextStyle(
-                              fontSize: 11.5,
-                              color: colors.text3,
-                              height: 1.7,
-                            ),
-                          ),
+                          for (final diff in _report!.monthDiffs)
+                            _MonthDiffBlock(diff: diff),
                         ],
-                      ),
+                      ],
                     ),
-                    const SizedBox(height: Gaps.xxl),
-                  ],
+                  ),
+                ],
+                const SizedBox(height: 10),
+                PrismCard(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        '迁移说明',
+                        style: pu.AppTextStyle.caption1
+                            .of(context, emphasized: true)
+                            .copyWith(color: colors.text2),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        '换机或从旧版迁移时：先在旧版「我的 → 数据与设置 → 保存数据备份」导出 JSON，'
+                        '再回到本页导入。直接卸载旧版会连同应用私有数据一起删除，无法恢复。',
+                        style: pu.AppTextStyle.caption1
+                            .of(context)
+                            .copyWith(color: colors.text3, height: 1.7),
+                      ),
+                    ],
+                  ),
                 ),
-              ),
-            ],
-          ),
-          overlays: [
-            Positioned(
-              top: 0,
-              left: 0,
-              right: 0,
-              child: PinnedSubHeader(
-                title: _operation ?? '数据与备份',
-                onBack: widget.onBack,
-              ),
+                const SizedBox(height: 16),
+              ],
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
@@ -713,21 +594,25 @@ class _Count extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = context.colors;
+    final scheme = pu.Theme.of(context).colorScheme;
     return Expanded(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
             '$value',
-            style: TextStyle(
-              fontSize: 18,
-              fontWeight: FontWeight.w700,
-              color: colors.text,
-              fontFeatures: tabularFigures,
-            ),
+            style: pu.AppTextStyle.title3
+                .of(context, emphasized: true)
+                .copyWith(fontFeatures: tabularFigures),
           ),
-          Text(label, style: TextStyle(fontSize: 11, color: colors.text2)),
+          Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: pu.AppTextStyle.caption1
+                .of(context)
+                .copyWith(color: scheme.onSurfaceVariant),
+          ),
         ],
       ),
     );
@@ -735,13 +620,6 @@ class _Count extends StatelessWidget {
 }
 
 /// 导入对账报告。
-///
-/// 两类校验刻意分开：
-/// - **全局**：条数，以及「工资账目合计 vs 已结算工资合计」——这两个数由
-///   账本与工时记录两条链路各自算出，相等才说明派生关系没断。只比
-///   期望值与实际值（同源）抓不到解析阶段的数据丢失。
-/// - **逐月**：备份覆盖的每个月份都单独核对，不再只看共享月
-///   （否则停在空月份时报告全绿，其它月的差异完全不可见）。
 class MigrationReport {
   const MigrationReport({
     required this.rows,
@@ -750,16 +628,11 @@ class MigrationReport {
   });
 
   final List<MigrationRow> rows;
-
-  /// 只包含「有不一致」的月份。
   final List<MonthDiff> monthDiffs;
-
-  /// 备份里出现过数据的月份数。
   final int monthsChecked;
 
   bool get ok => rows.every((row) => row.ok) && monthDiffs.isEmpty;
 
-  /// 结果文案。不再说「五项全部一致」——口径变了，拒绝过度承诺。
   static String summaryOf(MigrationReport report) {
     if (!report.ok) return '导入完成，但存在不一致，请核对下方差异';
     if (report.monthsChecked == 0) return '导入完成，备份里没有可核对的月份';
@@ -813,7 +686,6 @@ class MigrationReport {
         ),
         if (!hoursOnly) ...[
           row('账目条数', '${expected.entries.length}', '${actual.entries.length}'),
-          // 跨源校验：账本里的工资收入合计，应与记录按结算价算出的合计相等。
           row(
             '工资账目 vs 已结算',
             money(_wageEntriesSum(actual)),
@@ -826,7 +698,6 @@ class MigrationReport {
     );
   }
 
-  /// 备份数据里出现过的月份（`YYYY-MM`），升序。
   static List<String> _monthsIn(AppState state) {
     final months = <String>{};
     for (final record in state.records) {
@@ -838,7 +709,6 @@ class MigrationReport {
     return months.toList()..sort();
   }
 
-  /// 账本里由结算生成（`wage-*`）的收入合计。
   static double _wageEntriesSum(AppState state) {
     var sum = 0.0;
     for (final entry in state.entries) {
@@ -849,7 +719,6 @@ class MigrationReport {
     return roundMoney(sum);
   }
 
-  /// 所有已结算且工资 > 0 的记录按当前口径算出的合计。
   static double _settledPaySum(AppState state) {
     var sum = 0.0;
     for (final record in state.records) {
@@ -862,7 +731,6 @@ class MigrationReport {
   }
 }
 
-/// 单个月份的不一致明细。
 class MonthDiff {
   const MonthDiff({required this.month, required this.rows});
 
@@ -884,7 +752,6 @@ class MigrationRow {
   final bool ok;
 }
 
-/// 单个月份的差异块：只渲染不一致的项，避免整页数字。
 class _MonthDiffBlock extends StatelessWidget {
   const _MonthDiffBlock({required this.diff});
 
@@ -900,11 +767,9 @@ class _MonthDiffBlock extends StatelessWidget {
         children: [
           Text(
             formatMonthLabel(diff.month),
-            style: TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w600,
-              color: colors.text,
-            ),
+            style: pu.AppTextStyle.caption1
+                .of(context, emphasized: true)
+                .copyWith(color: colors.text),
           ),
           for (final row in diff.rows)
             if (!row.ok)
@@ -912,11 +777,9 @@ class _MonthDiffBlock extends StatelessWidget {
                 padding: const EdgeInsets.only(top: 2),
                 child: Text(
                   '${row.label}：${row.expected} → ${row.actual}',
-                  style: TextStyle(
-                    fontSize: 11.5,
-                    color: colors.expense,
-                    height: 1.4,
-                  ),
+                  style: pu.AppTextStyle.caption1
+                      .of(context)
+                      .copyWith(color: colors.expense, height: 1.4),
                 ),
               ),
         ],

@@ -18,7 +18,7 @@ import '../../state/app_controller.dart';
 import '../../ui/entity_icon.dart';
 import '../../ui/sheet.dart';
 import '../../ui/toast.dart';
-import '../../ui/widgets.dart';
+import '../../ui/prism_widgets.dart';
 import '../charts/charts.dart';
 import '../../ui/dialog.dart';
 import '../../core/measure_unit.dart';
@@ -131,11 +131,7 @@ class _WagePanelSheetState extends ConsumerState<WagePanelSheet>
     final workProfiles = ref.watch(workProfilesProvider);
     final controller = ref.read(appControllerProvider.notifier);
     final disable = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
-    final summary = getSettlementSummary(
-      records,
-      widget.month,
-      workProfiles,
-    );
+    final summary = getSettlementSummary(records, widget.month, workProfiles);
     final breakdown = getMonthWorkBreakdown(
       records,
       workProfiles,
@@ -278,10 +274,7 @@ class _WagePanelSheetState extends ConsumerState<WagePanelSheet>
                           ),
                           Text(
                             '${formatHoursValue(row.hours)} ${context.unit.name}',
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: colors.text2,
-                            ),
+                            style: TextStyle(fontSize: 12, color: colors.text2),
                           ),
                         ],
                       ),
@@ -301,7 +294,8 @@ class _WagePanelSheetState extends ConsumerState<WagePanelSheet>
           const SizedBox(height: Gaps.xl),
           _PaydaySettleButton(
             enabled: summary.pending > 0 && !_stamped,
-            settledDone: _stamped || (summary.total > 0 && summary.pending <= 0),
+            settledDone:
+                _stamped || (summary.total > 0 && summary.pending <= 0),
             pendingAmount: summary.pending,
             onTapConfirm: () => unawaited(_confirmTapSettle(summary.pending)),
             onHoldComplete: () => _completePaydaySettle(summary.pending),
@@ -510,12 +504,10 @@ class _PaydaySettleButtonState extends State<_PaydaySettleButton>
                                   begin: Alignment.centerLeft,
                                   end: Alignment.centerRight,
                                   colors: [
-                                    const Color(0xFFE5C17B).withValues(
-                                      alpha: 0.35,
-                                    ),
-                                    const Color(0xFFF3D598).withValues(
-                                      alpha: 0.78,
-                                    ),
+                                    const Color(0xFFE5C17B)
+                                        .withValues(alpha: 0.35),
+                                    const Color(0xFFF3D598)
+                                        .withValues(alpha: 0.78),
                                   ],
                                 ),
                               ),
@@ -589,17 +581,17 @@ class _EtchedSettledStamp extends StatelessWidget {
           borderRadius: BorderRadius.circular(10),
           border: Border.all(color: _gold.withValues(alpha: 0.85), width: 1.6),
           boxShadow: [
-            BoxShadow(
-              color: _gold.withValues(alpha: 0.22),
-              blurRadius: 10,
-            ),
+            BoxShadow(color: _gold.withValues(alpha: 0.22), blurRadius: 10),
           ],
         ),
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(6),
-            border: Border.all(color: _gold.withValues(alpha: 0.45), width: 0.7),
+            border: Border.all(
+              color: _gold.withValues(alpha: 0.45),
+              width: 0.7,
+            ),
           ),
           child: const Text(
             '已落袋',
@@ -817,99 +809,97 @@ class _WorkManagerSheetState extends ConsumerState<WorkManagerSheet> {
     final workProfiles = ref.watch(workProfilesProvider);
     final settings = maybeWatchSettings(ref);
     Widget buildSheet(BuildContext context) => SheetScaffold(
-        title: kHoursOnly ? '工作类型管理' : '工作与${context.unit.rateName}',
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              kHoursOnly
-                  ? '可维护常用工作类型，点任意一行修改名称与图标。'
-                  : '每条记录会保存当时的${context.unit.rateName}快照；'
-                        '之后改${context.unit.rateName}不影响历史工资。'
-                        '点任意一行可改名称与${context.unit.rateName}。',
-              style: TextStyle(fontSize: 12.5, color: colors.text2, height: 1.6),
+      title: kHoursOnly ? '工作类型管理' : '工作与${context.unit.rateName}',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            kHoursOnly
+                ? '可维护常用工作类型，点任意一行修改名称与图标。'
+                : '每条记录会保存当时的${context.unit.rateName}快照；'
+                      '之后改${context.unit.rateName}不影响历史工资。'
+                      '点任意一行可改名称与${context.unit.rateName}。',
+            style: TextStyle(fontSize: 12.5, color: colors.text2, height: 1.6),
+          ),
+          const SizedBox(height: Gaps.lg),
+          for (final profile in workProfiles)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 4),
+              child: _editingId == profile.id
+                  ? _editBlock(profile, settings)
+                  : _profileRow(profile, settings),
             ),
-            const SizedBox(height: Gaps.lg),
-            for (final profile in workProfiles)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 4),
-                child: _editingId == profile.id
-                    ? _editBlock(profile, settings)
-                    : _profileRow(profile, settings),
-              ),
-            const SizedBox(height: Gaps.xl),
-            Text(
-              '新增工作',
-              style: TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.w600,
-                color: colors.text2,
-              ),
+          const SizedBox(height: Gaps.xl),
+          Text(
+            '新增工作',
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+              color: colors.text2,
             ),
-            const SizedBox(height: Gaps.sm),
-            Row(
-              children: [
-                ValueListenableBuilder<TextEditingValue>(
-                  valueListenable: _name,
-                  builder: (context, value, _) {
-                    final query = value.text.trim();
-                    return Semantics(
-                      button: true,
-                      label: '选择图标',
-                      excludeSemantics: true,
-                      child: Pressable(
-                        onTap: _pickNewIcon,
-                        shape: Radii.pillShape,
-                        pressedScale: 0.94,
-                        child: EntityIcon(
-                          iconKey:
-                              _pendingIcon ??
-                              resolveWorkIconKey(
-                                query.isEmpty ? '工作' : query,
-                              ),
-                          size: 44,
-                          selected: _pendingIcon != null,
-                        ),
+          ),
+          const SizedBox(height: Gaps.sm),
+          Row(
+            children: [
+              ValueListenableBuilder<TextEditingValue>(
+                valueListenable: _name,
+                builder: (context, value, _) {
+                  final query = value.text.trim();
+                  return Semantics(
+                    button: true,
+                    label: '选择图标',
+                    excludeSemantics: true,
+                    child: Pressable(
+                      onTap: _pickNewIcon,
+                      shape: Radii.pillShape,
+                      pressedScale: 0.94,
+                      child: EntityIcon(
+                        iconKey:
+                            _pendingIcon ??
+                            resolveWorkIconKey(query.isEmpty ? '工作' : query),
+                        size: 44,
+                        selected: _pendingIcon != null,
                       ),
-                    );
-                  },
+                    ),
+                  );
+                },
+              ),
+              const SizedBox(width: Gaps.sm),
+              Expanded(
+                flex: 3,
+                child: TextField(
+                  controller: _name,
+                  maxLength: maxWorkNameLength,
+                  decoration: const InputDecoration(
+                    counterText: '',
+                    hintText: '名称',
+                    isDense: true,
+                  ),
                 ),
+              ),
+              if (!kHoursOnly) ...[
                 const SizedBox(width: Gaps.sm),
                 Expanded(
-                  flex: 3,
+                  flex: 2,
                   child: TextField(
-                    controller: _name,
-                    maxLength: maxWorkNameLength,
-                    decoration: const InputDecoration(
-                      counterText: '',
-                      hintText: '名称',
+                    controller: _rate,
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
+                    decoration: InputDecoration(
+                      hintText: context.unit.rateName,
                       isDense: true,
                     ),
                   ),
                 ),
-                if (!kHoursOnly) ...[
-                  const SizedBox(width: Gaps.sm),
-                  Expanded(
-                    flex: 2,
-                    child: TextField(
-                      controller: _rate,
-                      keyboardType: const TextInputType.numberWithOptions(
-                        decimal: true,
-                      ),
-                      decoration: InputDecoration(
-                        hintText: context.unit.rateName,
-                        isDense: true,
-                      ),
-                    ),
-                  ),
-                ],
-                const SizedBox(width: Gaps.sm),
-                GhostButton(label: '添加', onPressed: _add),
               ],
-            ),
-          ],
-        ),
-      );
+              const SizedBox(width: Gaps.sm),
+              GhostButton(label: '添加', onPressed: _add),
+            ],
+          ),
+        ],
+      ),
+    );
     if (settings == null) return buildSheet(context);
     return ListenableBuilder(
       listenable: settings,
@@ -961,7 +951,9 @@ class _WorkManagerSheetState extends ConsumerState<WorkManagerSheet> {
                         : '未设${context.unit.rateName}',
                     style: TextStyle(
                       fontSize: 12.5,
-                      color: profile.hourlyRate > 0 ? colors.text2 : colors.text3,
+                      color: profile.hourlyRate > 0
+                          ? colors.text2
+                          : colors.text3,
                       fontFeatures: tabularFigures,
                     ),
                   ),

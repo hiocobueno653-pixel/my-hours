@@ -24,6 +24,7 @@ import '../core/glass_policy.dart';
 import 'status_bar.dart';
 import 'toast.dart';
 import 'prism_scope.dart';
+import 'prism_kit.dart';
 import '../core/motion.dart';
 import '../core/motion_origin.dart';
 import '../core/theme_tokens.dart';
@@ -767,62 +768,16 @@ class GlassCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = context.colors;
-    if (PrismUiScope.availableOf(context)) {
-      final card = pu.Card(
-        onPressed: onTap,
+    return PrismBridge(
+      child: PrismCard(
+        padding: padding,
         radius: radius,
-        padding: padding.resolve(Directionality.of(context)),
+        onPressed: onTap,
         fill: color,
+        margin: margin,
         child: child,
-      );
-      return margin == null ? card : Padding(padding: margin!, child: card);
-    }
-    final highContrast = MediaQuery.maybeOf(context)?.highContrast ?? false;
-    final base = Radii.shape(radius);
-    final explicitBorder = highContrast || bordered;
-    final shape = explicitBorder
-        ? base.copyWith(
-            side: BorderSide(
-              color: highContrast ? colors.outline : colors.cardBorder,
-              width: highContrast ? 1.2 : 0.9,
-            ),
-          )
-        : base;
-    final resolvedFill = color ?? colors.card;
-    final content = Container(
-      decoration: ShapeDecoration(
-        color: resolvedFill,
-        shape: shape,
-        shadows: flat ? null : context.tokens.paperShadows,
-      ),
-      child: CustomPaint(
-        foregroundPainter: explicitBorder
-            ? null
-            : CardEdgePainter(
-                shape: base,
-                light: colors.isDark
-                    ? Colors.white.withValues(alpha: 0.105)
-                    : Color.lerp(resolvedFill, colors.cardBorder, 0.28)!,
-                shade: colors.isDark
-                    ? Colors.white.withValues(alpha: 0.035)
-                    : Color.alphaBlend(
-                        colors.text.withValues(alpha: 0.095),
-                        resolvedFill,
-                      ),
-              ),
-        child: Padding(padding: padding, child: child),
       ),
     );
-    final wrapped = onTap == null
-        ? content
-        : Pressable(
-            shape: base,
-            pressedScale: 0.985,
-            onTap: onTap!,
-            child: content,
-          );
-    return margin == null ? wrapped : Padding(padding: margin!, child: wrapped);
   }
 }
 

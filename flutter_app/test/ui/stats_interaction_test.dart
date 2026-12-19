@@ -7,7 +7,7 @@ import 'package:my_hours/data/models.dart';
 import 'package:my_hours/features/mine/stats_page.dart';
 import 'package:my_hours/features/mine/year_achievement_card.dart';
 import 'package:my_hours/state/app_controller.dart';
-import 'package:my_hours/ui/widgets.dart';
+import 'package:my_hours/ui/prism_widgets.dart';
 
 // 使用真实统计 provider；测试数据只在内存中，不打开本地存储。
 class _StatsController extends AppController {

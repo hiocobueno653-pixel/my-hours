@@ -7,7 +7,7 @@ import '../../data/dates.dart';
 import '../../data/records.dart';
 import '../../state/app_controller.dart';
 import '../../ui/sheet.dart';
-import '../../ui/widgets.dart';
+import '../../ui/prism_widgets.dart';
 import 'month_view.dart';
 import '../../core/measure_unit.dart';
 

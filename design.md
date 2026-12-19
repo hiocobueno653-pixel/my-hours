@@ -4,6 +4,27 @@ A locked design system for this app. Every page redesign reads this file before
 emitting code. Do not regenerate per page — extend or amend this file when the
 system needs to grow.
 
+## v6 — prism_ui front-end baseline（2026-12）
+
+- **组件基线**：前端以 `flutter_app/third_party/prism_ui` 为唯一视觉组件库；
+  页面只通过 `lib/ui/prism_kit.dart`、`lib/ui/prism_widgets.dart` 组合 prism
+  组件，不再新增自绘卡片、自绘顶栏或新的 `fluid_glass` 依赖。
+- **应用根**：`prism_ui.PrismApp` 提供 Theme、ViewScope、LiquidGlassHost；
+  应用只额外提供 `PrismUiScope` 开关、`LiquidGlassScope` 与中文
+  `UiLocalizations`，避免叠两层玻璃宿主。
+- **材质**：Liquid Glass 仅用于 `NavigationDock`、顶栏浮动胶囊、菜单与弹层；
+  普通内容使用 prism 表面层级。纯色 / 减少动效 / 高对比时关闭玻璃并退回
+  无模糊表面。
+- **遮罩**：顶栏使用 `FloatingHeader` 的页面色多段渐变遮罩，不挂载全宽
+  `BackdropFilter`；底部导航模糊只裁切在胶囊自身轮廓内，胶囊外不铺全宽模糊。
+- **弹层与菜单**：底部弹层走 `prism_ui.showSheet`（拖拽、吸附、键盘让位），
+  锚点菜单走 `PopupAnchor` / `AnchoredPopupRoute` / `PopupMenu`；不再使用
+  旧的 `LiquidFusion` 融合形变。
+- **动效**：保留既有 `LiquidSprings` 与 `Timings` 令牌；prism 组件自带透镜
+  跟随、按压形变与弹性回弹，`MediaQuery.disableAnimations` 下全部跳过。
+- **业务约束**：数据层金额口径、v1–v4 备份兼容、三代备份回退与 6 秒撤销
+  不变；`HOURS_ONLY` 双变体与自定义主题色仍从动态令牌读取。
+
 ## Genre
 
 modern-minimal（工具型 App / 个人数据仪表盘）。

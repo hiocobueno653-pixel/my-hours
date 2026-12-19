@@ -1,6 +1,6 @@
-import 'package:fluid_glass/fluid_glass.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:prism_ui/prism_ui.dart' as pu;
 import 'package:my_hours/core/theme_tokens.dart';
 import 'package:my_hours/features/mine/custom_color_sheet.dart';
 import 'package:my_hours/ui/glass_menu.dart';
@@ -60,7 +60,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('液态水滴玻璃菜单可平滑形变展开并响应选中回调', (tester) async {
+  testWidgets('prism 锚定菜单可展开并响应选中回调', (tester) async {
     await tester.binding.setSurfaceSize(const Size(390, 844));
     addTearDown(() => tester.binding.setSurfaceSize(null));
 
@@ -105,38 +105,27 @@ void main() {
     await tester.tap(find.text('展开菜单'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 110));
-    final openingFusion = tester.widget<LiquidFusion>(
-      find.byType(LiquidFusion),
-    );
-    expect(openingFusion.blobs.length, 2);
-    expect(openingFusion.smoothing, greaterThan(10));
-    await tester.pump(const Duration(milliseconds: 120));
+    expect(find.byType(pu.PopupMenu), findsOneWidget);
+    expect(find.text('柔和'), findsOneWidget);
     await tester.pumpAndSettle();
 
     expect(find.text('柔和'), findsOneWidget);
     await tester.tap(find.text('柔和'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 120));
-    final closingFusion = tester.widget<LiquidFusion>(
-      find.byType(LiquidFusion),
-    );
-    expect(closingFusion.blobs.length, 2);
-    expect(closingFusion.smoothing, greaterThan(8));
     await tester.pumpAndSettle();
 
     expect(picked, '柔和');
     expect(tester.takeException(), isNull);
+    expect(find.byType(pu.PopupMenu), findsNothing);
 
     await tester.tap(find.text('展开菜单'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 125));
-    final opening = tester.widget<LiquidFusion>(find.byType(LiquidFusion));
+    expect(find.byType(pu.PopupMenu), findsOneWidget);
     tester.state<NavigatorState>(find.byType(Navigator)).pop();
-    await tester.pump();
-    final reversing = tester.widget<LiquidFusion>(find.byType(LiquidFusion));
-    expect(reversing.blobs, opening.blobs);
-    expect(reversing.smoothing, opening.smoothing);
     await tester.pumpAndSettle();
-    expect(find.byType(LiquidFusion), findsNothing);
+    expect(find.byType(pu.PopupMenu), findsNothing);
+    expect(tester.takeException(), isNull);
   });
 }

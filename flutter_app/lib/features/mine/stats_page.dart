@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:prism_ui/prism_ui.dart' as pu;
 
 import '../../core/formatters.dart';
 import '../../core/measure_unit.dart';
@@ -14,7 +15,7 @@ import '../../data/profiles.dart';
 import '../../data/stats.dart';
 import '../../state/app_controller.dart';
 import '../../ui/pinned_header.dart';
-import '../../ui/widgets.dart';
+import '../../ui/prism_widgets.dart';
 import '../charts/charts.dart';
 import '../work/budget_panel.dart';
 import 'year_achievement_card.dart';
@@ -1462,13 +1463,7 @@ class _MonthNarrativeCard extends StatelessWidget {
                       ],
                     ),
                     const SizedBox(height: 7),
-                    ProgressBar(
-                      ratio: wishRatio,
-                      color: wishRemaining <= 0
-                          ? colors.income
-                          : colors.primary,
-                      height: 6,
-                    ),
+                    pu.LinearProgressIndicator(value: wishRatio, minHeight: 6),
                     const SizedBox(height: 6),
                     Text(
                       wishRemaining <= 0

@@ -1,11 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:fluid_glass/fluid_glass.dart';
 import 'package:my_hours/core/theme_tokens.dart';
 import 'package:my_hours/data/dates.dart';
 import 'package:my_hours/ui/glass_menu.dart';
 import 'package:my_hours/ui/pinned_header.dart';
-import 'package:my_hours/ui/widgets.dart';
+import 'package:my_hours/ui/prism_widgets.dart';
 
 void main() {
   testWidgets('窄屏大字模式顶栏不溢出', (tester) async {
@@ -80,7 +79,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    final previousMonth = find.bySemanticsLabel('上个月');
+    final previousMonth = find.byTooltip('上个月');
     expect(tester.getSize(previousMonth).width, greaterThanOrEqualTo(44));
     expect(tester.getSize(previousMonth).height, greaterThanOrEqualTo(44));
     expect(
@@ -95,7 +94,7 @@ void main() {
     expect(month, '2026-10');
   });
 
-  testWidgets('顶栏标题随主内容滚动收紧，并始终保留标题语义', (tester) async {
+  testWidgets('顶栏标题随主内容滚动保持语义与可读性', (tester) async {
     await tester.binding.setSurfaceSize(const Size(390, 844));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     final scroll = ScrollController();
@@ -124,8 +123,6 @@ void main() {
     );
     await tester.pump();
 
-    Text title() => tester.widget<Text>(find.text('工时'));
-    final expandedSize = title().style!.fontSize!;
     expect(
       tester.getSemantics(find.text('工时')),
       isSemantics(isHeader: true, label: '工时'),
@@ -134,8 +131,9 @@ void main() {
     await tester.dragFrom(const Offset(195, 420), const Offset(0, -90));
     await tester.pump();
 
-    expect(title().style!.fontSize, lessThan(expandedSize));
+    expect(find.text('工时'), findsOneWidget);
     expect(scroll.offset, greaterThan(0));
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('月份胶囊在当前年省略年份，跨年保留完整年月', (tester) async {
@@ -163,7 +161,7 @@ void main() {
     expect(find.text('$previousYear年${current.month}月'), findsOneWidget);
   });
 
-  testWidgets('顶栏材质覆盖标题行并向下淡出，减少动效时不含模糊层', (tester) async {
+  testWidgets('顶栏仅用页面色渐变遮罩，不挂载全宽高斯模糊', (tester) async {
     await tester.binding.setSurfaceSize(const Size(390, 844));
     addTearDown(() => tester.binding.setSurfaceSize(null));
 
@@ -193,85 +191,24 @@ void main() {
     );
     await tester.pump();
 
-    final chrome = find.byType(HeaderChrome);
-    expect(chrome, findsOneWidget);
+    final header = find.byType(PinnedSubHeader);
+    expect(header, findsOneWidget);
     expect(
-      tester.getSize(chrome).height,
-      PinnedSubHeader.totalHeight(
-            tester.element(find.byType(PinnedSubHeader)),
-          ) +
-          kHeaderVeilTail,
+      find.descendant(of: header, matching: find.byType(BackdropFilter)),
+      findsNothing,
     );
-    // 减少动效档位：顶栏背景层不得挂载任何高斯模糊。
-    for (final forbidden in <Finder>[
-      find.byType(BackdropFilter),
-      find.byType(ProgressiveBlur),
-      find.byType(DrawBackdrop),
-    ]) {
-      expect(find.descendant(of: chrome, matching: forbidden), findsNothing);
-    }
+    expect(
+      tester.getSize(header).height,
+      PinnedSubHeader.totalHeight(tester.element(header)),
+    );
 
     await tester.dragFrom(const Offset(195, 500), const Offset(0, -120));
     await tester.pumpAndSettle();
-    expect(chrome, findsOneWidget);
+    expect(header, findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('顶栏模糊半径恒定且只覆盖标题行', (tester) async {
-    await tester.binding.setSurfaceSize(const Size(390, 844));
-    addTearDown(() => tester.binding.setSurfaceSize(null));
-
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: buildAppTheme(AppColors.light, AppTokens.lightTokens),
-        home: const Scaffold(
-          body: Stack(
-            children: [
-              Positioned(
-                top: 0,
-                left: 0,
-                right: 0,
-                child: HeaderChrome(chromeExtent: 104),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-    await tester.pump();
-
-    final chrome = find.byType(HeaderChrome);
-    expect(tester.getSize(chrome).height, 104 + kHeaderVeilTail);
-
-    // 模糊半径是编译期常量，不随滚动逐帧变化。
-    expect(HeaderChrome.blurSigma, lessThanOrEqualTo(16));
-    final blur = find.descendant(
-      of: chrome,
-      matching: find.byType(BackdropFilter),
-    );
-    if (blur.evaluate().isNotEmpty) {
-      // 模糊只覆盖标题行，绝不向下延伸到尾段。
-      expect(tester.getSize(blur).height, 104);
-    }
-
-    final mask =
-        tester
-                .widget<DecoratedBox>(
-                  find.descendant(
-                    of: chrome,
-                    matching: find.byType(DecoratedBox),
-                  ),
-                )
-                .decoration
-            as BoxDecoration;
-    final linear = mask.gradient! as LinearGradient;
-    expect(linear.colors.last.a, 0.0);
-    expect(linear.stops!.first, 0.0);
-    expect(linear.stops!.last, 1.0);
-    expect(tester.takeException(), isNull);
-  });
-
-  testWidgets('顶栏主列表顶部内边距覆盖渐变遮罩全长', (tester) async {
+  testWidgets('顶栏主列表顶部内边距覆盖标题行与留白', (tester) async {
     await tester.binding.setSurfaceSize(const Size(390, 844));
     addTearDown(() => tester.binding.setSurfaceSize(null));
 
@@ -294,9 +231,7 @@ void main() {
     final topInset = MediaQuery.paddingOf(captured).top;
     expect(
       PinnedHeader.contentTopPadding(captured),
-      greaterThanOrEqualTo(
-        PinnedHeader.totalHeight(captured) + kHeaderVeilTail,
-      ),
+      greaterThanOrEqualTo(PinnedHeader.totalHeight(captured)),
     );
     expect(
       PinnedHeader.contentTopPadding(captured),
@@ -304,50 +239,15 @@ void main() {
     );
     expect(
       PinnedSubHeader.contentTopPadding(captured),
-      greaterThanOrEqualTo(
-        PinnedSubHeader.totalHeight(captured) + kHeaderVeilTail,
-      ),
+      greaterThanOrEqualTo(PinnedSubHeader.totalHeight(captured)),
     );
     expect(
       MorphingSearchHeader.contentTopPadding(captured),
-      greaterThanOrEqualTo(
-        MorphingSearchHeader.totalHeight(captured) + kHeaderVeilTail,
-      ),
+      greaterThanOrEqualTo(MorphingSearchHeader.totalHeight(captured)),
     );
   });
 
-  testWidgets('底部胶囊外围遮罩为纯渐变，不含任何高斯模糊', (tester) async {
-    await tester.binding.setSurfaceSize(const Size(390, 844));
-    addTearDown(() => tester.binding.setSurfaceSize(null));
-
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: buildAppTheme(AppColors.light, AppTokens.lightTokens),
-        home: const Scaffold(
-          body: Align(
-            alignment: Alignment.bottomCenter,
-            child: DockEdgeMask(dockOffset: 14, dockHeight: 60, fadeAbove: 20),
-          ),
-        ),
-      ),
-    );
-    await tester.pump();
-
-    final mask = find.byType(DockEdgeMask);
-    expect(mask, findsOneWidget);
-    expect(tester.getSize(mask).height, 94);
-    expect(
-      find.descendant(of: mask, matching: find.byType(BackdropFilter)),
-      findsNothing,
-    );
-    expect(
-      find.descendant(of: mask, matching: find.byType(ProgressiveBlur)),
-      findsNothing,
-    );
-    expect(tester.takeException(), isNull);
-  });
-
-  testWidgets('顶栏胶囊菜单按钮按住超过一帧后抬手，首次点击即可立刻展开水滴菜单', (tester) async {
+  testWidgets('顶栏胶囊菜单按钮按住超过一帧后抬手，首次点击即可展开菜单', (tester) async {
     await tester.binding.setSurfaceSize(const Size(390, 844));
     addTearDown(() => tester.binding.setSurfaceSize(null));
 
@@ -381,8 +281,6 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    // 模拟真机正常按压（按下停留 40ms 让交互形变推进后再抬手）：
-    // 绝不能因 Transform 切树卸载 Pressable 导致首次点击失效。
     final center = tester.getCenter(find.byTooltip('更多操作'));
     final gesture = await tester.startGesture(center);
     await tester.pump(const Duration(milliseconds: 40));
@@ -420,25 +318,17 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    final trackRect = tester.getRect(find.byType(Segmented<int>));
     await tester.tap(find.text('极致折射'));
     for (var i = 0; i < 12; i++) {
       await tester.pump(const Duration(milliseconds: 25));
-      final positioned = tester.widget<AnimatedPositioned>(
-        find.byType(AnimatedPositioned),
-      );
-      expect(positioned.left!, greaterThanOrEqualTo(0));
-      expect(
-        positioned.left! + positioned.width!,
-        lessThanOrEqualTo(trackRect.width),
-      );
+      expect(tester.takeException(), isNull);
     }
     await tester.pumpAndSettle();
     expect(selected, 2);
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('MorphingSearchHeader 展开与收起走双水滴水平分裂形变且零叠字', (tester) async {
+  testWidgets('MorphingSearchHeader 展开与收起零叠字', (tester) async {
     final controller = TextEditingController();
     addTearDown(controller.dispose);
     var searching = false;
@@ -465,24 +355,12 @@ void main() {
     expect(find.text('账本'), findsOneWidget);
 
     await tester.tap(find.byTooltip('搜索'));
-    await tester.pump();
-    // 中段（~160ms）：双水滴融合拉伸中（搜索胶囊 + 分裂出的关闭圆珠），标题已退净。
-    await tester.pump(const Duration(milliseconds: 160));
-    final openFusion = tester.widget<LiquidFusion>(find.byType(LiquidFusion));
-    expect(openFusion.blobs.length, 2);
-    expect(openFusion.smoothing, greaterThan(10));
-    expect(find.text('账本'), findsNothing);
-
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('header-search-active')), findsOneWidget);
-    expect(find.byType(LiquidFusion), findsNothing);
+    expect(find.text('账本'), findsNothing);
 
     await tester.tap(find.byTooltip('关闭搜索'));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 110));
-    expect(find.byType(LiquidFusion), findsOneWidget);
     await tester.pumpAndSettle();
-
     expect(find.byKey(const ValueKey('header-search-idle')), findsOneWidget);
     expect(find.text('账本'), findsOneWidget);
     expect(tester.takeException(), isNull);

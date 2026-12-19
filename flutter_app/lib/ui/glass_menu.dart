@@ -1,26 +1,18 @@
-/// 液态水滴形变玻璃菜单：
-/// - 从按压锚点弹性展开，沿同一条形变路径收回；
-/// - 支持分组小标题、勾选态、破坏性红项；
-/// - 支持二级折叠子菜单（展开时主菜单轻缩退后，子菜单以独立液态玻璃卡片叠加展开）。
+/// prism_ui 弹出菜单适配：保留业务层熟悉的 GlassMenuAction 语义，
+/// 视觉、锚点生长、返回收拢、子菜单展开全部交给 prism_ui.PopupMenu。
 library;
 
 import 'dart:async';
-import 'dart:math' as math;
-import 'dart:ui' show lerpDouble;
 
-import 'package:fluid_glass/fluid_glass.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
+import 'package:prism_ui/prism_ui.dart' as pu;
 
-import '../core/motion.dart';
-import '../core/glass_policy.dart';
 import '../core/theme_tokens.dart';
-import 'widgets.dart';
+import 'prism_kit.dart';
+import 'prism_widgets.dart';
 
-const double _menuRadius = 20;
-
-/// 液态玻璃菜单项：既兼容扁平动作，也支持分组标题与二级折叠子菜单。
+/// 业务菜单项：兼容扁平动作、分组标题、勾选态与二级子菜单。
 class GlassMenuAction {
   const GlassMenuAction({
     required this.label,
@@ -47,7 +39,25 @@ class GlassMenuAction {
   bool get isSubmenu => children != null && children!.isNotEmpty;
 }
 
-/// 从指定锚点矩形或触控坐标，以 FlClash 液态水滴形变动画展开玻璃菜单。
+List<pu.PopupMenuItem> prismMenuItemsOf(List<GlassMenuAction> items) {
+  return [
+    for (final item in items)
+      pu.PopupMenuItem(
+        label: item.label,
+        subtitle: item.subtitle,
+        glyph: prismGlyphFor(item.icon),
+        danger: item.danger,
+        checked: item.selected ? true : null,
+        section: item.sectionTitle != null || item.dividerBefore
+            ? pu.PopupMenuSection(title: item.sectionTitle)
+            : null,
+        onPressed: item.isSubmenu ? null : item.onSelected,
+        subItems: item.isSubmenu ? prismMenuItemsOf(item.children!) : const [],
+      ),
+  ];
+}
+
+/// 从指定锚点打开 prism 锚定菜单。
 Future<void> showDropletGlassMenu(
   BuildContext context, {
   required List<GlassMenuAction> items,
@@ -59,861 +69,32 @@ Future<void> showDropletGlassMenu(
   if (items.isEmpty || !context.mounted) return;
   final sourceRoute = ModalRoute.of(context);
   if (sourceRoute?.isCurrent == false) return;
-  final overlay = Overlay.maybeOf(context, rootOverlay: true);
   final media = MediaQuery.of(context);
-  final screenSize = overlay != null
-      ? (overlay.context.findRenderObject() as RenderBox?)?.size ?? media.size
-      : media.size;
-  final resolvedAnchor =
+  final anchor =
       anchorRect ??
       (anchorOffset != null
           ? Rect.fromCenter(center: anchorOffset, width: 32, height: 32)
           : Rect.fromCenter(
-              center: Offset(screenSize.width - 40, media.padding.top + 48),
+              center: Offset(media.size.width - 40, media.padding.top + 48),
               width: 42,
               height: 42,
             ));
-  final disable = media.disableAnimations || media.highContrast;
-  final liveBackdrop = OverlayBackdropScope.maybeOf(context);
-
-  final route = _DropletGlassMenuRoute(
-    items: items,
-    anchorRect: resolvedAnchor,
-    panelWidth: panelWidth,
-    preferRightAlign: preferRightAlign,
-    disableAnimations: disable,
-    liveBackdrop: liveBackdrop,
+  final navigator = Navigator.of(context, rootNavigator: true);
+  unawaited(HapticFeedback.selectionClick());
+  final route = pu.AnchoredPopupRoute<void>(
+    barrierLabel: '关闭菜单',
+    anchorOf: () => anchor,
+    placement: preferRightAlign
+        ? pu.PopupPlacement.overAnchorEnd
+        : pu.PopupPlacement.overAnchorStart,
+    builder: (_) => pu.PopupMenu(items: prismMenuItemsOf(items)),
   );
-  final action = await Navigator.of(context, rootNavigator: true).push(route);
-  if (action?.onSelected == null) return;
-  // 必须检查触发按钮所在的页面，而不是退场后已经销毁的菜单。
-  await route.completed;
-  if (context.mounted && sourceRoute?.isCurrent != false) {
-    action!.onSelected!();
-  }
+  await navigator.push<void>(route);
+  if (!context.mounted) return;
+  if (sourceRoute?.isCurrent == false) return;
 }
 
-class _DropletGlassMenuRoute extends PopupRoute<GlassMenuAction> {
-  _DropletGlassMenuRoute({
-    required this.items,
-    required this.anchorRect,
-    required this.panelWidth,
-    required this.preferRightAlign,
-    required this.disableAnimations,
-    this.liveBackdrop,
-  });
-
-  final List<GlassMenuAction> items;
-  final Rect anchorRect;
-  final double panelWidth;
-  final bool preferRightAlign;
-  final bool disableAnimations;
-  final LayerBackdrop? liveBackdrop;
-
-  @override
-  Color? get barrierColor => Colors.transparent;
-
-  @override
-  bool get barrierDismissible => true;
-
-  @override
-  String? get barrierLabel => '关闭菜单';
-
-  @override
-  Duration get transitionDuration =>
-      motionDuration(Timings.panel, disableAnimations: disableAnimations);
-
-  @override
-  Duration get reverseTransitionDuration =>
-      motionDuration(Timings.base, disableAnimations: disableAnimations);
-
-  @override
-  AnimationController createAnimationController() {
-    if (disableAnimations) {
-      return AnimationController(
-        vsync: navigator!,
-        duration: Duration.zero,
-        reverseDuration: Duration.zero,
-      );
-    }
-    // 展开和收起共用进度映射，只调整各自的播放时长。
-    return AnimationController(
-      vsync: navigator!,
-      duration: Timings.panel,
-      reverseDuration: Timings.base,
-    );
-  }
-
-  @override
-  Simulation? createSimulation({required bool forward}) => null;
-
-  @override
-  Widget buildPage(
-    BuildContext context,
-    Animation<double> animation,
-    Animation<double> secondaryAnimation,
-  ) {
-    return _DropletGlassMenuOverlay(
-      animation: animation,
-      items: items,
-      anchorRect: anchorRect,
-      panelWidth: panelWidth,
-      preferRightAlign: preferRightAlign,
-      disableAnimations: disableAnimations,
-      liveBackdrop: liveBackdrop,
-    );
-  }
-}
-
-class _DropletGlassMenuOverlay extends StatefulWidget {
-  const _DropletGlassMenuOverlay({
-    required this.animation,
-    required this.items,
-    required this.anchorRect,
-    required this.panelWidth,
-    required this.preferRightAlign,
-    required this.disableAnimations,
-    this.liveBackdrop,
-  });
-
-  final Animation<double> animation;
-  final List<GlassMenuAction> items;
-  final Rect anchorRect;
-  final double panelWidth;
-  final bool preferRightAlign;
-  final bool disableAnimations;
-  final LayerBackdrop? liveBackdrop;
-
-  @override
-  State<_DropletGlassMenuOverlay> createState() =>
-      _DropletGlassMenuOverlayState();
-}
-
-class _DropletGlassMenuOverlayState extends State<_DropletGlassMenuOverlay> {
-  int? _expandedSubmenuIndex;
-  bool _closing = false;
-  double? _measuredHeight;
-
-  void _closeMenu() {
-    if (_closing || ModalRoute.isCurrentOf(context) != true) return;
-    _closing = true;
-    Navigator.of(context).pop();
-  }
-
-  void _selectAction(GlassMenuAction action) {
-    if (_closing || ModalRoute.isCurrentOf(context) != true) return;
-    _closing = true;
-    HapticFeedback.selectionClick();
-    Navigator.of(context).pop(action);
-  }
-
-  void _onMeasuredHeight(double height) {
-    if (!mounted || height <= 0) return;
-    if (_measuredHeight != null && (_measuredHeight! - height).abs() < 0.5) {
-      return;
-    }
-    setState(() => _measuredHeight = height);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.colors;
-    final media = MediaQuery.of(context);
-    final screen = media.size;
-    final safeTop = media.padding.top + 12;
-    final bottomInset =
-        math.max(media.viewInsets.bottom, media.padding.bottom) + 20;
-    final safeBottom = math.max(safeTop, screen.height - bottomInset);
-    // 首帧视口可能为 0：宽度与高度约束均做安全下界，避免 clamp 抛 ArgumentError。
-    final width = math.min(
-      widget.panelWidth *
-          media.textScaler.scale(13.5).clamp(13.5, 17.55) /
-          13.5,
-      math.max(0.0, screen.width - 40),
-    );
-    final maxPanelH = math.max(
-      0.0,
-      math.min(screen.height * 0.68, safeBottom - safeTop),
-    );
-    final estimatedHeight = _estimateMenuHeight(widget.items)
-        .clamp(math.min(80.0, maxPanelH), maxPanelH)
-        .toDouble();
-    final panelHeight = (_measuredHeight ?? estimatedHeight)
-        .clamp(math.min(48.0, maxPanelH), maxPanelH)
-        .toDouble();
-
-    final openBelow =
-        widget.anchorRect.bottom + 8 + estimatedHeight <= safeBottom ||
-        widget.anchorRect.top - 8 - estimatedHeight < safeTop;
-
-    double left = widget.preferRightAlign
-        ? widget.anchorRect.right - width
-        : widget.anchorRect.left;
-    left = left.clamp(14.0, math.max(14.0, screen.width - width - 14.0));
-
-    final double top = (widget.anchorRect.bottom + 6).clamp(
-      safeTop,
-      math.max(safeTop, safeBottom - panelHeight),
-    );
-    final double bottom = (screen.height - (widget.anchorRect.top - 6)).clamp(
-      bottomInset,
-      math.max(bottomInset, screen.height - safeTop - panelHeight),
-    );
-    final availableHeight = openBelow
-        ? math.min(maxPanelH, math.max(0.0, safeBottom - top))
-        : math.min(maxPanelH, math.max(0.0, screen.height - bottom - safeTop));
-    final resolvedTop = openBelow
-        ? top
-        : math.max(safeTop, screen.height - bottom - panelHeight);
-    final finalRect = Rect.fromLTWH(left, resolvedTop, width, panelHeight);
-    final anchorOnRight = widget.anchorRect.center.dx >= (left + width * 0.5);
-
-    // 锚点水珠几何：圆形按钮以圆起芽，宽胶囊按钮（如配色风格）以原胶囊起芽。
-    final anchorH = widget.anchorRect.height.clamp(30.0, 44.0).toDouble();
-    final anchorW = widget.anchorRect.width > anchorH * 1.25
-        ? widget.anchorRect.width
-              .clamp(anchorH, math.max(anchorH, width))
-              .toDouble()
-        : anchorH;
-    final anchorSide = anchorH;
-    final anchorBaseRect = Rect.fromCenter(
-      center: widget.anchorRect.center,
-      width: anchorW,
-      height: anchorH,
-    );
-
-    final liveBackdrop = widget.liveBackdrop;
-    final hasLiveRefraction = liveBackdrop != null && liveBackdrop.hasSource;
-    final Backdrop fusionBackdrop = hasLiveRefraction
-        ? liveBackdrop
-        : CanvasBackdrop((canvas, size) {
-            canvas.drawRect(Offset.zero & size, Paint()..color = colors.page);
-          });
-    final canUseLiquidFusion =
-        !widget.disableAnimations &&
-        !media.disableAnimations &&
-        !media.highContrast &&
-        !GlassMaterialScope.opaqueOf(context) &&
-        width >= 32 &&
-        panelHeight >= 32;
-
-    final menuBody = RepaintBoundary(
-      child: _MeasureHeight(
-        onHeightChanged: _onMeasuredHeight,
-        child: ConstrainedBox(
-          constraints: BoxConstraints(maxHeight: availableHeight),
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.symmetric(vertical: 5),
-            child: _buildMenuBody(context),
-          ),
-        ),
-      ),
-    );
-
-    return Material(
-      type: MaterialType.transparency,
-      child: Stack(
-        clipBehavior: Clip.none,
-        children: [
-          Positioned.fill(
-            child: GestureDetector(
-              behavior: HitTestBehavior.translucent,
-              onTap: _closeMenu,
-              child: const SizedBox.expand(),
-            ),
-          ),
-          if (!canUseLiquidFusion)
-            Positioned(
-              left: left,
-              top: openBelow ? top : null,
-              bottom: openBelow ? null : bottom,
-              width: width,
-              child: IgnorePointer(
-                ignoring: _closing,
-                child: AnimatedBuilder(
-                  animation: widget.animation,
-                  builder: (context, child) {
-                    final progress = widget.disableAnimations
-                        ? 1.0
-                        : Curves.easeOutCubic.transform(
-                            widget.animation.value.clamp(0.0, 1.0),
-                          );
-                    return Opacity(
-                      opacity: progress,
-                      child: Transform.scale(
-                        scale: 0.90 + 0.10 * progress,
-                        alignment: Alignment(
-                          anchorOnRight ? 1 : -1,
-                          openBelow ? -1 : 1,
-                        ),
-                        child: child,
-                      ),
-                    );
-                  },
-                  child: _DropletMenuSurface(child: menuBody),
-                ),
-              ),
-            )
-          else
-            Positioned.fill(
-              child: AnimatedBuilder(
-                animation: widget.animation,
-                builder: (context, contentChild) {
-                  final raw = widget.animation.value.clamp(0.0, 1.0);
-                  final reversing =
-                      widget.animation.status == AnimationStatus.reverse;
-                  final settled = !reversing && raw == 1.0;
-
-                  // 几何只依赖进度，手势中途退回时可从当前轮廓接着缩回去。
-                  final dropT = Curves.easeOutCubic.transform(
-                    (raw / 0.83).clamp(0.0, 1.0),
-                  );
-                  final bloomT = LiquidSprings.dropletCurve.transform(
-                    ((raw - 0.09) / 0.91).clamp(0.0, 1.0),
-                  );
-                  final settleT = Curves2.out.transform(
-                    ((raw - 0.30) / 0.62).clamp(0.0, 1.0),
-                  );
-
-                  final curW =
-                      lerpDouble(anchorW * 0.88, finalRect.width, bloomT)!
-                          .clamp(
-                            math.min(anchorSide * 0.68, finalRect.width),
-                            math.max(anchorSide * 0.68, finalRect.width * 1.04),
-                          )
-                          .toDouble();
-                  final curH =
-                      lerpDouble(anchorSide * 1.02, finalRect.height, dropT)!
-                          .clamp(
-                            math.min(anchorSide * 0.82, finalRect.height),
-                            math.max(
-                              anchorSide * 0.82,
-                              finalRect.height * 1.04,
-                            ),
-                          )
-                          .toDouble();
-
-                  final double curLeft;
-                  if (anchorOnRight) {
-                    final curRight = lerpDouble(
-                      anchorBaseRect.right,
-                      finalRect.right,
-                      dropT,
-                    )!;
-                    curLeft = curRight - curW;
-                  } else {
-                    curLeft = lerpDouble(
-                      anchorBaseRect.left,
-                      finalRect.left,
-                      dropT,
-                    )!;
-                  }
-
-                  final double curTop;
-                  if (openBelow) {
-                    curTop = lerpDouble(
-                      anchorBaseRect.top + 2.0,
-                      finalRect.top,
-                      dropT,
-                    )!;
-                  } else {
-                    final curBottom = lerpDouble(
-                      anchorBaseRect.bottom - 2.0,
-                      finalRect.bottom,
-                      dropT,
-                    )!;
-                    curTop = curBottom - curH;
-                  }
-
-                  final curPanelRect = Rect.fromLTWH(
-                    curLeft,
-                    curTop,
-                    curW,
-                    curH,
-                  );
-                  final maxCorner = math.min(curW, curH) / 2;
-                  final curRadius = lerpDouble(maxCorner, _menuRadius, settleT)!
-                      .clamp(math.min(_menuRadius, maxCorner), maxCorner)
-                      .toDouble();
-
-                  // 锚点水珠：前期钉在按钮处拉出凹面液态颈部，中后期被菜单角落平滑吞并。
-                  final absorbT = Curves2.out.transform(
-                    ((raw - 0.42) / 0.42).clamp(0.0, 1.0),
-                  );
-                  final anchorWNow = lerpDouble(
-                    anchorW,
-                    anchorSide * 0.52,
-                    absorbT,
-                  )!;
-                  final anchorHNow = lerpDouble(
-                    anchorH,
-                    anchorSide * 0.52,
-                    absorbT,
-                  )!;
-                  final targetAnchorCenter = Offset(
-                    anchorOnRight
-                        ? curPanelRect.right - curRadius
-                        : curPanelRect.left + curRadius,
-                    openBelow
-                        ? curPanelRect.top + curRadius
-                        : curPanelRect.bottom - curRadius,
-                  );
-                  final anchorCenterNow = Offset.lerp(
-                    anchorBaseRect.center,
-                    targetAnchorCenter,
-                    absorbT,
-                  )!;
-                  final curAnchorRect = Rect.fromCenter(
-                    center: anchorCenterNow,
-                    width: anchorWNow,
-                    height: anchorHNow,
-                  );
-
-                  // 凹面液态颈部融合半径：出芽/回吸中段拉满 ~24dp，落定后归 0 保锐利超椭圆。
-                  final neckPhase = ((raw - 0.03) / 0.76).clamp(0.0, 1.0);
-                  final smoothing = settled
-                      ? 0.0
-                      : 24.0 * math.sin(neckPhase * math.pi);
-
-                  final blobs = <LiquidBlob>[
-                    if (!settled && absorbT < 0.96)
-                      LiquidBlob(
-                        curAnchorRect,
-                        radius: math.min(anchorWNow, anchorHNow) / 2,
-                      ),
-                    LiquidBlob(curPanelRect, radius: curRadius),
-                  ];
-
-                  final contentOpacity = Curves.easeOutCubic.transform(
-                    ((raw - 0.24) / 0.58).clamp(0.0, 1.0),
-                  );
-                  final contentScale = lerpDouble(0.92, 1.0, contentOpacity)!;
-
-                  final dropletOpacity = (raw / 0.08).clamp(0.0, 1.0);
-                  final isDark = colors.isDark;
-                  final surfaceColor = AppGlassTokens.chromeFill(colors);
-                  final rimColor = AppGlassTokens.outerStroke(colors);
-
-                  // 水滴落定后共用按钮表面，保持底色、棱边与阴影一致。
-                  if (settled) {
-                    return Stack(
-                      clipBehavior: Clip.none,
-                      children: [
-                        Positioned(
-                          left: finalRect.left,
-                          top: finalRect.top,
-                          width: finalRect.width,
-                          child: IgnorePointer(
-                            ignoring: _closing,
-                            child: _DropletMenuSurface(child: contentChild!),
-                          ),
-                        ),
-                      ],
-                    );
-                  }
-
-                  return Stack(
-                    clipBehavior: Clip.none,
-                    children: [
-                      // 液态水滴玻璃本体（IgnorePointer 保证外侧点遮罩立刻关闭菜单）。
-                      Positioned.fill(
-                        child: IgnorePointer(
-                          child: Opacity(
-                            opacity: dropletOpacity,
-                            child: LiquidFusion(
-                              backdrop: fusionBackdrop,
-                              blobs: blobs,
-                              smoothing: smoothing,
-                              quality: GlassQuality.liquid,
-                              surfaceColor: surfaceColor,
-                              saturation: hasLiveRefraction ? 1.22 : 1.0,
-                              blurRadius: hasLiveRefraction
-                                  ? AppGlassTokens.chromeBlur
-                                  : 0.0,
-                              refractionHeight: hasLiveRefraction ? 14.0 : 0.0,
-                              refractionAmount: hasLiveRefraction ? 24.0 : 0.0,
-                              rimColor: rimColor,
-                              rimWidth: 0.85,
-                              shadowColor: Colors.black.withValues(
-                                alpha: isDark ? 0.24 : 0.045,
-                              ),
-                              shadowOffset: const Offset(0, 5),
-                              shadowBlur: 16,
-                            ),
-                          ),
-                        ),
-                      ),
-                      // 淡入前完成内容测量，避免尺寸校准出现在可见帧里。
-                      Positioned.fromRect(
-                        rect: settled ? finalRect : curPanelRect,
-                        child: IgnorePointer(
-                          ignoring:
-                              reversing || _closing || contentOpacity == 0,
-                          child: ClipRRect(
-                            borderRadius: BorderRadius.circular(curRadius),
-                            child: OverflowBox(
-                              alignment: Alignment(
-                                anchorOnRight ? 1.0 : -1.0,
-                                openBelow ? -1.0 : 1.0,
-                              ),
-                              minWidth: finalRect.width,
-                              maxWidth: finalRect.width,
-                              minHeight: 0,
-                              maxHeight: availableHeight,
-                              child: Opacity(
-                                opacity: contentOpacity,
-                                child: Transform.scale(
-                                  scale: contentScale,
-                                  alignment: Alignment(
-                                    anchorOnRight ? 0.85 : -0.85,
-                                    openBelow ? -0.85 : 0.85,
-                                  ),
-                                  child: contentChild,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                  );
-                },
-                child: menuBody,
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildMenuBody(BuildContext context) {
-    final colors = context.colors;
-    final hasExpanded = _expandedSubmenuIndex != null;
-    final disable = widget.disableAnimations;
-
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        for (var i = 0; i < widget.items.length; i++) ...[
-          if (widget.items[i].dividerBefore && i > 0)
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-              child: Divider(height: 1, thickness: 0.6, color: colors.divider),
-            ),
-          if (widget.items[i].sectionTitle != null)
-            AnimatedOpacity(
-              duration: motionDuration(
-                Timings.micro,
-                disableAnimations: disable,
-              ),
-              opacity: hasExpanded && _expandedSubmenuIndex != i ? 0.72 : 1.0,
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(14, 5, 14, 3),
-                child: Text(
-                  widget.items[i].sectionTitle!,
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w500,
-                    color: colors.text3,
-                  ),
-                ),
-              ),
-            ),
-          if (widget.items[i].isSubmenu)
-            _AccordionSubmenuItem(
-              action: widget.items[i],
-              expanded: _expandedSubmenuIndex == i,
-              dimmed: hasExpanded && _expandedSubmenuIndex != i,
-              disableAnimations: disable,
-              onToggle: () {
-                HapticFeedback.selectionClick();
-                setState(() {
-                  _expandedSubmenuIndex = _expandedSubmenuIndex == i ? null : i;
-                });
-              },
-              onSelectChild: _selectAction,
-            )
-          else
-            AnimatedOpacity(
-              duration: motionDuration(
-                Timings.micro,
-                disableAnimations: disable,
-              ),
-              opacity: hasExpanded ? 0.72 : 1.0,
-              child: _GlassMenuRow(
-                action: widget.items[i],
-                onTap: () => _selectAction(widget.items[i]),
-              ),
-            ),
-        ],
-      ],
-    );
-  }
-
-  double _estimateMenuHeight(List<GlassMenuAction> items) {
-    var total = 10.0;
-    for (final item in items) {
-      if (item.dividerBefore) total += 9;
-      if (item.sectionTitle != null) total += 20;
-      total += item.subtitle != null ? 50 : 46;
-    }
-    return total;
-  }
-}
-
-/// 轻量高度测量包装：让水滴玻璃场与真实菜单内容（含二级子菜单展开）始终像素对齐。
-class _MeasureHeight extends SingleChildRenderObjectWidget {
-  const _MeasureHeight({required this.onHeightChanged, super.child});
-
-  final ValueChanged<double> onHeightChanged;
-
-  @override
-  RenderObject createRenderObject(BuildContext context) =>
-      _RenderMeasureHeight(onHeightChanged);
-
-  @override
-  void updateRenderObject(
-    BuildContext context,
-    _RenderMeasureHeight renderObject,
-  ) {
-    renderObject.onHeightChanged = onHeightChanged;
-  }
-}
-
-class _RenderMeasureHeight extends RenderProxyBox {
-  _RenderMeasureHeight(this.onHeightChanged);
-
-  ValueChanged<double> onHeightChanged;
-  double? _lastHeight;
-
-  @override
-  void performLayout() {
-    super.performLayout();
-    final h = size.height;
-    if (_lastHeight == null || (h - _lastHeight!).abs() >= 0.5) {
-      _lastHeight = h;
-      WidgetsBinding.instance.addPostFrameCallback((_) => onHeightChanged(h));
-    }
-  }
-}
-
-class _DropletMenuSurface extends StatelessWidget {
-  const _DropletMenuSurface({required this.child});
-
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    return LiquidGlassSurface(
-      radius: _menuRadius,
-      refract: false,
-      child: child,
-    );
-  }
-}
-
-class _GlassMenuRow extends StatelessWidget {
-  const _GlassMenuRow({
-    required this.action,
-    required this.onTap,
-    this.trailingOverride,
-  });
-
-  final GlassMenuAction action;
-  final VoidCallback onTap;
-  final Widget? trailingOverride;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.colors;
-    final fg = action.danger
-        ? colors.expense
-        : action.selected
-        ? colors.primary
-        : colors.text;
-    final iconColor = action.danger
-        ? colors.expense
-        : action.selected
-        ? colors.primary
-        : colors.text2;
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-      child: Pressable(
-        onTap: onTap,
-        shape: Radii.shape(10),
-        pressedScale: 0.98,
-        child: Container(
-          constraints: const BoxConstraints(minHeight: 44),
-          padding: EdgeInsets.symmetric(
-            horizontal: 10,
-            vertical: action.subtitle != null ? 7 : 6,
-          ),
-          child: Row(
-            children: [
-              if (action.icon != null) ...[
-                Icon(action.icon, size: 17, color: iconColor),
-                const SizedBox(width: 9),
-              ],
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      action.label,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 13.5,
-                        fontWeight: action.selected
-                            ? FontWeight.w600
-                            : FontWeight.w500,
-                        color: fg,
-                      ),
-                    ),
-                    if (action.subtitle != null) ...[
-                      const SizedBox(height: 2),
-                      Text(
-                        action.subtitle!,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(fontSize: 11, color: colors.text3),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-              if (trailingOverride != null)
-                trailingOverride!
-              else if (action.selected)
-                Icon(Icons.check_rounded, size: 16, color: colors.primary),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// FlClash 二级折叠子菜单卡：展开时以独立亮面玻璃卡片叠加，箭头旋转为向下。
-class _AccordionSubmenuItem extends StatelessWidget {
-  const _AccordionSubmenuItem({
-    required this.action,
-    required this.expanded,
-    required this.dimmed,
-    required this.disableAnimations,
-    required this.onToggle,
-    required this.onSelectChild,
-  });
-
-  final GlassMenuAction action;
-  final bool expanded;
-  final bool dimmed;
-  final bool disableAnimations;
-  final VoidCallback onToggle;
-  final ValueChanged<GlassMenuAction> onSelectChild;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.colors;
-    final duration = motionDuration(
-      Timings.base,
-      disableAnimations: disableAnimations,
-    );
-
-    return AnimatedOpacity(
-      duration: duration,
-      opacity: dimmed ? 0.42 : 1.0,
-      child: AnimatedContainer(
-        duration: duration,
-        curve: Curves2.out,
-        margin: expanded
-            ? const EdgeInsets.symmetric(horizontal: 6, vertical: 3)
-            : EdgeInsets.zero,
-        decoration: ShapeDecoration(
-          // 展开态内嵌浅底块、收起态透明同形，确保过渡平滑不硬切。
-          color: expanded
-              ? colors.block.withValues(alpha: colors.isDark ? 0.85 : 0.65)
-              : Colors.transparent,
-          shape: Radii.shape(12),
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            _GlassMenuRow(
-              action: action,
-              onTap: onToggle,
-              trailingOverride: AnimatedRotation(
-                turns: expanded ? 0.25 : 0.0,
-                duration: duration,
-                curve: Curves2.out,
-                child: Icon(
-                  Icons.chevron_right_rounded,
-                  size: 19,
-                  color: colors.text3,
-                ),
-              ),
-            ),
-            MotionSize(
-              duration: duration,
-              curve: Curves2.out,
-              alignment: Alignment.topCenter,
-              child: expanded
-                  ? Padding(
-                      padding: const EdgeInsets.only(bottom: 6),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Padding(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 14,
-                              vertical: 4,
-                            ),
-                            child: Divider(
-                              height: 1,
-                              thickness: 0.7,
-                              color: colors.divider,
-                            ),
-                          ),
-                          for (final child in action.children!) ...[
-                            if (child.sectionTitle != null)
-                              Padding(
-                                padding: const EdgeInsets.fromLTRB(
-                                  18,
-                                  4,
-                                  18,
-                                  2,
-                                ),
-                                child: Text(
-                                  child.sectionTitle!,
-                                  style: TextStyle(
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w600,
-                                    color: colors.text3,
-                                  ),
-                                ),
-                              ),
-                            _GlassMenuRow(
-                              action: child,
-                              onTap: () => onSelectChild(child),
-                            ),
-                          ],
-                        ],
-                      ),
-                    )
-                  : const SizedBox.shrink(),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-/// 单选项液态水滴下拉菜单（如主题页的配色风格 `鲜明 ⇕`）。
+/// 单选项下拉按钮：prism 锚点菜单 + 清晰的上下双向箭头。
 class GlassSelectMenu<T> extends StatelessWidget {
   const GlassSelectMenu({
     super.key,
@@ -930,79 +111,59 @@ class GlassSelectMenu<T> extends StatelessWidget {
   final ValueChanged<T> onChanged;
   final double panelWidth;
 
-  void _open(BuildContext context) {
-    final box = context.findRenderObject() as RenderBox?;
-    final rect = box == null ? null : box.localToGlobal(Offset.zero) & box.size;
-    HapticFeedback.selectionClick();
-    unawaited(
-      showDropletGlassMenu(
-        context,
-        anchorRect: rect,
-        panelWidth: panelWidth,
-        preferRightAlign: true,
-        items: [
-          for (final value in values)
-            GlassMenuAction(
-              label: labelOf(value),
-              selected: value == selected,
-              onSelected: value == selected ? null : () => onChanged(value),
-            ),
-        ],
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
-    final colors = context.colors;
-    return Builder(
-      builder: (anchorContext) => RepaintBoundary(
-        child: Semantics(
+    final scheme = pu.Theme.of(context).colorScheme;
+    return PrismBridge(
+      child: pu.PopupAnchor(
+        placement: pu.PopupPlacement.overAnchorEnd,
+        targetBuilder: (open) => Semantics(
           button: true,
           label: '${labelOf(selected)}，展开选项',
-          onTap: () => _open(anchorContext),
-          excludeSemantics: true,
-          child: Pressable(
-            onTap: () => _open(anchorContext),
-            haptic: false,
-            shape: Radii.pillShape,
-            pressedScale: 0.955,
-            child: LiquidGlassSurface(
-              refract: false,
-              padding: const EdgeInsets.fromLTRB(14, 6, 10, 6),
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(minHeight: 24),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      labelOf(selected),
-                      maxLines: 1,
-                      style: TextStyle(
-                        fontSize: 13.5,
-                        fontWeight: FontWeight.w600,
-                        color: colors.text,
-                      ),
-                    ),
-                    const SizedBox(width: 6),
-                    Icon(
-                      Icons.unfold_more_rounded,
-                      size: 16.5,
-                      color: colors.text2,
-                    ),
-                  ],
+          child: pu.Card(
+            radius: pu.AppCorner.full,
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+            fill: context.colors.isDark
+                ? scheme.surfaceContainerHigh
+                : scheme.surfaceBright,
+            onPressed: open,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  labelOf(selected),
+                  maxLines: 1,
+                  style: pu.AppTextStyle.subheadline
+                      .of(context, emphasized: true)
+                      .copyWith(color: scheme.onSurface),
                 ),
-              ),
+                const SizedBox(width: 6),
+                PrismGlyphOrIcon(
+                  Icons.unfold_more_rounded,
+                  size: 17,
+                  color: scheme.onSurfaceVariant,
+                ),
+              ],
             ),
           ),
+        ),
+        popupBuilder: (_) => pu.PopupMenu(
+          items: [
+            for (final value in values)
+              pu.PopupMenuItem(
+                label: labelOf(value),
+                checked: value == selected ? true : null,
+                onPressed: value == selected ? null : () => onChanged(value),
+              ),
+          ],
         ),
       ),
     );
   }
 }
 
-/// 顶栏悬浮圆形液态玻璃菜单按钮：点击以水滴形变展开玻璃菜单。
-class GlassMenuButton extends StatelessWidget {
+/// 顶栏更多操作：prism 原生锚点弹出菜单。
+class GlassMenuButton extends StatefulWidget {
   const GlassMenuButton({
     super.key,
     required this.items,
@@ -1018,47 +179,65 @@ class GlassMenuButton extends StatelessWidget {
   final double panelWidth;
   final bool clustered;
 
-  void _open(BuildContext context) {
-    final box = context.findRenderObject() as RenderBox?;
-    final rect = box == null ? null : box.localToGlobal(Offset.zero) & box.size;
-    HapticFeedback.selectionClick();
-    unawaited(
-      showDropletGlassMenu(
-        context,
-        anchorRect: rect,
-        panelWidth: panelWidth,
-        preferRightAlign: true,
-        items: items,
-      ),
-    );
+  @override
+  State<GlassMenuButton> createState() => _GlassMenuButtonState();
+}
+
+class _GlassMenuButtonState extends State<GlassMenuButton> {
+  bool _alive = true;
+
+  @override
+  void dispose() {
+    _alive = false;
+    super.dispose();
+  }
+
+  List<GlassMenuAction> _guardItems(List<GlassMenuAction> items) {
+    return [
+      for (final item in items)
+        GlassMenuAction(
+          label: item.label,
+          icon: item.icon,
+          subtitle: item.subtitle,
+          danger: item.danger,
+          selected: item.selected,
+          dividerBefore: item.dividerBefore,
+          sectionTitle: item.sectionTitle,
+          children: item.children == null ? null : _guardItems(item.children!),
+          onSelected: item.onSelected == null
+              ? null
+              : () {
+                  if (_alive) item.onSelected!();
+                },
+        ),
+    ];
   }
 
   @override
   Widget build(BuildContext context) {
-    return Builder(
-      builder: (anchorContext) => clustered
-          ? GlassGroupIconAction(
-              icon: icon,
-              tooltip: tooltip,
-              onTap: () => _open(anchorContext),
-            )
-          : GlassIconButton(
-              icon: icon,
-              tooltip: tooltip,
-              onTap: () => _open(anchorContext),
-            ),
+    return PrismBridge(
+      child: pu.PopupAnchor(
+        placement: pu.PopupPlacement.overAnchorEnd,
+        targetBuilder: (open) => PrismIconAction(
+          icon: widget.icon,
+          tooltip: widget.tooltip,
+          onPressed: open,
+        ),
+        popupBuilder: (_) =>
+            pu.PopupMenu(items: prismMenuItemsOf(_guardItems(widget.items))),
+      ),
     );
   }
 }
 
-/// 长按任意列表项/卡片，从手指触控坐标直接以液态水滴形态绽放上下文菜单（对应 FlClash 长按卡片交互）。
+/// 长按上下文菜单：prism 锚定菜单 + 轻量按压高亮。
 class LiquidContextMenuRegion extends StatefulWidget {
   const LiquidContextMenuRegion({
     super.key,
     required this.itemsBuilder,
     required this.child,
     this.panelWidth = 188,
-    this.highlightRadius = Radii.card,
+    this.highlightRadius = pu.AppCorner.md,
   });
 
   final List<GlassMenuAction> Function() itemsBuilder;
@@ -1071,60 +250,14 @@ class LiquidContextMenuRegion extends StatefulWidget {
       _LiquidContextMenuRegionState();
 }
 
-class _LiquidContextMenuRegionState extends State<LiquidContextMenuRegion>
-    with SingleTickerProviderStateMixin {
-  static const Animation<double> _fullHighlight =
-      AlwaysStoppedAnimation<double>(1.0);
-
+class _LiquidContextMenuRegionState extends State<LiquidContextMenuRegion> {
   bool _highlighted = false;
-  AnimationController? _controller;
-  CurvedAnimation? _curved;
-
-  AnimationController _ensureController() {
-    final existing = _controller;
-    if (existing != null) return existing;
-    final controller = AnimationController(vsync: this, duration: Timings.micro)
-      ..addStatusListener(_handleStatus);
-    _curved = CurvedAnimation(parent: controller, curve: Curves2.soft);
-    _controller = controller;
-    return controller;
-  }
-
-  void _handleStatus(AnimationStatus status) {
-    if (status == AnimationStatus.dismissed && !_highlighted && mounted) {
-      setState(() {});
-    }
-  }
-
-  void _setHighlighted(bool next) {
-    if (_highlighted == next) return;
-    _highlighted = next;
-    final disable = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
-    if (disable) {
-      if (mounted) setState(() {});
-      return;
-    }
-    final controller = _ensureController();
-    if (next) {
-      controller.forward();
-      if (mounted) setState(() {});
-    } else {
-      controller.reverse();
-    }
-  }
-
-  @override
-  void dispose() {
-    _curved?.dispose();
-    _controller?.dispose();
-    super.dispose();
-  }
 
   Future<void> _handleLongPress(LongPressStartDetails details) async {
     final items = widget.itemsBuilder();
     if (items.isEmpty) return;
     unawaited(HapticFeedback.mediumImpact());
-    _setHighlighted(true);
+    setState(() => _highlighted = true);
     try {
       await showDropletGlassMenu(
         context,
@@ -1135,63 +268,29 @@ class _LiquidContextMenuRegionState extends State<LiquidContextMenuRegion>
         items: items,
       );
     } finally {
-      if (mounted) _setHighlighted(false);
+      if (mounted) setState(() => _highlighted = false);
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    final colors = context.colors;
-    final disable = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
-    final showHighlight =
-        _highlighted ||
-        (!disable && _controller != null && _controller!.value > 0);
+    final scheme = pu.Theme.of(context).colorScheme;
     return GestureDetector(
       onLongPressStart: _handleLongPress,
-      child: CustomPaint(
-        foregroundPainter: showHighlight
-            ? _ContextHighlightPainter(
-                shape: Radii.shape(widget.highlightRadius),
-                color: colors.text,
-                maxAlpha: colors.isDark ? 0.14 : 0.08,
-                progress: disable || _curved == null
-                    ? _fullHighlight
-                    : _curved!,
-              )
-            : null,
-        child: widget.child,
+      child: AnimatedScale(
+        scale: _highlighted ? 0.985 : 1,
+        duration: const Duration(milliseconds: 160),
+        curve: Curves.easeOutCubic,
+        child: DecoratedBox(
+          decoration: ShapeDecoration(
+            color: _highlighted
+                ? scheme.onSurface.withValues(alpha: 0.06)
+                : Colors.transparent,
+            shape: pu.AppShape.all(widget.highlightRadius),
+          ),
+          child: widget.child,
+        ),
       ),
     );
   }
-}
-
-class _ContextHighlightPainter extends CustomPainter {
-  _ContextHighlightPainter({
-    required this.shape,
-    required this.color,
-    required this.maxAlpha,
-    required this.progress,
-  }) : super(repaint: progress);
-
-  final ShapeBorder shape;
-  final Color color;
-  final double maxAlpha;
-  final Animation<double> progress;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final alpha = (maxAlpha * progress.value).clamp(0.0, 1.0);
-    if (alpha <= 0.001) return;
-    canvas.drawPath(
-      shape.getOuterPath(Offset.zero & size),
-      Paint()..color = color.withValues(alpha: alpha),
-    );
-  }
-
-  @override
-  bool shouldRepaint(_ContextHighlightPainter old) =>
-      old.shape != shape ||
-      old.color != color ||
-      old.maxAlpha != maxAlpha ||
-      old.progress != progress;
 }

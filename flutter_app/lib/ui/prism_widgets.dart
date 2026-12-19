@@ -1,0 +1,1154 @@
+/// 时页的 prism_ui 前端基础组件。
+///
+/// 旧的 fluid_glass / 自绘顶栏与卡片不再参与新页面；本文件提供与页面
+/// 语义对齐的 prism 包装，页面层只组合这些组件与 [PrismPageScaffold]。
+library;
+
+import 'dart:async';
+import 'dart:math' as math;
+
+import 'package:flutter/material.dart' show Colors, IconData, Icons;
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
+import 'package:prism_ui/prism_ui.dart' as pu;
+
+import '../core/formatters.dart';
+import '../core/motion.dart';
+import '../core/theme_tokens.dart';
+import '../data/dates.dart';
+import 'prism_kit.dart';
+import 'status_bar.dart';
+import 'toast.dart';
+
+export 'prism_kit.dart';
+
+/// prism 页面容器：正文铺满页面，顶栏等浮层由 [overlays] 叠在上方。
+class LiquidBackdropScaffold extends StatelessWidget {
+  const LiquidBackdropScaffold({
+    super.key,
+    required this.body,
+    required this.overlays,
+  });
+
+  final Widget body;
+  final List<Widget> overlays;
+
+  @override
+  Widget build(BuildContext context) {
+    return PrismBridge(
+      child: ColoredBox(
+        color: context.colors.page,
+        child: Stack(
+          clipBehavior: Clip.none,
+          children: [
+            Positioned.fill(child: body),
+            ...overlays,
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// prism 页面内容卡。
+class GlassCard extends StatelessWidget {
+  const GlassCard({
+    super.key,
+    required this.child,
+    this.padding = const EdgeInsets.all(16),
+    this.radius = pu.AppCorner.listGroup,
+    this.onTap,
+    this.margin,
+    this.bordered = false,
+    this.flat = false,
+    this.color,
+  });
+
+  final Widget child;
+  final EdgeInsetsGeometry padding;
+  final double radius;
+  final VoidCallback? onTap;
+  final EdgeInsetsGeometry? margin;
+  final bool bordered;
+  final bool flat;
+  final Color? color;
+
+  @override
+  Widget build(BuildContext context) {
+    return PrismCard(
+      padding: padding,
+      radius: radius,
+      onPressed: onTap,
+      fill: color,
+      margin: margin,
+      child: child,
+    );
+  }
+}
+
+/// 通用可按压区域：prism 状态覆盖层 + 轻量缩放与触感。
+class Pressable extends StatefulWidget {
+  const Pressable({
+    super.key,
+    required this.child,
+    this.onTap,
+    this.haptic = true,
+    this.shape,
+    this.radius = 12,
+    this.pressedScale = 1,
+  });
+
+  final Widget child;
+  final VoidCallback? onTap;
+  final bool haptic;
+  final ShapeBorder? shape;
+  final double radius;
+  final double pressedScale;
+
+  @override
+  State<Pressable> createState() => _PressableState();
+}
+
+class _PressableState extends State<Pressable> {
+  bool _pressed = false;
+
+  void _setPressed(bool value) {
+    if (_pressed == value || !mounted) return;
+    setState(() => _pressed = value);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final disable = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    final scale = _pressed && !disable ? widget.pressedScale : 1.0;
+    return AnimatedScale(
+      scale: scale,
+      duration: disable ? Duration.zero : const Duration(milliseconds: 160),
+      curve: Curves.easeOutCubic,
+      child: pu.PressRegion(
+        onTap: widget.onTap == null
+            ? null
+            : () {
+                if (widget.haptic) HapticFeedback.selectionClick();
+                widget.onTap!();
+              },
+        onPressChange: _setPressed,
+        shape: widget.shape ?? pu.AppShape.all(widget.radius),
+        overlay: pu.PressRegion.pressOverlay,
+        child: widget.child,
+      ),
+    );
+  }
+}
+
+/// 数字滚动文本：数值变化时按终值精度量化插值，避免闪现假小数。
+class AnimatedNumericText extends StatefulWidget {
+  const AnimatedNumericText({
+    super.key,
+    required this.value,
+    required this.formatter,
+    this.style,
+    this.textAlign,
+    this.maxLines = 1,
+    this.softWrap = false,
+    this.duration = const Duration(milliseconds: 320),
+    this.curve,
+  });
+
+  final num value;
+  final String Function(num value) formatter;
+  final TextStyle? style;
+  final TextAlign? textAlign;
+  final int? maxLines;
+  final bool softWrap;
+  final Duration duration;
+  final Curve? curve;
+
+  @override
+  State<AnimatedNumericText> createState() => _AnimatedNumericTextState();
+}
+
+class _AnimatedNumericTextState extends State<AnimatedNumericText>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller = AnimationController(
+    vsync: this,
+    duration: widget.duration,
+    value: 1,
+  );
+  late double _from = widget.value.toDouble();
+  late double _to = widget.value.toDouble();
+  late double _shown = _to;
+
+  @override
+  void didUpdateWidget(covariant AnimatedNumericText oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.value == widget.value) return;
+    final disable = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    _controller.duration = motionDuration(
+      widget.duration,
+      disableAnimations: disable,
+    );
+    setState(() {
+      _from = _shown;
+      _to = widget.value.toDouble();
+    });
+    if (disable) {
+      _controller.value = 1;
+    } else {
+      _controller.forward(from: 0);
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  double _quantize(double value) {
+    final integral =
+        _from == _from.roundToDouble() && _to == _to.roundToDouble();
+    if (integral) return value.roundToDouble();
+    final match = RegExp(r'\.(\d+)').firstMatch(widget.formatter(_to));
+    final decimals = (match?.group(1)?.length ?? 0).clamp(0, 6);
+    if (decimals == 0) return value.roundToDouble();
+    final factor = math.pow(10, decimals).toDouble();
+    return (value * factor).round() / factor;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final resolved = (widget.style ?? DefaultTextStyle.of(context).style)
+        .copyWith(fontFeatures: tabularFigures);
+    return AnimatedBuilder(
+      animation: _controller,
+      builder: (context, _) {
+        final disable = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+        final t = (widget.curve ?? Curves.easeOutCubic).transform(
+          _controller.value,
+        );
+        final raw = _from + (_to - _from) * t;
+        _shown = _controller.isAnimating ? raw : _to;
+        return Text(
+          widget.formatter(disable ? _to : _quantize(_shown)),
+          textAlign: widget.textAlign,
+          maxLines: widget.maxLines,
+          softWrap: widget.softWrap,
+          style: resolved,
+        );
+      },
+    );
+  }
+}
+
+/// 逐位滚轮数字文本。
+class RollingDigitsText extends StatelessWidget {
+  const RollingDigitsText({
+    super.key,
+    required this.text,
+    required this.style,
+    this.ascending = true,
+    this.duration = const Duration(milliseconds: 180),
+  });
+
+  final String text;
+  final TextStyle style;
+  final bool ascending;
+  final Duration duration;
+
+  @override
+  Widget build(BuildContext context) {
+    final resolved = style.copyWith(fontFeatures: tabularFigures);
+    return Semantics(
+      label: text,
+      excludeSemantics: true,
+      child: Text(text, maxLines: 1, style: resolved),
+    );
+  }
+}
+
+/// prism 主按钮。
+class PrimaryButton extends StatelessWidget {
+  const PrimaryButton({
+    super.key,
+    required this.label,
+    this.onPressed,
+    this.icon,
+    this.danger = false,
+    this.expand = false,
+  });
+
+  final String label;
+  final VoidCallback? onPressed;
+  final IconData? icon;
+  final bool danger;
+  final bool expand;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final style = danger
+        ? pu.ButtonStyle.from(
+            backgroundColor: colors.expense,
+            foregroundColor: Colors.white,
+          )
+        : null;
+    final button = pu.FilledButton(
+      onPressed: onPressed,
+      style: style,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          if (icon != null) ...[
+            PrismGlyphOrIcon(icon!, size: 20),
+            const SizedBox(width: 8),
+          ],
+          Flexible(
+            child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
+          ),
+        ],
+      ),
+    );
+    return expand ? SizedBox(width: double.infinity, child: button) : button;
+  }
+}
+
+/// prism 次级按钮。
+class GhostButton extends StatelessWidget {
+  const GhostButton({
+    super.key,
+    required this.label,
+    this.onPressed,
+    this.icon,
+    this.danger = false,
+    this.expand = false,
+  });
+
+  final String label;
+  final VoidCallback? onPressed;
+  final IconData? icon;
+  final bool danger;
+  final bool expand;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final style = danger
+        ? pu.ButtonStyle.from(foregroundColor: colors.expense)
+        : null;
+    final button = pu.OutlinedButton(
+      onPressed: onPressed,
+      style: style,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          if (icon != null) ...[
+            PrismGlyphOrIcon(icon!, size: 20),
+            const SizedBox(width: 8),
+          ],
+          Flexible(
+            child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
+          ),
+        ],
+      ),
+    );
+    return expand ? SizedBox(width: double.infinity, child: button) : button;
+  }
+}
+
+/// 顶栏/浮层玻璃胶囊。
+class HeaderGlassSurface extends StatelessWidget {
+  const HeaderGlassSurface({
+    super.key,
+    required this.child,
+    this.height = 36,
+    this.radius = pu.AppCorner.full,
+    this.padding = EdgeInsets.zero,
+    this.selected = false,
+    this.bright = false,
+    this.interactive = false,
+  });
+
+  final Widget child;
+  final double height;
+  final double radius;
+  final EdgeInsetsGeometry padding;
+  final bool selected;
+  final bool bright;
+  final bool interactive;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = pu.Theme.of(context).colorScheme;
+    final glassEnabled = pu.LiquidGlassScope.of(context);
+    final content = Padding(padding: padding, child: child);
+    if (glassEnabled) {
+      return pu.LiquidGlass(
+        style: selected
+            ? pu.LiquidGlassStyle.tinted(scheme, scheme.primary)
+            : pu.LiquidGlassStyle.regular(scheme),
+        borderRadius: BorderRadius.circular(radius >= 999 ? 999 : radius),
+        child: SizedBox(height: height, child: content),
+      );
+    }
+    return pu.Card(
+      radius: radius >= 999 ? 999 : radius,
+      padding: EdgeInsets.zero,
+      fill: context.colors.block,
+      child: SizedBox(height: height, child: content),
+    );
+  }
+}
+
+/// 顶栏图标动作。
+class GlassIconButton extends StatelessWidget {
+  const GlassIconButton({
+    super.key,
+    required this.icon,
+    this.onTap,
+    this.tooltip,
+    this.selected = false,
+    this.iconSize = 18,
+    this.size = 44,
+    this.radius = pu.AppCorner.full,
+    this.bright = true,
+    this.iconOffset = Offset.zero,
+  });
+
+  final IconData icon;
+  final VoidCallback? onTap;
+  final String? tooltip;
+  final bool selected;
+  final double iconSize;
+  final double size;
+  final double radius;
+  final bool bright;
+  final Offset iconOffset;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: size,
+      height: size,
+      child: PrismIconAction(
+        icon: icon,
+        onPressed: onTap,
+        tooltip: tooltip,
+        selected: selected,
+        size: iconSize,
+      ),
+    );
+  }
+}
+
+/// 顶栏动作组：prism 玻璃/表面胶囊内排列多个 44dp 图标按钮。
+class GlassActionGroup extends StatelessWidget {
+  const GlassActionGroup({super.key, required this.children, this.height = 44});
+
+  final List<Widget> children;
+  final double height;
+
+  @override
+  Widget build(BuildContext context) {
+    final maxWidth = math.max(120.0, MediaQuery.sizeOf(context).width - 132);
+    return HeaderGlassSurface(
+      height: height,
+      radius: pu.AppCorner.full,
+      interactive: true,
+      padding: const EdgeInsets.symmetric(horizontal: 2),
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxWidth: maxWidth),
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.centerRight,
+          child: Row(mainAxisSize: MainAxisSize.min, children: children),
+        ),
+      ),
+    );
+  }
+}
+
+class GlassGroupIconAction extends StatelessWidget {
+  const GlassGroupIconAction({
+    super.key,
+    required this.icon,
+    required this.onTap,
+    this.tooltip,
+    this.selected = false,
+    this.iconSize = 20,
+  });
+
+  final IconData icon;
+  final VoidCallback onTap;
+  final String? tooltip;
+  final bool selected;
+  final double iconSize;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox.square(
+      dimension: 44,
+      child: PrismIconAction(
+        icon: icon,
+        onPressed: onTap,
+        tooltip: tooltip,
+        selected: selected,
+        size: iconSize,
+      ),
+    );
+  }
+}
+
+class BarActionButton extends GlassIconButton {
+  const BarActionButton({
+    super.key,
+    required super.icon,
+    super.onTap,
+    super.tooltip,
+    super.selected,
+    super.iconSize,
+    super.size,
+    super.radius,
+    super.bright,
+  });
+}
+
+/// 撤销条：prism 卡片 + 主色文字按钮 + 6 秒倒计时。
+class UndoBar extends StatefulWidget {
+  const UndoBar({
+    super.key,
+    required this.message,
+    required this.onUndo,
+    this.seconds = 6,
+  });
+
+  final String message;
+  final VoidCallback onUndo;
+  final int seconds;
+
+  @override
+  State<UndoBar> createState() => _UndoBarState();
+}
+
+class _UndoBarState extends State<UndoBar> with SingleTickerProviderStateMixin {
+  late final AnimationController _countdown = AnimationController(
+    vsync: this,
+    duration: Duration(seconds: widget.seconds),
+  );
+  bool _started = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final disable = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    if (disable) {
+      _countdown.stop();
+      return;
+    }
+    if (!_started) {
+      _started = true;
+      _countdown.forward(from: 0);
+    }
+  }
+
+  @override
+  void dispose() {
+    _countdown.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      child: GlassCard(
+        padding: const EdgeInsets.fromLTRB(16, 6, 6, 6),
+        radius: pu.AppCorner.full,
+        child: Row(
+          children: [
+            Expanded(
+              child: Semantics(
+                liveRegion: true,
+                child: Text(
+                  widget.message,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: pu.AppTextStyle.subheadline.of(context),
+                ),
+              ),
+            ),
+            pu.TextButton(onPressed: widget.onUndo, child: const Text('撤销')),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// 设置/导航行：prism ListRow + 按压缩放，无自绘卡片背景。
+class ListRow extends StatelessWidget {
+  const ListRow({
+    super.key,
+    required this.title,
+    this.subtitle,
+    this.trailing,
+    this.leading,
+    this.onTap,
+    this.showChevron = false,
+    this.danger = false,
+  });
+
+  final String title;
+  final String? subtitle;
+  final Widget? trailing;
+  final Widget? leading;
+  final VoidCallback? onTap;
+  final bool showChevron;
+  final bool danger;
+
+  @override
+  Widget build(BuildContext context) {
+    return PrismRow(
+      title: title,
+      subtitle: subtitle,
+      trailing: trailing,
+      leading: leading,
+      onTap: onTap,
+      showChevron: showChevron,
+      danger: danger,
+    );
+  }
+}
+
+class TextActionButton extends StatelessWidget {
+  const TextActionButton({super.key, required this.label, this.onPressed});
+
+  final String label;
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    return pu.TextButton(
+      onPressed: onPressed,
+      child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
+    );
+  }
+}
+
+/// prism 分段选择控件。
+class Segmented<T> extends StatelessWidget {
+  const Segmented({
+    super.key,
+    required this.values,
+    required this.selected,
+    required this.onChanged,
+    required this.labelOf,
+    this.accentActive = false,
+  });
+
+  final List<T> values;
+  final T selected;
+  final ValueChanged<T> onChanged;
+  final String Function(T) labelOf;
+  final bool accentActive;
+
+  @override
+  Widget build(BuildContext context) {
+    if (values.isEmpty) return const SizedBox.shrink();
+    return pu.SegmentedControl<T>(
+      segments: [for (final value in values) (value, labelOf(value))],
+      value: selected,
+      onChanged: onChanged,
+    );
+  }
+}
+
+/// 页面画布：prism Surface 的页面层颜色 + 状态栏样式。
+class AppPageBackground extends StatelessWidget {
+  const AppPageBackground({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return StatusBarScope(
+      child: ColoredBox(color: context.colors.page, child: child),
+    );
+  }
+}
+
+/// prism 开关行。
+class LiquidSwitchRow extends StatelessWidget {
+  const LiquidSwitchRow({
+    super.key,
+    required this.title,
+    this.subtitle,
+    required this.value,
+    required this.onChanged,
+    this.onDisabledTap,
+    this.leading,
+  });
+
+  final String title;
+  final String? subtitle;
+  final bool value;
+  final ValueChanged<bool>? onChanged;
+  final VoidCallback? onDisabledTap;
+  final Widget? leading;
+
+  @override
+  Widget build(BuildContext context) {
+    final enabled = onChanged != null;
+    return PrismRow(
+      title: title,
+      subtitle: subtitle,
+      leading: leading,
+      onTap: enabled ? () => onChanged!(!value) : onDisabledTap,
+      trailing: IgnorePointer(
+        ignoring: !enabled,
+        child: Opacity(
+          opacity: enabled ? 1 : 0.45,
+          child: pu.Switch(
+            value: value,
+            onChanged: onChanged,
+            semanticLabel: title,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// prism 分组标题：InfoHeader 的 headline + 页面内边距。
+class SectionHeading extends StatelessWidget {
+  const SectionHeading({super.key, required this.title, this.trailing});
+
+  final String title;
+  final Widget? trailing;
+
+  @override
+  Widget build(BuildContext context) {
+    return pu.InfoHeader(
+      info: pu.Info(label: title),
+      actions: trailing == null ? const [] : [trailing!],
+    );
+  }
+}
+
+/// 月份切换胶囊：prism 图标按钮 + 连续超椭圆表面。
+class MonthSwitchPill extends StatelessWidget {
+  const MonthSwitchPill({
+    super.key,
+    required this.month,
+    required this.onChanged,
+    required this.onPick,
+    this.embedded = false,
+  });
+
+  final String month;
+  final ValueChanged<String> onChanged;
+  final VoidCallback onPick;
+  final bool embedded;
+
+  @override
+  Widget build(BuildContext context) {
+    final parsed = parseMonthKey(month);
+    final compact =
+        MediaQuery.sizeOf(context).width < 360 ||
+        MediaQuery.textScalerOf(context).scale(1) > 1.15;
+    final currentYear = DateTime.now().year;
+    final label = parsed == null
+        ? formatMonthLabel(month)
+        : (compact || parsed.year == currentYear)
+        ? '${parsed.month}月'
+        : '${parsed.year}年${parsed.month}月';
+    final content = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        SizedBox.square(
+          dimension: 44,
+          child: PrismIconAction(
+            glyph: prismGlyphFor(Icons.chevron_left_rounded),
+            tooltip: '上个月',
+            onPressed: () {
+              final next = shiftMonth(month, -1);
+              if (parseMonthKey(next) != null) onChanged(next);
+            },
+          ),
+        ),
+        pu.PressRegion(
+          onTap: onPick,
+          shape: pu.AppShape.full,
+          overlay: pu.PressRegion.pressOverlay,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 6),
+            child: SizedBox(
+              height: 44,
+              child: Center(
+                child: AnimatedMonthLabel(
+                  label: label,
+                  style: pu.AppTextStyle.subheadline.of(
+                    context,
+                    emphasized: true,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+        SizedBox.square(
+          dimension: 44,
+          child: PrismIconAction(
+            glyph: prismGlyphFor(Icons.chevron_right_rounded),
+            tooltip: '下个月',
+            onPressed: () {
+              final next = shiftMonth(month, 1);
+              if (parseMonthKey(next) != null) onChanged(next);
+            },
+          ),
+        ),
+      ],
+    );
+    if (embedded) return SizedBox(height: 44, child: content);
+    return HeaderGlassSurface(
+      height: 44,
+      radius: pu.AppCorner.full,
+      padding: const EdgeInsets.symmetric(horizontal: 2),
+      child: content,
+    );
+  }
+}
+
+/// 零时长动画直接排版，避免布局期间启动零时长动画。
+class MotionSize extends StatelessWidget {
+  const MotionSize({
+    super.key,
+    required this.duration,
+    required this.child,
+    this.curve = Curves.easeOutCubic,
+    this.alignment = Alignment.topCenter,
+  });
+
+  final Duration duration;
+  final Widget child;
+  final Curve curve;
+  final AlignmentGeometry alignment;
+
+  @override
+  Widget build(BuildContext context) {
+    if (duration == Duration.zero) return child;
+    return AnimatedSize(
+      duration: duration,
+      curve: curve,
+      alignment: alignment,
+      child: child,
+    );
+  }
+}
+
+/// 月份文本两段式交叉切换：同一时刻只显示一份，杜绝重叠。
+class AnimatedMonthLabel extends StatefulWidget {
+  const AnimatedMonthLabel({
+    super.key,
+    required this.label,
+    required this.style,
+    this.alignment = Alignment.centerLeft,
+    this.textAlign = TextAlign.start,
+  });
+
+  final String label;
+  final TextStyle style;
+  final Alignment alignment;
+  final TextAlign textAlign;
+
+  @override
+  State<AnimatedMonthLabel> createState() => _AnimatedMonthLabelState();
+}
+
+class _AnimatedMonthLabelState extends State<AnimatedMonthLabel>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 220),
+    value: 1,
+  );
+  late String _current = widget.label;
+  String? _previous;
+
+  @override
+  void didUpdateWidget(covariant AnimatedMonthLabel oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.label == widget.label) return;
+    final disable = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    if (disable) {
+      setState(() {
+        _previous = null;
+        _current = widget.label;
+      });
+      _controller.value = 1;
+      return;
+    }
+    setState(() {
+      _previous = _current;
+      _current = widget.label;
+    });
+    _controller.forward(from: 0);
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final disable = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    return MotionSize(
+      duration: disable ? Duration.zero : const Duration(milliseconds: 220),
+      alignment: widget.alignment,
+      child: AnimatedBuilder(
+        animation: _controller,
+        builder: (context, _) {
+          final t = _controller.value;
+          final previousVisible = !disable && _previous != null && t < 0.45;
+          final opacity = previousVisible
+              ? (1 - t / 0.45).clamp(0.0, 1.0)
+              : ((t - 0.45) / 0.55).clamp(0.0, 1.0);
+          final text = previousVisible ? _previous! : _current;
+          return Opacity(
+            opacity: disable ? 1 : opacity,
+            child: Text(
+              text,
+              key: ValueKey(previousVisible ? 'prev-$text' : 'cur-$text'),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              textAlign: widget.textAlign,
+              style: widget.style,
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+/// 首屏区块入场：prism 的淡入 + 轻位移。
+class RevealOnMount extends StatefulWidget {
+  const RevealOnMount({
+    super.key,
+    required this.child,
+    this.delay = Duration.zero,
+    this.duration = const Duration(milliseconds: 280),
+    this.offset = 12,
+  });
+
+  final Widget child;
+  final Duration delay;
+  final Duration duration;
+  final double offset;
+
+  @override
+  State<RevealOnMount> createState() => _RevealOnMountState();
+}
+
+class _RevealOnMountState extends State<RevealOnMount>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller = AnimationController(
+    vsync: this,
+    duration: widget.duration,
+  );
+  Timer? _timer;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final disable = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    if (disable) {
+      _controller.value = 1;
+      return;
+    }
+    if (_controller.isAnimating || _controller.isCompleted) return;
+    if (widget.delay == Duration.zero) {
+      _controller.forward();
+    } else {
+      _timer = Timer(widget.delay, () {
+        if (mounted) _controller.forward();
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final disable = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    if (disable) return widget.child;
+    return pu.FadeSlideEnterTransition(
+      animation: _controller,
+      distance: widget.offset,
+      axis: Axis.vertical,
+      child: widget.child,
+    );
+  }
+}
+
+void showArchiveReadOnlyMessage(BuildContext context) {
+  AppToast.show(
+    context,
+    '存档损坏，当前为只读，请到「我的 → 数据与备份」导入备份',
+    tone: AppToastTone.warning,
+    duration: const Duration(seconds: 3),
+  );
+}
+
+class EmptyState extends StatelessWidget {
+  const EmptyState({
+    super.key,
+    required this.title,
+    this.description,
+    this.action,
+  });
+
+  final String title;
+  final String? description;
+  final Widget? action;
+
+  @override
+  Widget build(BuildContext context) {
+    return pu.NullStatus(
+      label: title,
+      description: description,
+      action: action,
+      illustration: const PrismEmptyIllustration(),
+    );
+  }
+}
+
+/// 数字输入：prism TextField + 圆角输入表面，保留旧输入清洗规则。
+class NumberField extends StatefulWidget {
+  const NumberField({
+    super.key,
+    required this.controller,
+    this.hintText,
+    this.suffixText,
+    this.autofocus = false,
+    this.focusNode,
+    this.onSubmitted,
+    this.allowDecimal = true,
+    this.fontSize = 22,
+    this.textAlign = TextAlign.start,
+  });
+
+  final TextEditingController controller;
+  final String? hintText;
+  final String? suffixText;
+  final bool autofocus;
+  final FocusNode? focusNode;
+  final ValueChanged<String>? onSubmitted;
+  final bool allowDecimal;
+  final double fontSize;
+  final TextAlign textAlign;
+
+  @override
+  State<NumberField> createState() => _NumberFieldState();
+}
+
+class _NumberFieldState extends State<NumberField> {
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final shape = pu.AppShape.input.copyWith(borderRadius: pu.AppRadius.lg);
+    return pu.TextField(
+      controller: widget.controller,
+      focusNode: widget.focusNode,
+      autofocus: widget.autofocus,
+      onSubmitted: widget.onSubmitted,
+      textAlign: widget.textAlign,
+      keyboardType: TextInputType.numberWithOptions(
+        decimal: widget.allowDecimal,
+      ),
+      inputFormatters: [
+        if (widget.allowDecimal)
+          TextInputFormatter.withFunction((oldValue, newValue) {
+            final raw = newValue.text;
+            final text = raw.replaceAll(RegExp(r'[,\s，]'), '');
+            if (text.isEmpty) {
+              return newValue.copyWith(
+                text: '',
+                selection: const TextSelection.collapsed(offset: 0),
+              );
+            }
+            if ('.'.allMatches(text).length > 1) return oldValue;
+            final match = RegExp(r'^(\d*)(?:\.(\d*))?$').firstMatch(text);
+            if (match == null) return oldValue;
+            final integerPart = match.group(1) ?? '';
+            final decimalPart = match.group(2);
+            final cappedInteger = integerPart.length > 9
+                ? integerPart.substring(0, 9)
+                : integerPart;
+            final cappedDecimal = decimalPart == null
+                ? null
+                : (decimalPart.length > 2
+                      ? decimalPart.substring(0, 2)
+                      : decimalPart);
+            final cleaned = cappedDecimal == null
+                ? cappedInteger
+                : '$cappedInteger.$cappedDecimal';
+            if (cleaned == raw) return newValue;
+            return newValue.copyWith(
+              text: cleaned,
+              selection: TextSelection.collapsed(offset: cleaned.length),
+            );
+          })
+        else
+          FilteringTextInputFormatter.digitsOnly,
+      ],
+      autocorrect: false,
+      enableSuggestions: false,
+      style: pu.AppTextStyle.custom(
+        context,
+        size: widget.fontSize,
+        leading: widget.fontSize * 1.25,
+        weight: FontWeight.w600,
+      ).copyWith(color: colors.text, fontFeatures: tabularFigures),
+      decoration: pu.InputDecoration(
+        hint: widget.hintText == null
+            ? null
+            : Text(
+                widget.hintText!,
+                style: pu.AppTextStyle.title3
+                    .of(context)
+                    .copyWith(color: colors.text3),
+              ),
+        suffixText: widget.suffixText,
+        suffix: widget.suffixText == null
+            ? null
+            : Text(
+                widget.suffixText!,
+                style: pu.AppTextStyle.footnote
+                    .of(context)
+                    .copyWith(color: colors.text2),
+              ),
+        filled: true,
+        fillColor: colors.block,
+        border: shape,
+        enabledBorder: shape,
+        focusedBorder: shape.copyWith(
+          borderSide: BorderSide(color: colors.primary, width: 1.6),
+        ),
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: 16,
+          vertical: 12,
+        ),
+      ),
+    );
+  }
+}

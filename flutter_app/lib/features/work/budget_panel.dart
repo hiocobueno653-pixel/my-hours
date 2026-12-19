@@ -10,7 +10,7 @@ import '../../data/models.dart';
 import '../../data/profiles.dart';
 import '../../state/app_controller.dart';
 import '../../ui/sheet.dart';
-import '../../ui/widgets.dart';
+import '../../ui/prism_widgets.dart';
 import '../charts/charts.dart';
 
 /// 预算与目标。

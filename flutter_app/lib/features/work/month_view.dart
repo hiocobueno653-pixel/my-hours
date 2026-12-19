@@ -2,10 +2,10 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' show lerpDouble;
 
-import 'package:fluid_glass/fluid_glass.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:prism_ui/prism_ui.dart' as pu;
 
 import '../../core/dashboard_layout.dart';
 import '../../core/formatters.dart';
@@ -24,8 +24,8 @@ import '../../ui/export_sheet.dart';
 import '../../ui/glass_menu.dart';
 import '../../ui/month_picker.dart';
 import '../../ui/pinned_header.dart';
+import '../../ui/prism_widgets.dart';
 import '../../ui/sheet.dart';
-import '../../ui/widgets.dart';
 import '../ledger/ledger_view.dart';
 import 'budget_panel.dart';
 import 'month_detail.dart';
@@ -2451,11 +2451,10 @@ class _DayEditorSheetState extends ConsumerState<DayEditorSheet> {
                     ],
                   ),
                 ),
-                LiquidToggle(
-                  selected: _settled && _previewPay > 0,
-                  backdrop: AppBackdropScope.of(context),
+                pu.Switch(
+                  value: _settled && _previewPay > 0,
                   semanticLabel: '已结算',
-                  onSelect: _previewPay <= 0
+                  onChanged: _previewPay <= 0
                       ? null
                       : (value) => setState(() => _settled = value),
                 ),

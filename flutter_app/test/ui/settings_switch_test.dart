@@ -3,7 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:my_hours/core/settings.dart';
 import 'package:my_hours/features/mine/settings_page.dart';
-import 'package:my_hours/ui/widgets.dart';
+import 'package:my_hours/ui/prism_widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {

@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:prism_ui/prism_ui.dart' as pu;
 
 import '../../core/formatters.dart';
 import '../../core/measure_unit.dart';
@@ -28,8 +29,7 @@ import '../../ui/entity_icon.dart';
 import '../../ui/pinned_header.dart';
 import '../../ui/sheet.dart';
 import '../../ui/toast.dart';
-import '../../ui/widgets.dart';
-import '../charts/charts.dart';
+import '../../ui/prism_widgets.dart';
 import '../work/budget_panel.dart';
 import 'category_manager.dart';
 
@@ -744,11 +744,6 @@ class _BalanceSummaryCard extends StatelessWidget {
     final isCurrent = month == currentMonthKey();
     final ratio = budget > 0 ? (summary.expense / budget).clamp(0.0, 1.0) : 0.0;
     final overBudget = budget > 0 && summary.expense > budget;
-    final budgetColor = overBudget
-        ? colors.expense
-        : ratio >= 0.8
-        ? colors.warning
-        : colors.primary;
     final statusText = isCurrent
         ? (todayCount == 0
               ? '今日暂无账目'
@@ -922,10 +917,9 @@ class _BalanceSummaryCard extends StatelessWidget {
                               ],
                             ),
                             const SizedBox(height: 6),
-                            ProgressBar(
-                              ratio: ratio,
-                              color: budgetColor,
-                              height: 4,
+                            pu.LinearProgressIndicator(
+                              value: ratio,
+                              minHeight: 4,
                             ),
                           ],
                         )
@@ -2231,6 +2225,9 @@ class _LedgerEditorSheetState extends ConsumerState<LedgerEditorSheet> {
     final expression = _op == null
         ? ''
         : '${formatAmountInput(_accum ?? 0)} $_op';
+    final compactSheet =
+        MediaQuery.sizeOf(context).height < 660 ||
+        MediaQuery.textScalerOf(context).scale(1) > 1.15;
 
     Widget buildSheet(BuildContext context) => SheetScaffold(
       title: widget.entry == null ? '记一笔' : '编辑账目',
@@ -2251,11 +2248,12 @@ class _LedgerEditorSheetState extends ConsumerState<LedgerEditorSheet> {
               if (type == LedgerType.income) _mood = null;
             }),
           ),
-          const SizedBox(height: Gaps.md),
+          SizedBox(height: compactSheet ? 8 : Gaps.md),
           _AmountDisplay(
             operand: _operand,
             expression: expression,
             result: _amountText,
+            compact: compactSheet,
           ),
           if (_error != null) ...[
             const SizedBox(height: Gaps.xs),
@@ -2269,6 +2267,7 @@ class _LedgerEditorSheetState extends ConsumerState<LedgerEditorSheet> {
           QuickChipStrip(
             values: const [10, 20, 50, 100, 200, 500],
             onSelect: _applyQuickAmount,
+            height: compactSheet ? 34 : 40,
           ),
         ],
       ),
@@ -2282,6 +2281,7 @@ class _LedgerEditorSheetState extends ConsumerState<LedgerEditorSheet> {
             remarkController: _remark,
             remarkFocus: _remarkFocus,
             remarkFocused: _remarkFocused,
+            keyboardVisible: MediaQuery.viewInsetsOf(context).bottom > 0,
             onPickDate: _pickDate,
             isExpense: _type == LedgerType.expense,
             mood: _mood,
@@ -2300,6 +2300,7 @@ class _LedgerEditorSheetState extends ConsumerState<LedgerEditorSheet> {
               onOperator: _pressOperator,
               onBackspace: _pressBackspace,
               onConfirm: _save,
+              dense: compactSheet,
             ),
           ],
         ],
@@ -2331,6 +2332,7 @@ class _EditorToolbar extends StatelessWidget {
     required this.remarkController,
     required this.remarkFocus,
     required this.remarkFocused,
+    required this.keyboardVisible,
     required this.onPickDate,
     required this.isExpense,
     required this.mood,
@@ -2341,6 +2343,7 @@ class _EditorToolbar extends StatelessWidget {
   final TextEditingController remarkController;
   final FocusNode remarkFocus;
   final bool remarkFocused;
+  final bool keyboardVisible;
   final VoidCallback onPickDate;
   final bool isExpense;
   final ExpenseMood? mood;
@@ -2350,10 +2353,11 @@ class _EditorToolbar extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = context.colors;
     final textScale = MediaQuery.textScalerOf(context).scale(1.0);
+    final compact = remarkFocused || keyboardVisible;
     return LayoutBuilder(
       builder: (context, constraints) {
         final inlineMood =
-            !remarkFocused &&
+            !compact &&
             isExpense &&
             constraints.maxWidth >= 336 &&
             textScale <= 1.12;
@@ -2473,7 +2477,7 @@ class _EditorToolbar extends StatelessWidget {
                 ],
               ],
             ),
-            if (!remarkFocused && isExpense && !inlineMood) ...[
+            if (!compact && isExpense && !inlineMood) ...[
               const SizedBox(height: 6),
               Row(
                 children: [
@@ -2628,11 +2632,13 @@ class _AmountDisplay extends StatelessWidget {
     required this.operand,
     required this.expression,
     required this.result,
+    this.compact = false,
   });
 
   final String operand;
   final String expression;
   final String result;
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
@@ -2640,7 +2646,7 @@ class _AmountDisplay extends StatelessWidget {
     return Column(
       children: [
         SizedBox(
-          height: MediaQuery.textScalerOf(context).scale(16),
+          height: MediaQuery.textScalerOf(context).scale(compact ? 14 : 16),
           child: Text(
             expression.isNotEmpty ? '$expression $operand'.trimRight() : '',
             key: const ValueKey('ledger-expression'),
@@ -2663,7 +2669,7 @@ class _AmountDisplay extends StatelessWidget {
             Text(
               '¥',
               style: TextStyle(
-                fontSize: 20,
+                fontSize: compact ? 18 : 20,
                 fontWeight: FontWeight.w600,
                 color: colors.text2,
               ),
@@ -2677,7 +2683,7 @@ class _AmountDisplay extends StatelessWidget {
                   key: const ValueKey('ledger-result'),
                   maxLines: 1,
                   style: TextStyle(
-                    fontSize: 46,
+                    fontSize: compact ? 38 : 46,
                     height: 1.02,
                     fontWeight: FontWeight.w700,
                     letterSpacing: -1.2,
@@ -2829,6 +2835,7 @@ class _AmountKeypad extends StatelessWidget {
     required this.onOperator,
     required this.onBackspace,
     required this.onConfirm,
+    this.dense = false,
   });
 
   final ValueChanged<String> onDigit;
@@ -2836,6 +2843,7 @@ class _AmountKeypad extends StatelessWidget {
   final ValueChanged<String> onOperator;
   final VoidCallback onBackspace;
   final VoidCallback onConfirm;
+  final bool dense;
 
   static const List<List<String>> _rows = <List<String>>[
     <String>['7', '8', '9', 'back'],
@@ -2851,14 +2859,14 @@ class _AmountKeypad extends StatelessWidget {
       children: [
         for (final row in _rows)
           Padding(
-            padding: const EdgeInsets.only(top: 8),
+            padding: EdgeInsets.only(top: dense ? 5 : 8),
             child: Row(
               children: [
                 for (final key in row)
                   Expanded(
                     child: Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 4),
-                      child: _buildKey(key),
+                      child: _buildKey(key, dense: dense),
                     ),
                   ),
               ],
@@ -2868,7 +2876,7 @@ class _AmountKeypad extends StatelessWidget {
     );
   }
 
-  Widget _buildKey(String key) {
+  Widget _buildKey(String key, {required bool dense}) {
     switch (key) {
       case 'back':
         return _KeypadKey(
@@ -2876,6 +2884,7 @@ class _AmountKeypad extends StatelessWidget {
           semanticLabel: '退格',
           icon: Icons.backspace_outlined,
           onTap: onBackspace,
+          height: dense ? 40 : 46,
         );
       case 'ok':
         return _KeypadKey(
@@ -2884,6 +2893,7 @@ class _AmountKeypad extends StatelessWidget {
           label: '保存',
           primary: true,
           onTap: onConfirm,
+          height: dense ? 40 : 46,
         );
       case '.':
         return _KeypadKey(
@@ -2891,6 +2901,7 @@ class _AmountKeypad extends StatelessWidget {
           semanticLabel: '小数点',
           label: '.',
           onTap: onDot,
+          height: dense ? 40 : 46,
         );
       case '+':
       case '-':
@@ -2900,6 +2911,7 @@ class _AmountKeypad extends StatelessWidget {
           label: key,
           emphasized: true,
           onTap: () => onOperator(key),
+          height: dense ? 40 : 46,
         );
       default:
         return _KeypadKey(
@@ -2907,6 +2919,7 @@ class _AmountKeypad extends StatelessWidget {
           semanticLabel: key,
           label: key,
           onTap: () => onDigit(key),
+          height: dense ? 40 : 46,
         );
     }
   }
@@ -2921,6 +2934,7 @@ class _KeypadKey extends StatelessWidget {
     this.icon,
     this.primary = false,
     this.emphasized = false,
+    this.height = 46,
   });
 
   final String semanticLabel;
@@ -2929,6 +2943,7 @@ class _KeypadKey extends StatelessWidget {
   final IconData? icon;
   final bool primary;
   final bool emphasized;
+  final double height;
 
   @override
   Widget build(BuildContext context) {
@@ -2951,7 +2966,7 @@ class _KeypadKey extends StatelessWidget {
         shape: shape,
         pressedScale: 0.94,
         child: Container(
-          height: 46,
+          height: height,
           alignment: Alignment.center,
           decoration: ShapeDecoration(
             color: background,

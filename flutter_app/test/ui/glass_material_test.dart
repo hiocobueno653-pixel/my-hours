@@ -4,6 +4,7 @@ import 'package:fluid_glass/fluid_glass.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:prism_ui/prism_ui.dart' as pu;
 import 'package:my_hours/app.dart';
 import 'package:my_hours/core/glass_policy.dart';
 import 'package:my_hours/core/settings.dart';
@@ -116,8 +117,8 @@ void main() {
           findsNothing,
         );
         expect(
-          find.descendant(of: dock, matching: find.byType(LiquidGlassSurface)),
-          findsNWidgets(2),
+          find.descendant(of: dock, matching: find.byType(pu.NavigationDock)),
+          reduced ? findsNothing : findsOneWidget,
         );
         expect(find.byKey(const ValueKey('quick-add')), findsOneWidget);
         expect(
@@ -159,10 +160,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(LiquidFusion), findsNothing);
     expect(find.byType(BackdropFilter), findsNothing);
-    expect(
-      _surfaceGradient(tester).colors.every((color) => color.a == 1),
-      isTrue,
-    );
+    expect(find.byType(pu.PopupMenu), findsOneWidget);
     await tester.tap(find.text('设置预算'));
     await tester.pumpAndSettle();
     expect(selected, isTrue);

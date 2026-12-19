@@ -9,7 +9,7 @@ import '../../core/formatters.dart';
 import '../../core/theme_tokens.dart';
 import '../../data/constants.dart';
 import '../../ui/toast.dart';
-import '../../ui/widgets.dart';
+import '../../ui/prism_widgets.dart';
 
 /// 时页品牌首屏：书法字标、1+2 Bento 预览与本地优先承诺。
 class WelcomeScreen extends StatefulWidget {

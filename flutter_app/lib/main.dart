@@ -5,11 +5,9 @@ import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:prism_ui/prism_ui.dart' as pu;
-import 'package:fluid_glass/fluid_glass.dart';
 import 'package:path_provider/path_provider.dart';
 
 import 'app.dart';
-import 'core/glass_policy.dart';
 import 'core/measure_unit.dart';
 import 'core/motion.dart';
 import 'core/motion_origin.dart';
@@ -29,7 +27,6 @@ import 'ui/widgets.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   unawaited(SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge));
-  unawaited(FluidGlass.ensureInitialized());
   SystemChrome.setSystemUIOverlayStyle(
     const SystemUiOverlayStyle(
       statusBarColor: Colors.transparent,
@@ -278,8 +275,8 @@ class _MyHoursAppState extends State<MyHoursApp> {
       AppTokens.darkTokens.copyWith(colors: darkColors),
       fontFamily: settings.fontFamily,
     );
-    _lightPrismTheme = prismThemeFor(lightColors);
-    _darkPrismTheme = prismThemeFor(darkColors);
+    _lightPrismTheme = prismThemeFor(lightColors, style: settings.colorStyle);
+    _darkPrismTheme = prismThemeFor(darkColors, style: settings.colorStyle);
   }
 
   @override
@@ -325,7 +322,6 @@ class _MyHoursAppState extends State<MyHoursApp> {
                   child: Builder(
                     builder: (context) {
                       final media = MediaQuery.of(context);
-                      final colors = context.colors;
                       final reduceEffects =
                           media.disableAnimations || settings.reduceMotion;
                       final glassPreference = settings.glassPreference;
@@ -368,59 +364,32 @@ class _MyHoursAppState extends State<MyHoursApp> {
                         child: appContent,
                       );
                       // 状态栏图标颜色必须跟随主题，否则深色模式会出现"黑底黑字"。
-                      return GlassLightScope(
-                        child: LiquidGlassTheme(
-                          colors:
-                              LiquidGlassColors.forBrightness(
-                                isDark ? Brightness.dark : Brightness.light,
-                              ).copyWith(
-                                accent: colors.primary,
-                                toggleAccent: colors.income,
-                                content: colors.text,
-                                container: colors.isDark
-                                    ? const Color(0xFF1C1E26)
-                                          .withValues(alpha: 0.48)
-                                    : Colors.white.withValues(alpha: 0.44),
-                                track: colors.isDark
-                                    ? const Color(0xFF787880)
-                                          .withValues(alpha: 0.38)
-                                    : const Color(0xFF787880)
-                                          .withValues(alpha: 0.22),
-                              ),
-                          child: AnnotatedRegion<SystemUiOverlayStyle>(
-                            value: SystemUiOverlayStyle(
-                              statusBarColor: Colors.transparent,
-                              statusBarIconBrightness: isDark
-                                  ? Brightness.light
-                                  : Brightness.dark,
-                              statusBarBrightness: isDark
-                                  ? Brightness.dark
-                                  : Brightness.light,
-                              systemNavigationBarColor: Colors.transparent,
-                              systemNavigationBarDividerColor:
-                                  Colors.transparent,
-                              systemNavigationBarIconBrightness: isDark
-                                  ? Brightness.light
-                                  : Brightness.dark,
-                              systemNavigationBarContrastEnforced: false,
-                            ),
-                            child: GlassMaterialScope(
-                              opaque:
-                                  glassPreference == AppGlassPreference.none,
-                              child: GlassQualityScope(
-                                quality: globalGlassQualityFor(
-                                  glassPreference,
-                                  reduceEffects: reduceEffects,
-                                ),
-                                child: PrismUiScope(
-                                  enabled:
-                                      glassPreference !=
-                                          AppGlassPreference.none &&
-                                      !reduceEffects,
-                                  child: gestureAwareContent,
-                                ),
-                              ),
-                            ),
+                      return AnnotatedRegion<SystemUiOverlayStyle>(
+                        value: SystemUiOverlayStyle(
+                          statusBarColor: Colors.transparent,
+                          statusBarIconBrightness: isDark
+                              ? Brightness.light
+                              : Brightness.dark,
+                          statusBarBrightness: isDark
+                              ? Brightness.dark
+                              : Brightness.light,
+                          systemNavigationBarColor: Colors.transparent,
+                          systemNavigationBarDividerColor: Colors.transparent,
+                          systemNavigationBarIconBrightness: isDark
+                              ? Brightness.light
+                              : Brightness.dark,
+                          systemNavigationBarContrastEnforced: false,
+                        ),
+                        child: pu.LiquidGlassScope(
+                          enabled:
+                              glassPreference != AppGlassPreference.none &&
+                              !reduceEffects,
+                          quality: pu.LiquidGlassQuality.standard,
+                          child: PrismUiScope(
+                            enabled:
+                                glassPreference != AppGlassPreference.none &&
+                                !reduceEffects,
+                            child: gestureAwareContent,
                           ),
                         ),
                       );

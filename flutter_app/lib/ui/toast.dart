@@ -266,12 +266,14 @@ class _FloatingPillToastState extends State<_FloatingPillToast>
     final fill = highContrast
         ? colors.card
         : (isDark
-            ? Color.lerp(colors.card, Colors.white, 0.06)!
-            : const Color(0xFFFFFFFF));
+              ? Color.lerp(colors.card, Colors.white, 0.06)!
+              : const Color(0xFFFFFFFF));
     final borderColor = isDark
         ? Colors.white.withValues(alpha: 0.12)
         : const Color(0xFF0F172A).withValues(alpha: 0.08);
-    final textColor = isDark ? const Color(0xFFF3F6FB) : const Color(0xFF151923);
+    final textColor = isDark
+        ? const Color(0xFFF3F6FB)
+        : const Color(0xFF151923);
 
     final pill = Material(
       type: MaterialType.transparency,
@@ -464,8 +466,8 @@ class _WorkReceiptCardState extends State<_WorkReceiptCard>
     final fill = highContrast
         ? colors.card
         : (isDark
-            ? Color.lerp(colors.card, Colors.white, 0.05)!
-            : const Color(0xFFFFFFFF));
+              ? Color.lerp(colors.card, Colors.white, 0.05)!
+              : const Color(0xFFFFFFFF));
     final borderColor = isDark
         ? const Color(0xFFE5C690).withValues(alpha: 0.24)
         : colors.primary.withValues(alpha: 0.14);

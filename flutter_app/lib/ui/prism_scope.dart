@@ -1,17 +1,69 @@
+import 'package:flutter/material.dart' show Colors;
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/prism_ui.dart' as pu;
 
 import '../core/theme_tokens.dart';
 
 /// AppColors 的 prism_ui 主题（全局根主题也会用它）。
-pu.ThemeData prismThemeFor(AppColors colors) {
-  final scheme = pu.seededColorScheme(
+pu.ColorScheme prismSchemeFor(
+  AppColors colors, {
+  AppColorStyle style = AppColorStyle.soft,
+}) {
+  final prismStyle = switch (style) {
+    AppColorStyle.vivid => pu.ColorStyle.vivid,
+    AppColorStyle.atmospheric => pu.ColorStyle.tinted,
+    AppColorStyle.soft => pu.ColorStyle.soft,
+    AppColorStyle.monochrome => pu.ColorStyle.monochrome,
+  };
+  final seeded = pu.seededColorScheme(
     seedColor: colors.primary,
     brightness: colors.isDark ? Brightness.dark : Brightness.light,
-    style: pu.ColorStyle.soft,
+    style: prismStyle,
   );
+  final light = !colors.isDark;
+  return seeded.copyWith(
+    primary: colors.primary,
+    onPrimary: colors.onPrimary,
+    primaryContainer: colors.primaryContainer,
+    onPrimaryContainer: colors.onPrimaryContainer,
+    primaryFixed: colors.primaryContainer,
+    secondary: colors.income,
+    secondaryContainer: colors.incomeSoft,
+    onSecondaryContainer: colors.income,
+    tertiary: colors.warning,
+    tertiaryContainer: colors.warningSoft,
+    onTertiaryContainer: colors.warning,
+    error: colors.expense,
+    onError: Colors.white,
+    errorContainer: colors.expenseSoft,
+    onErrorContainer: colors.expense,
+    surface: colors.page,
+    onSurface: colors.text,
+    onSurfaceVariant: colors.text2,
+    surfaceBright: colors.card,
+    surfaceContainerLowest: colors.page,
+    surfaceContainerLow: Color.lerp(colors.page, colors.card, 0.5)!,
+    // prism 的 page 与 block 在浅色下都取 surfaceContainer；页面底色由
+    // scaffoldBackgroundColor 兜底，这里让分组内嵌块更接近 card/block。
+    surfaceContainer: light ? colors.page : colors.card,
+    surfaceContainerHigh: colors.block,
+    surfaceContainerHighest: colors.inset,
+    outline: colors.outline,
+    outlineVariant: colors.divider,
+    shadow: Colors.black,
+    scrim: Colors.black,
+    inverseSurface: colors.text,
+    onInverseSurface: colors.page,
+    inversePrimary: colors.primary,
+  );
+}
+
+pu.ThemeData prismThemeFor(
+  AppColors colors, {
+  AppColorStyle style = AppColorStyle.soft,
+}) {
   return pu.ThemeData(
-    colorScheme: scheme,
+    colorScheme: prismSchemeFor(colors, style: style),
     scaffoldBackgroundColor: colors.page,
   );
 }

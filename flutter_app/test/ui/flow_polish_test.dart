@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:prism_ui/prism_ui.dart' as pu;
 import 'package:my_hours/app.dart';
 import 'package:my_hours/core/settings.dart';
 import 'package:my_hours/core/theme_tokens.dart';
@@ -127,8 +128,8 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('搜索'));
       await tester.pumpAndSettle();
-      final field = find.byType(TextField);
-      expect(tester.widget<TextField>(field).focusNode!.hasFocus, isTrue);
+      final field = find.byType(pu.TextField);
+      expect(tester.widget<pu.TextField>(field).focusNode!.hasFocus, isTrue);
       await tester.enterText(field, '团建');
       await tester.pump(const Duration(milliseconds: 150));
       await tester.pumpAndSettle();

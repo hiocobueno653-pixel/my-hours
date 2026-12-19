@@ -17,7 +17,7 @@ import '../../ui/entity_icon.dart';
 import '../../ui/pinned_header.dart';
 import '../../ui/sheet.dart';
 import '../../ui/toast.dart';
-import '../../ui/widgets.dart';
+import '../../ui/prism_widgets.dart';
 
 /// 应用包名（与 `android/app/build.gradle.kts` 的 `applicationId` 一致）。
 const String kPackageName = 'com.myhours.app';
@@ -399,6 +399,15 @@ class _AboutPageState extends ConsumerState<AboutPage>
 }
 
 const List<(String, List<String>)> _changelog = [
+  (
+    '1.8.18',
+    [
+      '我的、主题、设置、备份与首页工作台全面改用 prism_ui 组件、超椭圆卡片和统一文字层级',
+      '底部导航改为 prism_ui NavigationDock 四入口 + 独立液态玻璃记一笔圆钮，固定底栏与减少动效自动降级为纯表面',
+      '顶栏、菜单、弹层全部切到 prism_ui：FloatingHeader 纯渐变遮罩、锚点菜单、可拖拽底部弹层与键盘让位',
+      '修复首页快捷工时无法点击、空内容弹层宽度塌陷、小屏记一笔键盘遮挡与溢出',
+    ],
+  ),
   (
     '1.8.17',
     [

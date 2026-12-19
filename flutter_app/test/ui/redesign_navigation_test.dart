@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:prism_ui/prism_ui.dart' as pu;
 import 'package:my_hours/app.dart';
 import 'package:my_hours/core/settings.dart';
 import 'package:my_hours/core/theme_tokens.dart';
@@ -16,7 +17,7 @@ import 'package:my_hours/features/mine/settings_page.dart';
 import 'package:my_hours/features/mine/theme_page.dart';
 import 'package:my_hours/features/work/month_view.dart';
 import 'package:my_hours/state/app_controller.dart';
-import 'package:my_hours/ui/widgets.dart';
+import 'package:my_hours/ui/prism_widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
@@ -229,8 +230,8 @@ void main() {
 
       final pageFinder = find.byType(pageType);
       expect(pageFinder, findsOneWidget);
-      final scaffold = tester.widget<Scaffold>(
-        find.descendant(of: pageFinder, matching: find.byType(Scaffold)),
+      final scaffold = tester.widget<pu.PrismScaffold>(
+        find.descendant(of: pageFinder, matching: find.byType(pu.PrismScaffold)),
       );
       expect(scaffold.backgroundColor, AppColors.light.page);
 

@@ -17,7 +17,7 @@ import '../../data/dates.dart';
 import '../../platform/export_service.dart';
 import '../../state/app_controller.dart';
 import '../../ui/toast.dart';
-import '../../ui/widgets.dart';
+import '../../ui/prism_widgets.dart';
 
 /// 材质等级：按当年累计工时自动解锁。
 enum AchievementTier { titanium, cobalt, champagne, obsidian }

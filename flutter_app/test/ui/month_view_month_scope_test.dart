@@ -3,12 +3,12 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:prism_ui/prism_ui.dart' as pu;
 import 'package:my_hours/core/measure_unit.dart';
 import 'package:my_hours/core/settings.dart';
 import 'package:my_hours/core/theme_tokens.dart';
 import 'package:my_hours/data/dates.dart';
 import 'package:my_hours/data/persistence.dart';
-import 'package:my_hours/features/charts/charts.dart';
 import 'package:my_hours/features/work/month_view.dart';
 import 'package:my_hours/features/work/work_bento_header.dart';
 import 'package:my_hours/state/app_controller.dart';
@@ -280,15 +280,15 @@ void main() {
     );
     final goal = find.descendant(
       of: readout,
-      matching: find.byType(ProgressBar),
+      matching: find.byType(pu.LinearProgressIndicator),
     );
-    expect(tester.widget<ProgressBar>(goal).ratio, 0);
+    expect(tester.widget<pu.LinearProgressIndicator>(goal).value, 0);
 
     // 累加型（+1h）与直接设定型（设8h）在文案上明确区分。
     await tester.tap(find.text('+1h'));
     await tester.pump();
     expect(container.read(appControllerProvider).records.single.hours, 1);
-    expect(tester.widget<ProgressBar>(goal).ratio, 1 / 8);
+    expect(tester.widget<pu.LinearProgressIndicator>(goal).value, 1 / 8);
     expect(
       find.descendant(of: readout, matching: find.text('13%')),
       findsOneWidget,
@@ -297,7 +297,7 @@ void main() {
     await tester.tap(find.text('设8h'));
     await tester.pump();
     expect(container.read(appControllerProvider).records.single.hours, 8);
-    expect(tester.widget<ProgressBar>(goal).ratio, 1);
+    expect(tester.widget<pu.LinearProgressIndicator>(goal).value, 1);
     expect(
       find.descendant(of: readout, matching: find.text('已达成')),
       findsOneWidget,
