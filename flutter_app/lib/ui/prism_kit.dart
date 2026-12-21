@@ -155,7 +155,8 @@ class PrismPageList extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final media = MediaQuery.of(context);
-    final top = media.padding.top + pu.appBarContentGap;
+    // 标题下方的 24dp 与浮动顶栏的渐隐尾段一致，首个卡片不落在遮罩里。
+    final top = media.padding.top + Gaps.xl;
     return ListView(
       controller: controller,
       physics:

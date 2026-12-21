@@ -14,6 +14,7 @@ import 'package:my_hours/features/ledger/ledger_view.dart';
 import 'package:my_hours/features/work/month_view.dart';
 import 'package:my_hours/state/app_controller.dart';
 import 'package:my_hours/ui/glass_menu.dart';
+import 'package:my_hours/ui/prism_widgets.dart';
 import 'package:my_hours/ui/sheet.dart';
 import 'package:my_hours/ui/theme_cross_fade.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -242,6 +243,29 @@ void main() {
       find.byKey(const ValueKey('ledger-key-ok')).hitTestable(),
       findsOneWidget,
     );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('我的月度指标在窄屏大字下分行显示，金额不遮挡相邻项目', (tester) async {
+    await _boot(tester, reduced: true, size: const Size(320, 568), scale: 1.3);
+    await tester.tap(_tab('我的'));
+    await tester.pumpAndSettle();
+
+    final overview = find.byType(PrismCard).first;
+    final labels = kHoursOnly ? ['工时', '出勤天数'] : ['工时', '工资', '结余'];
+    final fields = [
+      for (final label in labels)
+        find.descendant(of: overview, matching: find.text(label)),
+    ];
+    for (final field in fields) {
+      expect(field, findsOneWidget);
+    }
+    for (var i = 1; i < fields.length; i++) {
+      expect(
+        tester.getTopLeft(fields[i]).dy,
+        greaterThan(tester.getBottomLeft(fields[i - 1]).dy),
+      );
+    }
     expect(tester.takeException(), isNull);
   });
 

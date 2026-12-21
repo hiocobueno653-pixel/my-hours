@@ -116,41 +116,66 @@ class MyView extends ConsumerWidget {
                         ],
                       ),
                       const SizedBox(height: 16),
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          _MiniMetric(
-                            label: context.unit.quantity,
-                            value: formatHoursValue(summary.totalHours),
-                            unit: context.unit.short,
-                            emphasized: true,
-                          ),
-                          if (!kHoursOnly) ...[
-                            const _MetricDivider(),
+                      LayoutBuilder(
+                        builder: (context, constraints) {
+                          final scale =
+                              MediaQuery.textScalerOf(context).scale(14) / 14;
+                          final compact =
+                              constraints.maxWidth <
+                              (kHoursOnly ? 200.0 : 285.0) * scale;
+                          final metrics = <_MiniMetric>[
                             _MiniMetric(
-                              label: '工资',
-                              value: formatAmount(pay, withSymbol: true),
+                              label: context.unit.quantity,
+                              value: formatHoursValue(summary.totalHours),
+                              unit: context.unit.short,
+                              emphasized: true,
+                              compact: compact,
                             ),
-                            const _MetricDivider(),
-                            _MiniMetric(
-                              label: '结余',
-                              value: formatAmount(
-                                ledger.balance,
-                                withSymbol: true,
+                            if (!kHoursOnly) ...[
+                              _MiniMetric(
+                                label: '工资',
+                                value: formatAmount(pay, withSymbol: true),
+                                compact: compact,
                               ),
-                              color: ledger.balance < 0
-                                  ? context.colors.expense
-                                  : null,
-                            ),
-                          ] else ...[
-                            const _MetricDivider(),
-                            _MiniMetric(
-                              label: '出勤天数',
-                              value: '${summary.workDays}',
-                              unit: '天',
-                            ),
-                          ],
-                        ],
+                              _MiniMetric(
+                                label: '结余',
+                                value: formatAmount(
+                                  ledger.balance,
+                                  withSymbol: true,
+                                ),
+                                color: ledger.balance < 0
+                                    ? context.colors.expense
+                                    : null,
+                                compact: compact,
+                              ),
+                            ] else
+                              _MiniMetric(
+                                label: '出勤天数',
+                                value: '${summary.workDays}',
+                                unit: '天',
+                                compact: compact,
+                              ),
+                          ];
+                          if (compact) {
+                            return Column(
+                              children: [
+                                for (var i = 0; i < metrics.length; i++) ...[
+                                  if (i > 0) const SizedBox(height: Gaps.sm),
+                                  metrics[i],
+                                ],
+                              ],
+                            );
+                          }
+                          return Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              for (var i = 0; i < metrics.length; i++) ...[
+                                if (i > 0) const _MetricDivider(),
+                                metrics[i],
+                              ],
+                            ],
+                          );
+                        },
                       ),
                       if (!kHoursOnly) ...[
                         const SizedBox(height: 16),
@@ -399,6 +424,7 @@ class _MiniMetric extends StatelessWidget {
     this.unit,
     this.color,
     this.emphasized = false,
+    this.compact = false,
   });
 
   final String label;
@@ -406,55 +432,62 @@ class _MiniMetric extends StatelessWidget {
   final String? unit;
   final Color? color;
   final bool emphasized;
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
     final scheme = pu.Theme.of(context).colorScheme;
+    final labelWidget = Text(
+      label,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: pu.AppTextStyle.caption1
+          .of(context)
+          .copyWith(color: scheme.onSurfaceVariant),
+    );
+    final valueWidget = FittedBox(
+      fit: BoxFit.scaleDown,
+      alignment: compact ? Alignment.centerRight : Alignment.centerLeft,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.baseline,
+        textBaseline: TextBaseline.alphabetic,
+        children: [
+          Text(
+            value,
+            style:
+                (emphasized ? pu.AppTextStyle.title1 : pu.AppTextStyle.title2)
+                    .of(context, emphasized: true)
+                    .copyWith(
+                      color: color ?? scheme.onSurface,
+                      fontFeatures: tabularFigures,
+                    ),
+          ),
+          if (unit != null) ...[
+            const SizedBox(width: 3),
+            Text(
+              unit!,
+              style: pu.AppTextStyle.footnote
+                  .of(context, emphasized: true)
+                  .copyWith(color: scheme.onSurfaceVariant),
+            ),
+          ],
+        ],
+      ),
+    );
+    if (compact) {
+      return Row(
+        children: [
+          Expanded(child: labelWidget),
+          const SizedBox(width: Gaps.md),
+          Flexible(child: valueWidget),
+        ],
+      );
+    }
     return Expanded(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            label,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: pu.AppTextStyle.caption1
-                .of(context)
-                .copyWith(color: scheme.onSurfaceVariant),
-          ),
-          const SizedBox(height: 4),
-          FittedBox(
-            fit: BoxFit.scaleDown,
-            alignment: Alignment.centerLeft,
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.baseline,
-              textBaseline: TextBaseline.alphabetic,
-              children: [
-                Text(
-                  value,
-                  style:
-                      (emphasized
-                              ? pu.AppTextStyle.title1
-                              : pu.AppTextStyle.title2)
-                          .of(context, emphasized: true)
-                          .copyWith(
-                            color: color ?? scheme.onSurface,
-                            fontFeatures: tabularFigures,
-                          ),
-                ),
-                if (unit != null) ...[
-                  const SizedBox(width: 3),
-                  Text(
-                    unit!,
-                    style: pu.AppTextStyle.footnote
-                        .of(context, emphasized: true)
-                        .copyWith(color: scheme.onSurfaceVariant),
-                  ),
-                ],
-              ],
-            ),
-          ),
-        ],
+        children: [labelWidget, const SizedBox(height: 4), valueWidget],
       ),
     );
   }

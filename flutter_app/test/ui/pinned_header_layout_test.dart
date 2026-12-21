@@ -208,6 +208,68 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('顶栏遮罩在标题区保持不透明，并在首张卡片之前完全淡出', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(390, 844));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildAppTheme(AppColors.light, AppTokens.lightTokens),
+        home: MediaQuery(
+          data: const MediaQueryData(
+            size: Size(390, 844),
+            padding: EdgeInsets.only(top: 24),
+          ),
+          child: Scaffold(
+            body: Builder(
+              builder: (context) => LiquidBackdropScaffold(
+                body: ListView(
+                  padding: EdgeInsets.only(
+                    top: PinnedHeader.contentTopPadding(context),
+                  ),
+                  children: const [
+                    SizedBox(key: ValueKey('first-card'), height: 100),
+                  ],
+                ),
+                overlays: const [
+                  Positioned(
+                    top: 0,
+                    left: 0,
+                    right: 0,
+                    child: PinnedHeader(title: '工时'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    final header = find.byType(PinnedHeader);
+    final scrim = find.descendant(
+      of: header,
+      matching: find.byWidgetPredicate(
+        (widget) =>
+            widget is DecoratedBox &&
+            widget.decoration is BoxDecoration &&
+            (widget.decoration as BoxDecoration).gradient is LinearGradient,
+      ),
+    );
+    final gradient =
+        (tester.widget<DecoratedBox>(scrim.first).decoration as BoxDecoration)
+                .gradient!
+            as LinearGradient;
+    expect(gradient.colors.first.a, 1);
+    expect(gradient.colors.last.a, 0);
+    expect(
+      tester.getTopLeft(find.byKey(const ValueKey('first-card'))).dy,
+      greaterThanOrEqualTo(tester.getBottomLeft(header).dy + 24),
+    );
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('顶栏主列表顶部内边距覆盖标题行与留白', (tester) async {
     await tester.binding.setSurfaceSize(const Size(390, 844));
     addTearDown(() => tester.binding.setSurfaceSize(null));

@@ -660,7 +660,7 @@ abstract final class Gaps {
   static const double xxl = 32;
 
   /// 卡片之间的呼吸间距。
-  static const double cardGap = 10;
+  static const double cardGap = 12;
 
   /// 页面左右内边距。
   static const double page = 16;

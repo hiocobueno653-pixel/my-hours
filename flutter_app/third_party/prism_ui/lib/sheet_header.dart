@@ -74,27 +74,30 @@ class FloatingHeader extends StatelessWidget {
     required this.backgroundColor,
     this.fadeStart = 0.5,
     this.overhang = 0,
+    this.scrimOpacity = 0.9,
     required this.child,
-  });
+  }) : assert(scrimOpacity >= 0 && scrimOpacity <= 1);
 
-  static const _alpha = 0.9;
   static const _fadeSteps = 8;
 
   final Color backgroundColor;
   final double fadeStart;
   final double overhang;
+
+  /// Maximum opacity of the page-color scrim behind the header.
+  final double scrimOpacity;
   final Widget child;
 
   Gradient _scrimOf(double height) {
     final start = (height - overhang) * fadeStart / height;
     final stops = <double>[0];
-    final colors = <Color>[backgroundColor.withValues(alpha: _alpha)];
+    final colors = <Color>[backgroundColor.withValues(alpha: scrimOpacity)];
     for (var i = 0; i <= _fadeSteps; i++) {
       final t = i / _fadeSteps;
       stops.add(start + (1 - start) * t);
       colors.add(
         backgroundColor.withValues(
-          alpha: _alpha * (1 - Curves.easeInOut.transform(t)),
+          alpha: scrimOpacity * (1 - Curves.easeInOut.transform(t)),
         ),
       );
     }

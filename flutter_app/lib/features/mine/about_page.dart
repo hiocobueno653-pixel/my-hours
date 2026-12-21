@@ -400,6 +400,14 @@ class _AboutPageState extends ConsumerState<AboutPage>
 
 const List<(String, List<String>)> _changelog = [
   (
+    '1.8.19',
+    [
+      '优化首页、账本与统计页面的卡片间距和信息层级',
+      '顶栏采用完整遮挡和 24dp 渐隐，滚动时文字不再透过标题',
+      '窄屏大字时，“我的”月度指标自动分行显示',
+    ],
+  ),
+  (
     '1.8.18',
     [
       '我的、主题、设置、备份与首页工作台全面改用 prism_ui 组件、超椭圆卡片和统一文字层级',

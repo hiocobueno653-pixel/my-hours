@@ -103,7 +103,7 @@ class WorkBentoHeader extends StatelessWidget {
               ),
             ),
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: Gaps.lg),
         ],
         LayoutBuilder(
           builder: (context, constraints) {
@@ -111,7 +111,7 @@ class WorkBentoHeader extends StatelessWidget {
             final columns = constraints.maxWidth >= 300 * scale ? 2 : 1;
             final rows = <Widget>[];
             for (var i = 0; i < activeIds.length; i += columns) {
-              if (i > 0) rows.add(const SizedBox(height: 10));
+              if (i > 0) rows.add(const SizedBox(height: Gaps.cardGap));
               if (columns == 2 && i + 1 < activeIds.length) {
                 rows.add(
                   IntrinsicHeight(
@@ -119,7 +119,7 @@ class WorkBentoHeader extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         Expanded(child: _metric(context, activeIds[i])),
-                        const SizedBox(width: 10),
+                        const SizedBox(width: Gaps.cardGap),
                         Expanded(child: _metric(context, activeIds[i + 1])),
                       ],
                     ),
@@ -135,7 +135,7 @@ class WorkBentoHeader extends StatelessWidget {
             );
           },
         ),
-        if (calendar != null) ...[const SizedBox(height: 10), calendar!],
+        if (calendar != null) ...[const SizedBox(height: Gaps.lg), calendar!],
       ],
     );
   }

@@ -17,6 +17,9 @@ system needs to grow.
   无模糊表面。
 - **遮罩**：顶栏使用 `FloatingHeader` 的页面色多段渐变遮罩，不挂载全宽
   `BackdropFilter`；底部导航模糊只裁切在胶囊自身轮廓内，胶囊外不铺全宽模糊。
+- **间距**：卡片间距 12dp，首页今日卡、月度指标与日历之间留 16dp；
+  标题区使用不透明页面色，并在下方 24dp 内淡出，首张卡片从渐隐区之后开始。
+  窄屏或大字时，“我的”月度指标从并列改为逐行排列。
 - **弹层与菜单**：底部弹层走 `prism_ui.showSheet`（拖拽、吸附、键盘让位），
   锚点菜单走 `PopupAnchor` / `AnchoredPopupRoute` / `PopupMenu`；不再使用
   旧的 `LiquidFusion` 融合形变。

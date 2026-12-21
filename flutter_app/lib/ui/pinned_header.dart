@@ -8,6 +8,9 @@ import 'package:prism_ui/prism_ui.dart' as pu;
 import '../core/theme_tokens.dart';
 import 'prism_kit.dart';
 
+/// 与内容顶部留白对齐，标题区域以页面色遮住滚入的文字。
+const _headerFadeExtent = 24.0;
+
 class PinnedHeader extends StatelessWidget {
   const PinnedHeader({
     super.key,
@@ -84,8 +87,9 @@ class PinnedHeader extends StatelessWidget {
       child: PrismBridge(
         child: pu.FloatingHeader(
           backgroundColor: scheme.surface,
-          fadeStart: topInset / (topInset + height),
-          overhang: 16,
+          fadeStart: 1,
+          overhang: _headerFadeExtent,
+          scrimOpacity: 1,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -140,8 +144,9 @@ class PinnedSubHeader extends StatelessWidget {
       child: PrismBridge(
         child: pu.FloatingHeader(
           backgroundColor: pu.Theme.of(context).colorScheme.surface,
-          fadeStart: topInset / (topInset + height),
-          overhang: 16,
+          fadeStart: 1,
+          overhang: _headerFadeExtent,
+          scrimOpacity: 1,
           child: pu.AppBar(
             leading: PrismIconAction(
               glyph: prismGlyphFor(Icons.arrow_back_ios_new_rounded),
@@ -227,8 +232,9 @@ class _MorphingSearchHeaderState extends State<MorphingSearchHeader> {
       child: PrismBridge(
         child: pu.FloatingHeader(
           backgroundColor: pu.Theme.of(context).colorScheme.surface,
-          fadeStart: topInset / (topInset + widget.height),
-          overhang: 16,
+          fadeStart: 1,
+          overhang: _headerFadeExtent,
+          scrimOpacity: 1,
           child: pu.AppBar(
             toolbarHeight: widget.height,
             leading: widget.searching

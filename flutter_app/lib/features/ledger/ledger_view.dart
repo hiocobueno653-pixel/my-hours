@@ -364,7 +364,7 @@ class _LedgerViewState extends ConsumerState<LedgerView> {
               0,
               MorphingSearchHeader.contentTopPadding(context),
               0,
-              Gaps.md,
+              Gaps.lg,
             ),
             sliver: SliverToBoxAdapter(
               child: Column(
@@ -475,7 +475,9 @@ class _LedgerViewState extends ConsumerState<LedgerView> {
                               ),
                             Padding(
                               padding: EdgeInsets.only(
-                                right: index == filterChips.length - 1 ? 0 : 6,
+                                right: index == filterChips.length - 1
+                                    ? 0
+                                    : Gaps.sm,
                               ),
                               child: _FilterChipPill(
                                 label: filterChips[index].label,
@@ -1559,7 +1561,7 @@ class _DateGroupSection extends StatelessWidget {
     ];
 
     return Padding(
-      padding: EdgeInsets.only(top: isFirst ? 2 : 12),
+      padding: EdgeInsets.only(top: isFirst ? 0 : Gaps.lg),
       child: RepaintBoundary(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
