@@ -8,9 +8,6 @@ import 'package:prism_ui/prism_ui.dart' as pu;
 import '../core/theme_tokens.dart';
 import 'prism_kit.dart';
 
-/// 与内容顶部留白对齐，标题区域以页面色遮住滚入的文字。
-const _headerFadeExtent = 24.0;
-
 class PinnedHeader extends StatelessWidget {
   const PinnedHeader({
     super.key,
@@ -62,7 +59,6 @@ class PinnedHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final topInset = MediaQuery.paddingOf(context).top;
-    final scheme = pu.Theme.of(context).colorScheme;
     Widget titleWidget = Text(
       title,
       maxLines: 1,
@@ -85,12 +81,11 @@ class PinnedHeader extends StatelessWidget {
     return SizedBox(
       height: topInset + height + (bottom != null ? bottomHeight : 0),
       child: PrismBridge(
-        child: pu.FloatingHeader(
-          backgroundColor: scheme.surface,
-          fadeStart: 1,
-          overhang: _headerFadeExtent,
-          scrimOpacity: 1,
-          child: Column(
+        child: pu.ScaffoldBar(
+          isCompact: false,
+          listenable: const AlwaysStoppedAnimation(false),
+          loading: const AlwaysStoppedAnimation(false),
+          builder: (context) => Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               SizedBox(
@@ -142,12 +137,11 @@ class PinnedSubHeader extends StatelessWidget {
     return SizedBox(
       height: topInset + height,
       child: PrismBridge(
-        child: pu.FloatingHeader(
-          backgroundColor: pu.Theme.of(context).colorScheme.surface,
-          fadeStart: 1,
-          overhang: _headerFadeExtent,
-          scrimOpacity: 1,
-          child: pu.AppBar(
+        child: pu.ScaffoldBar(
+          isCompact: false,
+          listenable: const AlwaysStoppedAnimation(false),
+          loading: const AlwaysStoppedAnimation(false),
+          builder: (context) => pu.AppBar(
             leading: PrismIconAction(
               glyph: prismGlyphFor(Icons.arrow_back_ios_new_rounded),
               tooltip: '返回',
@@ -230,12 +224,11 @@ class _MorphingSearchHeaderState extends State<MorphingSearchHeader> {
     return SizedBox(
       height: topInset + widget.height,
       child: PrismBridge(
-        child: pu.FloatingHeader(
-          backgroundColor: pu.Theme.of(context).colorScheme.surface,
-          fadeStart: 1,
-          overhang: _headerFadeExtent,
-          scrimOpacity: 1,
-          child: pu.AppBar(
+        child: pu.ScaffoldBar(
+          isCompact: false,
+          listenable: const AlwaysStoppedAnimation(false),
+          loading: const AlwaysStoppedAnimation(false),
+          builder: (context) => pu.AppBar(
             toolbarHeight: widget.height,
             leading: widget.searching
                 ? PrismIconAction(

@@ -5,6 +5,7 @@ import 'package:my_hours/data/dates.dart';
 import 'package:my_hours/ui/glass_menu.dart';
 import 'package:my_hours/ui/pinned_header.dart';
 import 'package:my_hours/ui/prism_widgets.dart';
+import 'package:prism_ui/prism_ui.dart' as pu;
 
 void main() {
   testWidgets('窄屏大字模式顶栏不溢出', (tester) async {
@@ -208,7 +209,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('顶栏遮罩在标题区保持不透明，并在首张卡片之前完全淡出', (tester) async {
+  testWidgets('顶栏沿用 Prism 原生渐隐，首张卡片处于清晰区', (tester) async {
     await tester.binding.setSurfaceSize(const Size(390, 844));
     addTearDown(() => tester.binding.setSurfaceSize(null));
 
@@ -261,13 +262,68 @@ void main() {
         (tester.widget<DecoratedBox>(scrim.first).decoration as BoxDecoration)
                 .gradient!
             as LinearGradient;
-    expect(gradient.colors.first.a, 1);
+    expect(gradient.colors.first.a, closeTo(0.9, 0.001));
     expect(gradient.colors.last.a, 0);
+    final totalHeight = tester.getSize(header).height + 16;
+    expect(gradient.stops![1], closeTo(24 / totalHeight, 0.001));
     expect(
       tester.getTopLeft(find.byKey(const ValueKey('first-card'))).dy,
       greaterThanOrEqualTo(tester.getBottomLeft(header).dy + 24),
     );
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('主页面、固定顶栏与搜索顶栏共享 Prism 原生遮罩', (tester) async {
+    final search = TextEditingController();
+    addTearDown(search.dispose);
+    final headers = [
+      const PinnedHeader(title: '工时'),
+      const PinnedSubHeader(title: '关于', onBack: _noop),
+      MorphingSearchHeader(
+        title: '账本',
+        searching: false,
+        controller: search,
+        hintText: '搜索',
+        onSearchingChanged: (_) {},
+        onQueryChanged: (_) {},
+        onClearQuery: search.clear,
+      ),
+      const PrismPageScaffold(title: '主题', body: SizedBox()),
+    ];
+    for (final colors in [AppColors.light, AppColors.dark]) {
+      for (final topInset in [0.0, 47.0]) {
+        for (final header in headers) {
+          await tester.pumpWidget(
+            MaterialApp(
+              theme: buildAppTheme(
+                colors,
+                colors.isDark ? AppTokens.darkTokens : AppTokens.lightTokens,
+              ),
+              home: MediaQuery(
+                data: MediaQueryData(
+                  size: const Size(390, 844),
+                  padding: EdgeInsets.only(top: topInset),
+                  disableAnimations: true,
+                ),
+                child: Scaffold(body: header),
+              ),
+            ),
+          );
+          await tester.pump();
+          final native = tester.widget<pu.FloatingHeader>(
+            find.byType(pu.FloatingHeader),
+          );
+          expect(
+            native.fadeStart,
+            topInset / (topInset + pu.pageToolbarHeight),
+          );
+          expect(native.overhang, 16);
+          expect(find.byType(pu.ScaffoldBar), findsOneWidget);
+          expect(find.byType(BackdropFilter), findsNothing);
+          expect(tester.takeException(), isNull);
+        }
+      }
+    }
   });
 
   testWidgets('顶栏主列表顶部内边距覆盖标题行与留白', (tester) async {

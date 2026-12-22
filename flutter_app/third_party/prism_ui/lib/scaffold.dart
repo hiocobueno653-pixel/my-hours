@@ -240,13 +240,12 @@ class ScaffoldBar extends StatelessWidget implements PreferredSizeWidget {
       Size.fromHeight(isCompact ? sheetToolbarHeight : pageToolbarHeight);
 
   Widget _floating(BuildContext context, Widget bar) {
-    // 时页本地补丁：标题区域保持页面底色，尾部平滑淡出。
+    final top = MediaQuery.paddingOf(context).top;
     return FloatingHeader(
       backgroundColor:
           backgroundColor ?? SurfaceLevel.page.colorOf(context.colorScheme),
-      fadeStart: 1,
+      fadeStart: top / (top + pageToolbarHeight),
       overhang: _headerOverhang,
-      scrimOpacity: 1,
       child: _WindowControlsClearance(child: bar),
     );
   }
@@ -453,7 +452,7 @@ class AppBarActionButton extends StatelessWidget {
 const double appBarActionSpace = 4;
 
 const double barButtonGap = 8;
-const double _headerOverhang = 24;
+const double _headerOverhang = 16;
 const double _iconButtonTapPadding = 4;
 
 /// Where a filled button sits from the app bar edge, leading included: the
