@@ -351,9 +351,9 @@ class _BottomNavBar extends StatelessWidget {
     return Stack(
       clipBehavior: Clip.none,
       children: [
-        Padding(padding: const EdgeInsets.only(right: 82), child: dock),
+        Padding(padding: const EdgeInsets.only(right: 72), child: dock),
         Positioned(
-          right: 16,
+          right: 21,
           bottom: bottomMargin + 3,
           child: _PrismQuickAddButton(
             hoursOnly: !tabs.contains(AppTab.ledger),
@@ -446,7 +446,7 @@ class _FixedDock extends StatelessWidget {
                   ),
                 ),
               Padding(
-                padding: const EdgeInsets.only(right: 12),
+                padding: const EdgeInsets.only(right: 16),
                 child: _PrismQuickAddButton(
                   hoursOnly: !tabs.contains(AppTab.ledger),
                   onTap: onQuickAdd,

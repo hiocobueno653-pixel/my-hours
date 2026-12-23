@@ -861,6 +861,7 @@ class _YearSwitchPill extends StatelessWidget {
       radius: Radii.pill,
       bright: true,
       interactive: true,
+      padding: const EdgeInsets.symmetric(horizontal: 6),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [

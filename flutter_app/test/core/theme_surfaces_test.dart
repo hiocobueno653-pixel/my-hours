@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:my_hours/core/theme_tokens.dart';
+import 'package:my_hours/ui/prism_scope.dart';
+import 'package:prism_ui/hct/hct.dart';
+import 'package:prism_ui/prism_ui.dart' as pu;
 
 void main() {
   double contrastRatio(Color a, Color b) {
@@ -76,6 +79,65 @@ void main() {
         greaterThan(4.0),
         reason: '$style dark primary text contrast',
       );
+    }
+  });
+
+  test('Dock 选中底色跟随自定义主色，不再使用收入绿色', () {
+    final accents = [AppColors.light.primary, const Color(0xFF8753D6)];
+    for (final accent in accents) {
+      for (final style in AppColorStyle.values) {
+        final prismStyle = switch (style) {
+          AppColorStyle.vivid => pu.ColorStyle.vivid,
+          AppColorStyle.atmospheric => pu.ColorStyle.tinted,
+          AppColorStyle.soft => pu.ColorStyle.soft,
+          AppColorStyle.monochrome => pu.ColorStyle.monochrome,
+        };
+        for (final isDark in [false, true]) {
+          final base = isDark ? AppColors.dark : AppColors.light;
+          final colors = base.withAccent(accent, isDark: isDark, style: style);
+          final scheme = prismSchemeFor(colors, style: style);
+          final seeded = pu.seededColorScheme(
+            seedColor: colors.primary,
+            brightness: isDark ? Brightness.dark : Brightness.light,
+            style: prismStyle,
+          );
+
+          expect(
+            scheme.secondary,
+            seeded.secondary,
+            reason: '$accent / $style / $isDark',
+          );
+          expect(
+            scheme.secondary,
+            isNot(colors.income),
+            reason: '$accent / $style / $isDark',
+          );
+          expect(scheme.secondaryContainer, isNot(colors.incomeSoft));
+          final secondaryHct = Hct.fromInt(scheme.secondary.toARGB32());
+          if (style == AppColorStyle.monochrome) {
+            expect(secondaryHct.chroma, lessThan(3.0));
+          } else {
+            final primaryHct = Hct.fromInt(colors.primary.toARGB32());
+            final rawDiff = (secondaryHct.hue - primaryHct.hue).abs();
+            final hueDiff = rawDiff > 180 ? 360 - rawDiff : rawDiff;
+            expect(
+              hueDiff,
+              lessThan(2.5),
+              reason: '$accent / $style / $isDark',
+            );
+            final platter = Color(
+              Hct.from(
+                secondaryHct.hue,
+                secondaryHct.chroma,
+                isDark ? 4.0 : 90.0,
+              ).toInt(),
+            );
+            if (!isDark && accent == AppColors.light.primary) {
+              expect(platter.b, greaterThan(platter.g));
+            }
+          }
+        }
+      }
     }
   });
 }

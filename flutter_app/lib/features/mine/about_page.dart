@@ -400,6 +400,14 @@ class _AboutPageState extends ConsumerState<AboutPage>
 
 const List<(String, List<String>)> _changelog = [
   (
+    '1.8.21',
+    [
+      '底部导航选中态恢复为 prism_ui 按主题生成的同色系底色，不再显示收入绿色',
+      '顶栏标题收敛至页级比例（主页面 24dp、二级页 20dp），加大顶栏按钮与底部加号按钮的边界留白',
+      '窄屏优先压缩月份文字，并保留左右切换、搜索、更多的 44dp 触控区',
+    ],
+  ),
+  (
     '1.8.19',
     [
       '优化首页、账本与统计页面的卡片间距和信息层级',

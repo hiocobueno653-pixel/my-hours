@@ -90,10 +90,9 @@ class PinnedHeader extends StatelessWidget {
             children: [
               SizedBox(
                 height: topInset + height,
-                child: pu.AppBar(
+                child: PrismPageBar(
                   leading: leading,
                   title: titleWidget,
-                  titleTextStyle: pu.AppTextStyle.largeTitle.of(context),
                   actions: actions ?? const [],
                   toolbarHeight: height,
                 ),
@@ -141,14 +140,13 @@ class PinnedSubHeader extends StatelessWidget {
           isCompact: false,
           listenable: const AlwaysStoppedAnimation(false),
           loading: const AlwaysStoppedAnimation(false),
-          builder: (context) => pu.AppBar(
+          builder: (_) => PrismPageBar(
             leading: PrismIconAction(
               glyph: prismGlyphFor(Icons.arrow_back_ios_new_rounded),
               tooltip: '返回',
               onPressed: onBack,
             ),
             title: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
-            titleTextStyle: pu.AppTextStyle.largeTitle.of(context),
             actions: actions ?? const [],
             toolbarHeight: height,
           ),
@@ -228,7 +226,7 @@ class _MorphingSearchHeaderState extends State<MorphingSearchHeader> {
           isCompact: false,
           listenable: const AlwaysStoppedAnimation(false),
           loading: const AlwaysStoppedAnimation(false),
-          builder: (context) => pu.AppBar(
+          builder: (context) => PrismPageBar(
             toolbarHeight: widget.height,
             leading: widget.searching
                 ? PrismIconAction(
@@ -261,7 +259,6 @@ class _MorphingSearchHeaderState extends State<MorphingSearchHeader> {
                       overflow: TextOverflow.ellipsis,
                     ),
                   ),
-            titleTextStyle: pu.AppTextStyle.largeTitle.of(context),
             actions: widget.searching
                 ? const []
                 : widget.idleActionCluster != null

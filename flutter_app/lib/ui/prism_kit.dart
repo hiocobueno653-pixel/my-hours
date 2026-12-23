@@ -4,6 +4,8 @@
 /// 圆角、排版、按压反馈和动效全部由 prism_ui 组件提供。
 library;
 
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart'
     show Icon, IconData, Icons, Material, MaterialType;
 import 'package:flutter/widgets.dart';
@@ -78,6 +80,93 @@ class PrismBridge extends StatelessWidget {
   }
 }
 
+/// 页面标题遵循 iOS 页级字号和系统列表边距。
+class PrismPageBar extends StatelessWidget {
+  const PrismPageBar({
+    super.key,
+    required this.title,
+    this.leading,
+    this.actions = const [],
+    this.centerTitle = false,
+    this.toolbarHeight,
+  });
+
+  final Widget title;
+  final Widget? leading;
+  final List<Widget> actions;
+  final bool centerTitle;
+  final double? toolbarHeight;
+
+  @override
+  Widget build(BuildContext context) {
+    final margin = pu.ListInsets.of(context).margin;
+    final scaler = MediaQuery.textScalerOf(context);
+    final safeInsets = MediaQuery.paddingOf(context).horizontal;
+    final hasBack = leading != null;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final width = constraints.maxWidth - safeInsets;
+        final edgeInset = width >= 360 ? math.max(margin, 20.0) : margin;
+        final titleGap = width >= 360 ? 12.0 : pu.barButtonGap;
+        final type = hasBack
+            ? pu.AppTextStyle.title3
+            : pu.AppTextStyle.pageTitle;
+        final titleWidth = scaler.scale(type.size) * 2;
+        final actionWidth = math.max(
+          0.0,
+          width - edgeInset * 2 - titleGap - titleWidth,
+        );
+        return pu.AppBar(
+          leading: hasBack
+              ? Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: Padding(
+                    padding: EdgeInsetsDirectional.only(start: edgeInset),
+                    child: SizedBox.square(
+                      dimension: pu.listRowMinHeight,
+                      child: leading,
+                    ),
+                  ),
+                )
+              : null,
+          titleSpacing: 0,
+          title: Padding(
+            padding: EdgeInsetsDirectional.only(
+              start: hasBack ? 0 : edgeInset,
+              end: actions.isEmpty ? edgeInset : titleGap,
+            ),
+            child: !hasBack && actions.isNotEmpty
+                ? FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: AlignmentDirectional.centerStart,
+                    child: title,
+                  )
+                : title,
+          ),
+          titleTextStyle: type.of(context, emphasized: true),
+          centerTitle: centerTitle,
+          toolbarHeight: toolbarHeight,
+          actions: actions.isEmpty
+              ? const []
+              : [
+                  for (var index = 0; index < actions.length; index++) ...[
+                    if (index > 0) const SizedBox(width: pu.barButtonGap),
+                    if (!hasBack && actions.length == 1)
+                      ConstrainedBox(
+                        constraints: BoxConstraints(maxWidth: actionWidth),
+                        child: actions[index],
+                      )
+                    else
+                      actions[index],
+                  ],
+                  SizedBox(width: edgeInset),
+                ],
+        );
+      },
+    );
+  }
+}
+
 /// 应用统一页面骨架：prism_ui 的浮动大标题栏 + 原生滚动边缘渐隐。
 class PrismPageScaffold extends StatelessWidget {
   const PrismPageScaffold({
@@ -116,12 +205,11 @@ class PrismPageScaffold extends StatelessWidget {
         listenable: _emptyListenable,
         loading: _neverLoading,
         backgroundColor: backgroundColor ?? colors.page,
-        builder: (barContext) => pu.AppBar(
+        builder: (_) => PrismPageBar(
           leading: leading,
           title:
               titleWidget ??
               Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
-          titleTextStyle: pu.AppTextStyle.largeTitle.of(barContext),
           actions: actions,
           centerTitle: centerTitle,
           toolbarHeight: toolbarHeight,

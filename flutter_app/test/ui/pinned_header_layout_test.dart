@@ -42,6 +42,119 @@ void main() {
     expect(find.text('记工'), findsOneWidget);
   });
 
+  testWidgets('首页标题保持页级比例，动作胶囊留出系统屏幕边距', (tester) async {
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    for (final width in [320.0, 361.0, 390.0, 430.0]) {
+      final expectedEdge = width >= 360
+          ? (pu.ListInsets.forWidth(width).margin > 20.0
+                ? pu.ListInsets.forWidth(width).margin
+                : 20.0)
+          : pu.ListInsets.forWidth(width).margin;
+      await tester.binding.setSurfaceSize(Size(width, 720));
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildAppTheme(AppColors.light, AppTokens.lightTokens),
+          home: MediaQuery(
+            data: MediaQueryData(
+              size: Size(width, 720),
+              textScaler: width == 320
+                  ? const TextScaler.linear(1.2)
+                  : TextScaler.noScaling,
+            ),
+            child: Scaffold(
+              body: Stack(
+                children: [
+                  const Positioned(
+                    top: 0,
+                    left: 0,
+                    right: 0,
+                    child: PinnedHeader(
+                      title: '工时',
+                      actions: [
+                        GlassActionGroup(
+                          children: [
+                            MonthSwitchPill(
+                              month: '2026-12',
+                              embedded: true,
+                              onChanged: _noopMonth,
+                              onPick: _noop,
+                            ),
+                            GlassGroupIconAction(
+                              icon: Icons.search_rounded,
+                              onTap: _noop,
+                            ),
+                            GlassMenuButton(items: []),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      final titleStyle = tester
+          .widget<DefaultTextStyle>(
+            find
+                .ancestor(
+                  of: find.text('工时'),
+                  matching: find.byType(DefaultTextStyle),
+                )
+                .first,
+          )
+          .style;
+      expect(titleStyle.fontSize, pu.AppTextStyle.pageTitle.size);
+      expect(tester.getTopLeft(find.text('工时')).dx, expectedEdge);
+      expect(
+        tester.getSize(find.byType(GlassActionGroup)).height,
+        greaterThanOrEqualTo(pu.listRowMinHeight),
+      );
+      expect(
+        width - tester.getRect(find.byType(GlassActionGroup)).right,
+        greaterThanOrEqualTo(expectedEdge),
+      );
+      expect(tester.takeException(), isNull);
+    }
+  });
+
+  testWidgets('二级页标题采用轻量层级，返回按钮与屏幕左边界保持间距', (tester) async {
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    const width = 361.0;
+    await tester.binding.setSurfaceSize(const Size(width, 720));
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildAppTheme(AppColors.light, AppTokens.lightTokens),
+        home: Scaffold(
+          body: PinnedSubHeader(title: '主题', onBack: _noop),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    final titleStyle = tester
+        .widget<DefaultTextStyle>(
+          find
+              .ancestor(
+                of: find.text('主题'),
+                matching: find.byType(DefaultTextStyle),
+              )
+              .first,
+        )
+        .style;
+    expect(titleStyle.fontSize, pu.AppTextStyle.title3.size);
+    final backRect = tester.getRect(find.byTooltip('返回'));
+    expect(backRect.left, greaterThanOrEqualTo(20.0));
+    expect(
+      tester.getTopLeft(find.text('主题')).dx,
+      greaterThanOrEqualTo(backRect.right),
+    );
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('月份与操作共享顶栏材质且保留44dp触控区', (tester) async {
     await tester.binding.setSurfaceSize(const Size(360, 720));
     addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -486,3 +599,4 @@ void main() {
 }
 
 void _noop() {}
+void _noopMonth(String _) {}

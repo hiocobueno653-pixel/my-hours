@@ -121,6 +121,13 @@ void main() {
           reduced ? findsNothing : findsOneWidget,
         );
         expect(find.byKey(const ValueKey('quick-add')), findsOneWidget);
+        if (!reduced) {
+          final screenWidth = tester.getSize(find.byType(Scaffold).first).width;
+          final quickAddRect = tester.getRect(
+            find.byKey(const ValueKey('quick-add')),
+          );
+          expect(screenWidth - quickAddRect.right, closeTo(21.0, 0.5));
+        }
         expect(
           find.descendant(of: dock, matching: find.text('账本')),
           hoursOnly ? findsNothing : findsOneWidget,

@@ -452,19 +452,48 @@ class GlassActionGroup extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final maxWidth = math.max(120.0, MediaQuery.sizeOf(context).width - 132);
     return HeaderGlassSurface(
       height: height,
       radius: pu.AppCorner.full,
       interactive: true,
-      padding: const EdgeInsets.symmetric(horizontal: 2),
-      child: ConstrainedBox(
-        constraints: BoxConstraints(maxWidth: maxWidth),
-        child: FittedBox(
-          fit: BoxFit.scaleDown,
-          alignment: Alignment.centerRight,
-          child: Row(mainAxisSize: MainAxisSize.min, children: children),
-        ),
+      padding: const EdgeInsets.symmetric(horizontal: 6),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final hasMonth =
+              children.isNotEmpty && children.first is MonthSwitchPill;
+          final fixedSlots = hasMonth ? children.length + 1 : children.length;
+          final minNeeded =
+              fixedSlots * pu.listRowMinHeight + (hasMonth ? 44.0 : 0.0);
+          if (constraints.hasBoundedWidth && constraints.maxWidth < minNeeded) {
+            return FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerRight,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  for (final item in children)
+                    if (item is MonthSwitchPill)
+                      item
+                    else
+                      SizedBox.square(
+                        dimension: pu.listRowMinHeight,
+                        child: item,
+                      ),
+                ],
+              ),
+            );
+          }
+          return Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (final (index, item) in children.indexed)
+                if (index == 0 && item is MonthSwitchPill)
+                  Flexible(child: item)
+                else
+                  SizedBox.square(dimension: pu.listRowMinHeight, child: item),
+            ],
+          );
+        },
       ),
     );
   }
@@ -761,8 +790,10 @@ class MonthSwitchPill extends StatelessWidget {
     final currentYear = DateTime.now().year;
     final label = parsed == null
         ? formatMonthLabel(month)
-        : (compact || parsed.year == currentYear)
+        : parsed.year == currentYear
         ? '${parsed.month}月'
+        : compact
+        ? '${parsed.year % 100}/${parsed.month}'
         : '${parsed.year}年${parsed.month}月';
     final content = Row(
       mainAxisSize: MainAxisSize.min,
@@ -778,20 +809,35 @@ class MonthSwitchPill extends StatelessWidget {
             },
           ),
         ),
-        pu.PressRegion(
-          onTap: onPick,
-          shape: pu.AppShape.full,
-          overlay: pu.PressRegion.pressOverlay,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 6),
-            child: SizedBox(
-              height: 44,
-              child: Center(
-                child: AnimatedMonthLabel(
-                  label: label,
-                  style: pu.AppTextStyle.subheadline.of(
-                    context,
-                    emphasized: true,
+        Flexible(
+          child: Semantics(
+            button: true,
+            label: '${formatMonthLabel(month)}，选择月份',
+            child: pu.PressRegion(
+              onTap: onPick,
+              shape: pu.AppShape.full,
+              overlay: pu.PressRegion.pressOverlay,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(
+                  minWidth: pu.listRowMinHeight,
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 6),
+                  child: SizedBox(
+                    height: pu.listRowMinHeight,
+                    child: Center(
+                      widthFactor: 1,
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: AnimatedMonthLabel(
+                          label: label,
+                          style: pu.AppTextStyle.subheadline.of(
+                            context,
+                            emphasized: true,
+                          ),
+                        ),
+                      ),
+                    ),
                   ),
                 ),
               ),
@@ -815,7 +861,7 @@ class MonthSwitchPill extends StatelessWidget {
     return HeaderGlassSurface(
       height: 44,
       radius: pu.AppCorner.full,
-      padding: const EdgeInsets.symmetric(horizontal: 2),
+      padding: const EdgeInsets.symmetric(horizontal: 6),
       child: content,
     );
   }
