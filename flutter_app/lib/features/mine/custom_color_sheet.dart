@@ -489,8 +489,8 @@ class _HexColorInputState extends State<_HexColorInput> {
         ),
         const SizedBox(height: 8),
         Container(
-          height: 40,
-          padding: const EdgeInsets.symmetric(horizontal: 10),
+          constraints: const BoxConstraints(minHeight: 40),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
           decoration: ShapeDecoration(
             color: colors.card,
             shape: Radii.shape(Radii.sm)
@@ -509,7 +509,8 @@ class _HexColorInputState extends State<_HexColorInput> {
               ),
               const SizedBox(width: 4),
               Expanded(
-                child: TextField(
+                child: PrismTextField(
+                  bare: true,
                   controller: _controller,
                   focusNode: _focusNode,
                   onChanged: _onChanged,
@@ -526,15 +527,6 @@ class _HexColorInputState extends State<_HexColorInput> {
                     letterSpacing: 0,
                     color: colors.text,
                     fontFeatures: tabularFigures,
-                  ),
-                  decoration: const InputDecoration(
-                    isDense: true,
-                    filled: false,
-                    counterText: '',
-                    border: InputBorder.none,
-                    enabledBorder: InputBorder.none,
-                    focusedBorder: InputBorder.none,
-                    contentPadding: EdgeInsets.zero,
                   ),
                 ),
               ),

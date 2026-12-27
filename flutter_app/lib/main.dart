@@ -275,8 +275,16 @@ class _MyHoursAppState extends State<MyHoursApp> {
       AppTokens.darkTokens.copyWith(colors: darkColors),
       fontFamily: settings.fontFamily,
     );
-    _lightPrismTheme = prismThemeFor(lightColors, style: settings.colorStyle);
-    _darkPrismTheme = prismThemeFor(darkColors, style: settings.colorStyle);
+    _lightPrismTheme = prismThemeFor(
+      lightColors,
+      style: settings.colorStyle,
+      fontFamily: settings.fontFamily,
+    );
+    _darkPrismTheme = prismThemeFor(
+      darkColors,
+      style: settings.colorStyle,
+      fontFamily: settings.fontFamily,
+    );
   }
 
   @override
@@ -291,15 +299,18 @@ class _MyHoursAppState extends State<MyHoursApp> {
           ThemeMode.dark => pu.ThemeMode.dark,
           ThemeMode.system => pu.ThemeMode.system,
         };
+        final glassQuality = switch (settings.glassPreference) {
+          AppGlassPreference.none => null,
+          AppGlassPreference.standard => pu.LiquidGlassQuality.standard,
+          AppGlassPreference.extreme => pu.LiquidGlassQuality.ultra,
+        };
         return pu.PrismApp(
           title: kHoursOnly ? '时页·${settings.measureUnit.quantity}' : '时页',
           debugShowCheckedModeBanner: false,
           theme: _lightPrismTheme,
           darkTheme: _darkPrismTheme,
           themeMode: prismMode,
-          liquidGlass: settings.glassPreference == AppGlassPreference.none
-              ? null
-              : pu.LiquidGlassQuality.standard,
+          liquidGlass: glassQuality,
           locale: const Locale('zh', 'CN'),
           supportedLocales: const [Locale('zh', 'CN'), Locale('en', 'US')],
           localizationsDelegates: const [
@@ -383,12 +394,15 @@ class _MyHoursAppState extends State<MyHoursApp> {
                         child: pu.LiquidGlassScope(
                           enabled:
                               glassPreference != AppGlassPreference.none &&
-                              !reduceEffects,
-                          quality: pu.LiquidGlassQuality.standard,
+                              !reduceEffects &&
+                              !media.highContrast,
+                          quality:
+                              glassQuality ?? pu.LiquidGlassQuality.standard,
                           child: PrismUiScope(
                             enabled:
                                 glassPreference != AppGlassPreference.none &&
-                                !reduceEffects,
+                                !reduceEffects &&
+                                !media.highContrast,
                             child: gestureAwareContent,
                           ),
                         ),

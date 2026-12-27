@@ -12,9 +12,16 @@ system needs to grow.
 - **应用根**：`prism_ui.PrismApp` 提供 Theme、ViewScope、LiquidGlassHost；
   应用只额外提供 `PrismUiScope` 开关、`LiquidGlassScope` 与中文
   `UiLocalizations`，避免叠两层玻璃宿主。
-- **材质**：Liquid Glass 仅用于 `NavigationDock`、顶栏浮动胶囊、菜单与弹层；
-  普通内容使用 prism 表面层级。纯色 / 减少动效 / 高对比时关闭玻璃并退回
-  无模糊表面。
+- **材质**：除「我的」页（`MyView`）外，所有页面与弹层的内容卡片一律使用
+  `prism_ui.LiquidGlass` 液态玻璃（`PrismCard` / `GlassCard` / `PrismGroupCard` /
+  `PrismTonalCard` 及今日主卡 `_TodayHeroCard` 统一走 `prismCardGlassStyle`）；
+  「我的」页通过 `PrismCardGlassScope(enabled: false)` 保持 prism 实色层级与微染
+  主卡，页面本身不用液态玻璃。页面与弹层底色铺设随主题色分布的三色柔光团
+  （`PrismAmbientBackground`），让玻璃有柔和色泽可折射；底色透明度 `0.56–0.78`、
+  haze 16dp、棱边高光 0.30–0.36，兼顾通透与正文对比度。
+  玻璃档位：「纯色」关闭玻璃，「标准」使用 `LiquidGlassQuality.standard`，
+  「极致折射」使用 `LiquidGlassQuality.ultra`；减少动效与高对比度下全部退回
+  prism 实色表面并关闭形变。
 - **遮罩**：顶栏使用 prism_ui `FloatingHeader` 的页面色缓动渐变（页面色最大不透明度
   90%，从状态栏高度占顶栏总高的比例开始淡出，渐变尾段外延 16dp）；
   主页面、固定及搜索顶栏统一由上游 `ScaffoldBar` 渲染，不挂载全宽 `BackdropFilter`；
@@ -27,10 +34,17 @@ system needs to grow.
   按钮保留 44dp 命中区。Dock 选中底色由 prism_ui `seededColorScheme` 按主主题色与当前配色风格生成。
   窄屏或大字时，“我的”月度指标从并列改为逐行排列。
 - **弹层与菜单**：底部弹层走 `prism_ui.showSheet`（拖拽、吸附、键盘让位），
-  锚点菜单走 `PopupAnchor` / `AnchoredPopupRoute` / `PopupMenu`；不再使用
-  旧的 `LiquidFusion` 融合形变。
-- **动效**：保留既有 `LiquidSprings` 与 `Timings` 令牌；prism 组件自带透镜
-  跟随、按压形变与弹性回弹，`MediaQuery.disableAnimations` 下全部跳过。
+  `SheetScaffold` 使用 `pu.SheetToolBar`（拖拽条 + 标题栏）+ 顺序 `Column` 排布，
+  短屏 / 大字 / 键盘弹出时固定 header 自动并入滚动区，footer 使用纵向渐变柔雾过渡；
+  弹层内卡片同样使用液态玻璃（「我的」不用玻璃仅限「我的」页面本身）。
+  表单类弹层 `dismissible: false` 禁止点遮罩与下拉误关（本地 `prism_ui` 透传
+  `barrierDismissible`）。锚点菜单走 `PopupAnchor` / `PopupMenu`。
+- **动效**：所有按钮、图标键、列表行、快捷芯片、工作与分类选择芯片、键盘键、
+  主题色块与顶底导航统一包裹 `PrismElasticPress`（`pu.ElasticPress` 物理弹簧），
+  按下弹性膨起与跟手拉伸、松手回弹，滚动超过 `kTouchSlop` 自动回正；按压高亮统一
+  `pu.PressSurface` 的 ink 涟漪；文本输入统一 `pu.TextField`（封装为 `PrismTextField`）；
+  开关统一 `pu.Switch`；分段统一 `pu.SegmentedControl`。`MediaQuery.disableAnimations`
+  下全部跳过。
 - **业务约束**：数据层金额口径、v1–v4 备份兼容、三代备份回退与 6 秒撤销
   不变；`HOURS_ONLY` 双变体与自定义主题色仍从动态令牌读取。
 

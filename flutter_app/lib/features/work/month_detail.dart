@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:prism_ui/prism_ui.dart' as pu;
 
 import '../../core/formatters.dart';
 import '../../core/theme_tokens.dart';
@@ -41,18 +42,16 @@ class MonthDetailSheet extends ConsumerWidget {
           ..sort((a, b) => b.date.compareTo(a.date));
     final summary = getMonthSummary(allRecords, month);
     final pay = getMonthPay(allRecords, month, workProfiles);
+    final overtimeThreshold = context.unit.quickSteps.last;
 
     return SheetScaffold(
       title: '${formatMonthLabel(month)} 明细',
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Container(
+          PrismCard(
+            radius: pu.AppCorner.lg,
             padding: const EdgeInsets.all(Gaps.lg),
-            decoration: ShapeDecoration(
-              color: colors.block,
-              shape: Radii.shape(Radii.md),
-            ),
             child: Row(
               children: [
                 _Metric(
@@ -75,17 +74,25 @@ class MonthDetailSheet extends ConsumerWidget {
               child: EmptyState(
                 title: '这个月还没有记录',
                 description: '回到${context.unit.quantity}页点今天开始记录。',
+                action: GhostButton(
+                  label: '去记一笔',
+                  onPressed: () {
+                    final today = todayISO();
+                    final date = today.startsWith('$month-')
+                        ? today
+                        : '$month-01';
+                    showDayEditor(context, date);
+                  },
+                ),
               ),
             )
           else
-            Container(
-              decoration: ShapeDecoration(
-                color: colors.block.withValues(
-                  alpha: colors.isDark ? 0.56 : 0.62,
-                ),
-                shape: Radii.shape(Radii.lg),
-              ),
-              child: Column(
+            PrismCard(
+              radius: pu.AppCorner.lg,
+              padding: EdgeInsets.zero,
+              child: ClipRSuperellipse(
+                borderRadius: pu.AppRadius.all(pu.AppCorner.lg),
+                child: Column(
                 children: [
                   for (var i = 0; i < records.length; i++) ...[
                     if (i > 0)
@@ -143,7 +150,7 @@ class MonthDetailSheet extends ConsumerWidget {
                                   style: TextStyle(
                                     fontSize: 14,
                                     fontWeight: FontWeight.w700,
-                                    color: records[i].hours > 8
+                                    color: records[i].hours > overtimeThreshold
                                         ? colors.warning
                                         : colors.text,
                                     fontFeatures: tabularFigures,
@@ -199,7 +206,8 @@ class MonthDetailSheet extends ConsumerWidget {
                       ),
                     ),
                   ],
-                ],
+                  ],
+                ),
               ),
             ),
         ],

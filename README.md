@@ -49,9 +49,10 @@ Android 优先。设计规范、决策记录与历史变更见 `docs/`。
 - **Flutter 3.47** + Dart 3.13，Android 优先（minSdk 24 / target 36）
 - **flutter_riverpod** 状态管理，单一 `AppController` 承担全部写操作
 - **animations 3.0** 提供“我的”页 `OpenContainer` 容器转场
-- **FluidGlass**（Apache-2.0）实现液态玻璃 Dock；不用 GPL 的 prism_ui，见 `docs/adr/0002-licensing-prism-ui.md`
+- **prism_ui**（GPL-3.0，源码适配在 `third_party/prism_ui`）提供全站组件、
+  Liquid Glass 表面与悬浮导航 Dock，见 `docs/adr/0011-adopt-prism-ui.md`
 - 图表为自绘 `CustomPainter`，无第三方图表库
-- **flutter_test**：36 个测试文件，覆盖数据层、迁移对账、golden 工资用例与核心交互
+- **flutter_test**：数据层、迁移对账、golden 工资用例与核心交互用例
 
 ## 开发
 

@@ -67,6 +67,7 @@ class SnapSheetRoute<T> extends PopupRoute<T>
     required this.barrierLabel,
     this.detents = snapSheetDetents,
     this.fitsContent = false,
+    this.barrierDismissible = true,
   });
 
   final SnapSheetBuilder builder;
@@ -74,6 +75,9 @@ class SnapSheetRoute<T> extends PopupRoute<T>
   final List<double> detents;
 
   final bool fitsContent;
+
+  @override
+  final bool barrierDismissible;
 
   @override
   final String barrierLabel;
@@ -84,9 +88,6 @@ class SnapSheetRoute<T> extends PopupRoute<T>
       : sheetBarrierColor.withValues(
           alpha: sheetBarrierColor.a * _stackedScrimShare,
         );
-
-  @override
-  bool get barrierDismissible => true;
 
   final _dismissHandler = ValueNotifier<SheetDismissHandler?>(null);
 
@@ -112,6 +113,8 @@ class SnapSheetRoute<T> extends PopupRoute<T>
   }
 
   Future<void> _dismiss() async {
+    // 不可误触关闭的弹层：遮罩点击与下拉拖拽都只回弹，不真正出栈。
+    if (!barrierDismissible) return;
     final handler = _dismissHandler.value;
     if (handler != null) {
       await handler();
@@ -170,13 +173,9 @@ class SnapSheetRoute<T> extends PopupRoute<T>
       fit: StackFit.expand,
       children: [
         IgnorePointer(
-          child: RepaintBoundary(
-            child: CustomPaint(
-              painter: _BarrierScrimPainter(
-                color: color,
-                animation: animation!,
-              ),
-            ),
+          child: FadeTransition(
+            opacity: CurvedAnimation(parent: animation!, curve: Curves.easeOut),
+            child: ColoredBox(color: color),
           ),
         ),
         ModalBarrier(
@@ -210,29 +209,6 @@ class SnapSheetRoute<T> extends PopupRoute<T>
   ) {
     return ElevatedSurfaceTheme(child: _SnapSheet(route: this));
   }
-}
-
-class _BarrierScrimPainter extends CustomPainter {
-  _BarrierScrimPainter({required this.color, required this.animation})
-    : super(repaint: animation);
-
-  final Color color;
-  final Animation<double> animation;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final t = animation.value.clamp(0.0, 1.0);
-    if (t <= 0) return;
-    canvas.drawRect(
-      Offset.zero & size,
-      Paint()..color = color.withValues(alpha: color.a * t),
-    );
-  }
-
-  @override
-  bool shouldRepaint(_BarrierScrimPainter oldDelegate) =>
-      oldDelegate.color != color ||
-      !identical(oldDelegate.animation, animation);
 }
 
 /// A throw away from the target is dropped, as UIKit drops it.

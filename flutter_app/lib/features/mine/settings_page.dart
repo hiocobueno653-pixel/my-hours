@@ -83,7 +83,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage>
                       children: [
                         ListRow(
                           title: '计量单位',
-                          subtitle: '决定「${context.unit.quantity}」与短单位显示方式',
+                          subtitle: '切换计时单位与数字旁短单位',
                           leading: const PrismIconBadge(
                             icon: Icons.straighten_rounded,
                           ),

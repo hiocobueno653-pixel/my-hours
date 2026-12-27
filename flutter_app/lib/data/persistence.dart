@@ -101,12 +101,31 @@ class _SaveRequest {
     required this.document,
     required this.loadSource,
     required this.lastFingerprint,
+    required this.epoch,
   });
 
   final String directoryPath;
   final StoreDocument document;
   final String? loadSource;
   final String? lastFingerprint;
+
+  /// 入队时主 isolate 的写入代次。同步覆盖写入会递增它；在途 isolate
+  /// 落盘前发现磁盘上的代次已变化，就说明自己已被取代。
+  final int epoch;
+}
+
+/// 同步与异步写入共享的代次标记文件名。
+String _epochMarkerPathOf(String directoryPath) =>
+    '$directoryPath${Platform.pathSeparator}my-hours.epoch';
+
+int? _readEpochMarker(String directoryPath) {
+  try {
+    final file = File(_epochMarkerPathOf(directoryPath));
+    if (!file.existsSync()) return null;
+    return int.tryParse(file.readAsStringSync().trim());
+  } on Object {
+    return null;
+  }
 }
 
 /// 在独立 isolate 中执行写入。闭包只捕获 [request]，不捕获调用方的 Completer
@@ -115,11 +134,19 @@ Future<_SaveOutcome> _saveInIsolate(_SaveRequest request) =>
     Isolate.run(() => _performSave(request));
 
 class _SaveOutcome {
-  const _SaveOutcome({required this.ok, this.loadSource, this.fingerprint});
+  const _SaveOutcome({
+    required this.ok,
+    this.loadSource,
+    this.fingerprint,
+    this.superseded = false,
+  });
 
   final bool ok;
   final String? loadSource;
   final String? fingerprint;
+
+  /// 排队/执行期间已有更新的同步写入落盘，本次写入主动放弃。
+  final bool superseded;
 }
 
 /// 在后台 isolate 里完成「编码 + 落盘 + 轮转」整套原子写入。
@@ -131,7 +158,12 @@ _SaveOutcome _performSave(_SaveRequest request) {
   final bakPath = _bakPathOf(request.directoryPath);
   final bak1Path = _bak1PathOf(request.directoryPath);
   final tmpPath = _tmpPathOf(request.directoryPath);
+  bool superseded() =>
+      (_readEpochMarker(request.directoryPath) ?? 0) != request.epoch;
   try {
+    if (superseded()) {
+      return const _SaveOutcome(ok: true, superseded: true);
+    }
     Directory(request.directoryPath).createSync(recursive: true);
     final outgoing = request.document.toJson();
     final fingerprint = LocalStore._contentFingerprint(outgoing);
@@ -175,6 +207,11 @@ _SaveOutcome _performSave(_SaveRequest request) {
       }
     }
 
+    // 改名前一瞬再确认一次代次：编码/轮转期间若发生了同步覆盖写入，
+    // 放弃这次改名，避免把旧文档写回主文件。
+    if (superseded()) {
+      return const _SaveOutcome(ok: true, superseded: true);
+    }
     try {
       // tmp 与主文件同目录，直接原子替换，避免先删后改名留下空档。
       tmp.renameSync(mainPath);
@@ -235,9 +272,25 @@ bool recoveredFromBackup(LoadResult result) =>
 
 /// 文件系统存储。`directory` 由 `path_provider` 提供（应用私有目录）。
 class LocalStore {
-  LocalStore(this.directory);
+  LocalStore(this.directory)
+    : _writeEpoch = _readEpochMarker(directory.path) ?? 0;
 
   final Directory directory;
+
+  /// 写入代次：同步覆盖写入（导入 / 清空）会递增并写入标记文件，
+  /// 让仍在途的异步 isolate 写入在改名之前发现已被取代。
+  int _writeEpoch;
+
+  void _publishEpoch() {
+    try {
+      Directory(directory.path).createSync(recursive: true);
+      File(
+        _epochMarkerPathOf(directory.path),
+      ).writeAsStringSync('$_writeEpoch', flush: true);
+    } on Object {
+      // 标记写不出时退化为旧行为：不阻断本次保存。
+    }
+  }
 
   String get _mainPath => _mainPathOf(directory.path);
   String get _bakPath => _bakPathOf(directory.path);
@@ -537,6 +590,11 @@ class LocalStore {
     bool overrideQuarantine = false,
   }) {
     if (isQuarantined && !overrideQuarantine) return Future<bool>.value(false);
+    // 同目录可能有另一个实例写过同步覆盖（如测试里的双实例）：入队前
+    // 对齐磁盘上最新的代次，避免把自己误判成被取代。
+    final markerEpoch = _readEpochMarker(directory.path) ?? 0;
+    if (markerEpoch > _writeEpoch) _writeEpoch = markerEpoch;
+    final epoch = _writeEpoch;
     final write = _writeQueue.then<bool>((_) async {
       if (isQuarantined && !overrideQuarantine) return false;
       try {
@@ -546,11 +604,14 @@ class LocalStore {
           document: document,
           loadSource: _loadSource,
           lastFingerprint: _lastSavedFingerprint,
+          epoch: epoch,
         );
         final outcome = await _saveInIsolate(request);
         if (outcome.ok) {
-          _loadSource = outcome.loadSource;
-          _lastSavedFingerprint = outcome.fingerprint;
+          if (!outcome.superseded) {
+            _loadSource = outcome.loadSource;
+            _lastSavedFingerprint = outcome.fingerprint;
+          }
           return true;
         }
       } on Object {
@@ -568,6 +629,10 @@ class LocalStore {
     // 把最后的取证副本也毁掉。
     // 唯一例外是「导入一份校验通过的备份」——那是恢复通道，写的是全新内容。
     if (isQuarantined && !overrideQuarantine) return false;
+    // 同步覆盖写入（导入 / 清空）：先递增代次并落标记，任何仍在途的
+    // 异步写入都会在改名落盘前发现被取代而放弃。
+    _writeEpoch += 1;
+    _publishEpoch();
     try {
       directory.createSync(recursive: true);
       final outgoing = document.toJson();
@@ -650,7 +715,13 @@ class LocalStore {
 
   /// 删除全部本地数据（含备份）。
   void clear() {
-    for (final path in [_mainPath, _bakPath, _bak1Path, _tmpPath]) {
+    for (final path in [
+      _mainPath,
+      _bakPath,
+      _bak1Path,
+      _tmpPath,
+      _epochMarkerPathOf(directory.path),
+    ]) {
       final file = File(path);
       if (file.existsSync()) {
         try {

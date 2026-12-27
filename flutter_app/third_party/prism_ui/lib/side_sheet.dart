@@ -316,6 +316,7 @@ class ModalSideSheetRoute<T> extends PopupRoute<T>
     this.backgroundColor,
     this.modalBarrierColor,
     this.maxWidth,
+    this.barrierDismissible = true,
   });
 
   final WidgetBuilder builder;
@@ -352,7 +353,7 @@ class ModalSideSheetRoute<T> extends PopupRoute<T>
   Duration get reverseTransitionDuration => _sideSheetExitDuration;
 
   @override
-  bool get barrierDismissible => true;
+  final bool barrierDismissible;
 
   @override
   final String? barrierLabel;
@@ -423,6 +424,7 @@ Future<T?> showModalSideSheet<T>({
   Color? backgroundColor,
   Color? barrierColor,
   double? maxWidth,
+  bool barrierDismissible = true,
 }) {
   assert(debugCheckHasMediaQuery(context));
 
@@ -436,6 +438,7 @@ Future<T?> showModalSideSheet<T>({
       backgroundColor: backgroundColor,
       modalBarrierColor: barrierColor,
       maxWidth: maxWidth,
+      barrierDismissible: barrierDismissible,
     ),
   );
 }

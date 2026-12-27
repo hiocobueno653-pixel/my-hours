@@ -12,6 +12,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:fluid_glass/fluid_glass.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -27,8 +28,11 @@ import 'package:my_hours/features/mine/settings_page.dart';
 import 'package:my_hours/features/mine/theme_page.dart';
 import 'package:my_hours/features/onboarding/welcome_screen.dart';
 import 'package:my_hours/state/app_controller.dart';
+import 'package:prism_ui/prism_ui.dart' as pu;
 import 'package:my_hours/ui/glass_menu.dart';
 import 'package:my_hours/ui/entity_icon.dart';
+import 'package:my_hours/ui/prism_l10n.dart';
+import 'package:my_hours/ui/prism_scope.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 const String _family = 'CaptureSans';
@@ -55,19 +59,35 @@ Future<void> _loadFonts() async {
   }
   await outfitLoader.load();
 
-  final loader = FontLoader(_family);
   final fontPath = Platform.environment['CAPTURE_FONT'];
-  if (fontPath != null && fontPath.isNotEmpty) {
-    loader.addFont(_readFont(fontPath));
-  } else if (File('C:/Windows/Fonts/NotoSansSC-VF.ttf').existsSync()) {
-    loader.addFont(_readFont('C:/Windows/Fonts/NotoSansSC-VF.ttf'));
-  } else if (File('C:/Windows/Fonts/Deng.ttf').existsSync()) {
-    loader.addFont(_readFont('C:/Windows/Fonts/Deng.ttf'));
-    if (File('C:/Windows/Fonts/Dengb.ttf').existsSync()) {
-      loader.addFont(_readFont('C:/Windows/Fonts/Dengb.ttf'));
+  final cjkPaths = <String>[
+    if (fontPath != null && fontPath.isNotEmpty)
+      fontPath
+    else if (File('C:/Windows/Fonts/NotoSansSC-VF.ttf').existsSync())
+      'C:/Windows/Fonts/NotoSansSC-VF.ttf'
+    else if (File('C:/Windows/Fonts/Deng.ttf').existsSync()) ...[
+      'C:/Windows/Fonts/Deng.ttf',
+      if (File('C:/Windows/Fonts/Dengb.ttf').existsSync())
+        'C:/Windows/Fonts/Dengb.ttf',
+    ],
+  ];
+  // prism_ui 的组件文字默认走系统字体族（测试环境是 Roboto / Segoe UI），
+  // 只注册 CaptureSans 时中文会全部变成方框。把同一份中文字体再挂到这些
+  // 族名下，截图评审才能看清真实文案。
+  for (final family in const [
+    _family,
+    'Roboto',
+    'Segoe UI',
+    'CupertinoSystemText',
+    'CupertinoSystemDisplay',
+    '.AppleSystemUIFont',
+  ]) {
+    final loader = FontLoader(family);
+    for (final path in cjkPaths) {
+      loader.addFont(_readFont(path));
     }
+    await loader.load();
   }
-  await loader.load();
 
   final flutterRoot = Platform.environment['FLUTTER_ROOT'];
   final iconCandidates = <String>[
@@ -178,13 +198,41 @@ Widget _app({required Widget child, required bool dark}) {
       child: MaterialApp(
         debugShowCheckedModeBanner: false,
         theme: theme,
-        builder: (context, widget) => DefaultTextStyle.merge(
-          style: const TextStyle(
-            fontFamily: kDisplayFont,
-            fontFamilyFallback: [_family],
-          ),
-          child: widget ?? const SizedBox.shrink(),
-        ),
+        locale: const Locale('zh', 'CN'),
+        supportedLocales: const [Locale('zh', 'CN'), Locale('en', 'US')],
+        localizationsDelegates: const [
+          ZhUiLocalizations.delegate,
+          GlobalMaterialLocalizations.delegate,
+          GlobalWidgetsLocalizations.delegate,
+          GlobalCupertinoLocalizations.delegate,
+        ],
+        builder: (context, widget) {
+          final media = MediaQuery.of(context);
+          return pu.Theme(
+            data: prismThemeFor(colors),
+            child: pu.ViewScope(
+              size: media.size,
+              isMobile: media.size.width < 600,
+              child: pu.LiquidGlassScope(
+                enabled: true,
+                quality: pu.LiquidGlassQuality.standard,
+                child: PrismUiScope(
+                  enabled: true,
+                  child: pu.LiquidGlassHost(
+                    enabled: true,
+                    child: DefaultTextStyle.merge(
+                      style: const TextStyle(
+                        fontFamily: kDisplayFont,
+                        fontFamilyFallback: [_family],
+                      ),
+                      child: widget ?? const SizedBox.shrink(),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          );
+        },
         home: child,
       ),
     ),
@@ -344,7 +392,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('搜索'));
     await tester.pumpAndSettle();
-    await tester.enterText(find.byType(TextField), '餐饮');
+    await tester.enterText(find.byType(pu.TextField), '餐饮');
     await tester.pump(const Duration(milliseconds: 180));
     await _capture(tester, 'search-light');
     await tester.tap(find.byTooltip('关闭搜索'));

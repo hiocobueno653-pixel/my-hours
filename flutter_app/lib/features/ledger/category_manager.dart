@@ -186,6 +186,7 @@ class _CategoryManagerSheetState extends ConsumerState<CategoryManagerSheet> {
                       Semantics(
                         button: true,
                         label: '更换${category.name}图标',
+                        onTap: () => _pickCategoryIcon(category.name),
                         excludeSemantics: true,
                         child: Pressable(
                           onTap: () => _pickCategoryIcon(category.name),
@@ -296,18 +297,22 @@ class _CategoryManagerSheetState extends ConsumerState<CategoryManagerSheet> {
                 ),
                 const SizedBox(width: Gaps.sm),
                 Expanded(
-                  child: TextField(
+                  child: PrismTextField(
                     controller: _name,
                     maxLength: maxCategoryNameLength,
-                    decoration: const InputDecoration(
-                      counterText: '',
-                      hintText: '新分类名称',
-                      isDense: true,
-                    ),
+                    textInputAction: TextInputAction.done,
+                    onSubmitted: (_) => _add(),
+                    hintText: '新分类名称',
                   ),
                 ),
                 const SizedBox(width: Gaps.sm),
-                GhostButton(label: '添加', onPressed: _add),
+                ValueListenableBuilder<TextEditingValue>(
+                  valueListenable: _name,
+                  builder: (context, value, _) => GhostButton(
+                    label: '添加',
+                    onPressed: value.text.trim().isEmpty ? null : _add,
+                  ),
+                ),
               ],
             ),
             if (_message != null) ...[

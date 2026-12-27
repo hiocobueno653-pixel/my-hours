@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:prism_ui/prism_ui.dart' as pu;
@@ -103,11 +104,11 @@ class ThemePage extends ConsumerWidget {
                             ? const SizedBox.shrink(
                                 key: ValueKey('reset-hidden'),
                               )
-                            : pu.TextButton(
+                            : TextActionButton(
                                 key: const ValueKey('reset-shown'),
+                                label: '恢复默认',
                                 onPressed: () =>
                                     _confirmResetColors(context, settings),
-                                child: const Text('恢复默认'),
                               ),
                       ),
                     ),
@@ -674,12 +675,26 @@ class _ColorDot extends StatelessWidget {
     final checkColor = color.computeLuminance() >= 0.42
         ? const Color(0xFF18181C)
         : Colors.white;
+    final hex =
+        '#${(color.toARGB32() & 0xFFFFFF).toRadixString(16).padLeft(6, '0').toUpperCase()}';
     return Semantics(
       button: true,
       selected: selected,
-      label: '主题色',
+      label: '主题色 $hex${selected ? '，已选中' : ''}',
+      hint: onLongPress == null ? null : '长按可编辑或删除',
       onTap: onTap,
       excludeSemantics: true,
+      customSemanticsActions: onLongPress == null
+          ? null
+          : <CustomSemanticsAction, VoidCallback>{
+              const CustomSemanticsAction(label: '编辑或删除颜色'): () {
+                final box = context.findRenderObject();
+                final origin = box is RenderBox && box.hasSize
+                    ? box.localToGlobal(box.size.center(Offset.zero))
+                    : Offset.zero;
+                onLongPress!(origin);
+              },
+            },
       child: GestureDetector(
         onLongPressStart: onLongPress == null
             ? null
@@ -737,22 +752,26 @@ class _AddColorDot extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    return Pressable(
-      onTap: onTap,
-      shape: const CircleBorder(),
-      pressedScale: .88,
-      child: Container(
-        width: 36,
-        height: 36,
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          color: colors.inset,
-          border: Border.all(color: colors.divider),
-        ),
-        child: PrismGlyphOrIcon(
-          Icons.add_rounded,
-          size: 18,
-          color: colors.text2,
+    return Semantics(
+      button: true,
+      label: '添加主题色',
+      child: Pressable(
+        onTap: onTap,
+        shape: const CircleBorder(),
+        pressedScale: .88,
+        child: Container(
+          width: 36,
+          height: 36,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: colors.inset,
+            border: Border.all(color: colors.divider),
+          ),
+          child: PrismGlyphOrIcon(
+            Icons.add_rounded,
+            size: 18,
+            color: colors.text2,
+          ),
         ),
       ),
     );

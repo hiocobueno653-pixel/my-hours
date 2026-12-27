@@ -251,7 +251,7 @@ void main() {
     await tester.tap(_tab('我的'));
     await tester.pumpAndSettle();
 
-    final overview = find.byType(PrismCard).first;
+    final overview = find.byType(PrismTonalCard).first;
     final labels = kHoursOnly ? ['工时', '出勤天数'] : ['工时', '工资', '结余'];
     final fields = [
       for (final label in labels)

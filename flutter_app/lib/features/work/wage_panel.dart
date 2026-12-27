@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:prism_ui/prism_ui.dart' as pu;
 
 import '../../core/formatters.dart';
 import '../../core/motion.dart';
@@ -19,7 +20,6 @@ import '../../ui/entity_icon.dart';
 import '../../ui/sheet.dart';
 import '../../ui/toast.dart';
 import '../../ui/prism_widgets.dart';
-import '../charts/charts.dart';
 import '../../ui/dialog.dart';
 import '../../core/measure_unit.dart';
 
@@ -180,7 +180,7 @@ class _WagePanelSheetState extends ConsumerState<WagePanelSheet>
                   ],
                 ),
                 const SizedBox(height: Gaps.md),
-                ProgressBar(ratio: ratio, color: colors.income),
+                pu.LinearProgressIndicator(value: ratio, minHeight: 6),
                 const SizedBox(height: 8),
                 Row(
                   children: [
@@ -292,6 +292,40 @@ class _WagePanelSheetState extends ConsumerState<WagePanelSheet>
                 ),
               ),
           const SizedBox(height: Gaps.xl),
+          if (breakdown.isNotEmpty && summary.total <= 0) ...[
+            Container(
+              padding: const EdgeInsets.fromLTRB(14, 11, 8, 11),
+              decoration: ShapeDecoration(
+                color: context.colors.warningSoft,
+                shape: Radii.shape(Radii.md),
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      '本月有${context.unit.quantity}记录但未设置${context.unit.rateName}，应得工资为 0。',
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        height: 1.4,
+                        color: context.colors.text,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  TextActionButton(
+                    label: '去设置${context.unit.rateName}',
+                    onPressed: _stamped
+                        ? null
+                        : () {
+                            Navigator.of(context).pop();
+                            showWorkManager(context);
+                          },
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: Gaps.md),
+          ],
           _PaydaySettleButton(
             enabled: summary.pending > 0 && !_stamped,
             settledDone:
@@ -414,13 +448,12 @@ class _PaydaySettleButtonState extends State<_PaydaySettleButton>
 
   void _onUp(TapUpDetails details) {
     if (!_holding) return;
-    final wasQuickTap = _charge.value < 0.35;
     _holding = false;
     if (!_completed) {
       unawaited(_charge.reverse());
-      if (wasQuickTap && widget.enabled) {
-        widget.onTapConfirm();
-      }
+      // 未蓄满就松手一律按轻点处理：之前 0.16–0.45 秒之间松手既不确认
+      // 也没反馈，是一段让人以为按钮坏了的死区。
+      if (widget.enabled) widget.onTapConfirm();
     }
   }
 
@@ -456,23 +489,27 @@ class _PaydaySettleButtonState extends State<_PaydaySettleButton>
     return Semantics(
       button: true,
       enabled: enabled,
-      label: enabled ? '落袋结算，轻点或长按蓄力盖章' : '本月工资已全部结算',
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTapDown: enabled ? _onDown : null,
-        onTapUp: enabled ? _onUp : null,
-        onTapCancel: enabled ? _onCancel : null,
-        child: RepaintBoundary(
-          child: AnimatedBuilder(
-            animation: _charge,
-            builder: (context, _) {
-              final disable =
-                  MediaQuery.maybeDisableAnimationsOf(context) ?? false;
-              final progress = _charge.value.clamp(0.0, 1.0);
-              final scale = disable ? 1.0 : (1.0 - 0.02 * progress);
-              return Transform.scale(
-                scale: scale,
-                child: ClipPath(
+      label: enabled
+          ? '落袋结算，轻点或长按蓄力盖章'
+          : widget.settledDone
+          ? '本月工资已全部结算'
+          : '暂无可结算工资',
+      onTap: enabled ? widget.onTapConfirm : null,
+      child: PrismElasticPress(
+        enabled: enabled,
+        maxGrowth: 9,
+        maxPull: 3.5,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTapDown: enabled ? _onDown : null,
+          onTapUp: enabled ? _onUp : null,
+          onTapCancel: enabled ? _onCancel : null,
+          child: RepaintBoundary(
+            child: AnimatedBuilder(
+              animation: _charge,
+              builder: (context, _) {
+                final progress = _charge.value.clamp(0.0, 1.0);
+                return ClipPath(
                   clipper: ShapeBorderClipper(shape: shape),
                   child: Container(
                     height: 52,
@@ -554,9 +591,9 @@ class _PaydaySettleButtonState extends State<_PaydaySettleButton>
                       ],
                     ),
                   ),
-                ),
-              );
-            },
+                );
+              },
+            ),
           ),
         ),
       ),
@@ -824,7 +861,7 @@ class _WorkManagerSheetState extends ConsumerState<WorkManagerSheet> {
           const SizedBox(height: Gaps.lg),
           for (final profile in workProfiles)
             Padding(
-              padding: const EdgeInsets.symmetric(vertical: 4),
+              padding: const EdgeInsets.symmetric(vertical: 5),
               child: _editingId == profile.id
                   ? _editBlock(profile, settings)
                   : _profileRow(profile, settings),
@@ -867,29 +904,22 @@ class _WorkManagerSheetState extends ConsumerState<WorkManagerSheet> {
               const SizedBox(width: Gaps.sm),
               Expanded(
                 flex: 3,
-                child: TextField(
+                child: PrismTextField(
                   controller: _name,
                   maxLength: maxWorkNameLength,
-                  decoration: const InputDecoration(
-                    counterText: '',
-                    hintText: '名称',
-                    isDense: true,
-                  ),
+                  hintText: '名称',
                 ),
               ),
               if (!kHoursOnly) ...[
                 const SizedBox(width: Gaps.sm),
                 Expanded(
                   flex: 2,
-                  child: TextField(
+                  child: PrismTextField(
                     controller: _rate,
                     keyboardType: const TextInputType.numberWithOptions(
                       decimal: true,
                     ),
-                    decoration: InputDecoration(
-                      hintText: context.unit.rateName,
-                      isDense: true,
-                    ),
+                    hintText: context.unit.rateName,
                   ),
                 ),
               ],
@@ -913,11 +943,12 @@ class _WorkManagerSheetState extends ConsumerState<WorkManagerSheet> {
     final iconKey =
         settings?.entityIconKey(workEntityId(profile.id)) ??
         resolveWorkIconKey(profile.name);
-    return Pressable(
-      onTap: () => _startEdit(profile),
-      shape: Radii.shape(Radii.md),
+    return PrismCard(
+      radius: pu.AppCorner.lg,
+      onPressed: () => _startEdit(profile),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
       child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 6),
+        padding: const EdgeInsets.symmetric(vertical: 2),
         child: Row(
           children: [
             EntityIcon(iconKey: iconKey, size: 38),
@@ -991,12 +1022,10 @@ class _WorkManagerSheetState extends ConsumerState<WorkManagerSheet> {
 
   Widget _editBlock(WorkProfile profile, AppSettings? settings) {
     final colors = context.colors;
-    return Container(
+    return PrismCard(
+      radius: pu.AppCorner.lg,
+      fill: context.colors.block,
       padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
-      decoration: ShapeDecoration(
-        color: colors.block,
-        shape: Radii.shape(Radii.md),
-      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -1022,32 +1051,25 @@ class _WorkManagerSheetState extends ConsumerState<WorkManagerSheet> {
               const SizedBox(width: Gaps.sm),
               Expanded(
                 flex: 3,
-                child: TextField(
+                child: PrismTextField(
                   controller: _editName,
                   autofocus: true,
                   maxLength: maxWorkNameLength,
                   textInputAction: TextInputAction.done,
-                  decoration: const InputDecoration(
-                    counterText: '',
-                    hintText: '名称',
-                    isDense: true,
-                  ),
+                  hintText: '名称',
                 ),
               ),
               if (!kHoursOnly) ...[
                 const SizedBox(width: Gaps.sm),
                 Expanded(
                   flex: 2,
-                  child: TextField(
+                  child: PrismTextField(
                     controller: _editRate,
                     keyboardType: const TextInputType.numberWithOptions(
                       decimal: true,
                     ),
                     textInputAction: TextInputAction.done,
-                    decoration: InputDecoration(
-                      hintText: context.unit.rateName,
-                      isDense: true,
-                    ),
+                    hintText: context.unit.rateName,
                     onSubmitted: (_) => _saveEdit(profile),
                   ),
                 ),

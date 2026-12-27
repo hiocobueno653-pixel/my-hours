@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:prism_ui/prism_ui.dart' as pu;
 
 import '../../core/formatters.dart';
 import '../../core/measure_unit.dart';
-import '../../core/motion.dart';
 import '../../core/theme_tokens.dart';
 import '../../data/ledger.dart';
 import '../../data/models.dart';
@@ -11,7 +11,6 @@ import '../../data/profiles.dart';
 import '../../state/app_controller.dart';
 import '../../ui/sheet.dart';
 import '../../ui/prism_widgets.dart';
-import '../charts/charts.dart';
 
 /// 预算与目标。
 Future<void> showBudgetPanel(BuildContext context) {
@@ -181,11 +180,21 @@ class _BudgetPanelSheetState extends ConsumerState<BudgetPanelSheet> {
           FormRow(
             label: '每月收入目标',
             hint: '留空 = 不设置',
-            child: NumberField(
-              controller: _goal,
-              hintText: '金额',
-              suffixText: '元',
-              fontSize: 18,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                NumberField(
+                  controller: _goal,
+                  hintText: '金额',
+                  suffixText: '元',
+                  fontSize: 18,
+                ),
+                const SizedBox(height: Gaps.sm),
+                QuickChips(
+                  values: const [3000, 5000, 8000, 10000],
+                  onSelect: (value) => _goal.text = formatAmountInput(value),
+                ),
+              ],
             ),
           ),
           if (!kHoursOnly) ...[
@@ -257,6 +266,20 @@ class _ProgressBlock extends StatelessWidget {
     final colors = context.colors;
     final reached = invert ? ratio >= 1 : ratio > 1;
     final remaining = (target - current).abs();
+    final over = current - target;
+    final String status;
+    if (target <= 0) {
+      status = '未设置';
+    } else if (!reached) {
+      status = '$underText ${formatAmount(remaining, withSymbol: true)}';
+    } else if (invert) {
+      // 收入目标：达成就是达成，超出部分单独说明，不能把超额写成「已达成 ¥超额」。
+      status = over > 0.005
+          ? '$overText · 超出 ${formatAmount(over, withSymbol: true)}'
+          : overText;
+    } else {
+      status = '$overText ${formatAmount(remaining, withSymbol: true)}';
+    }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -266,11 +289,7 @@ class _ProgressBlock extends StatelessWidget {
             const SizedBox(width: 8),
             Expanded(
               child: Text(
-                target <= 0
-                    ? '未设置'
-                    : (reached
-                          ? '$overText ${formatAmount(remaining, withSymbol: true)}'
-                          : '$underText ${formatAmount(remaining, withSymbol: true)}'),
+                status,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 textAlign: TextAlign.right,
@@ -284,7 +303,7 @@ class _ProgressBlock extends StatelessWidget {
           ],
         ),
         const SizedBox(height: 6),
-        ProgressBar(ratio: ratio, color: color, height: 8),
+        pu.LinearProgressIndicator(value: ratio.clamp(0.0, 1.0), minHeight: 6),
         const SizedBox(height: 4),
         Text(
           '${formatAmount(current, withSymbol: true)} / ${target <= 0 ? '—' : formatAmount(target, withSymbol: true)}',
@@ -299,76 +318,19 @@ class _ProgressBlock extends StatelessWidget {
   }
 }
 
-/// 心愿名称输入框：与 NumberField 同款圆角表面与聚焦描边，消除嵌套焦点框。
-class _WishNameField extends StatefulWidget {
+/// 心愿名称输入框：统一使用 prism TextField。
+class _WishNameField extends StatelessWidget {
   const _WishNameField({required this.controller});
 
   final TextEditingController controller;
 
   @override
-  State<_WishNameField> createState() => _WishNameFieldState();
-}
-
-class _WishNameFieldState extends State<_WishNameField> {
-  bool _focused = false;
-
-  @override
   Widget build(BuildContext context) {
-    final colors = context.colors;
-    final shape = Radii.shape(Radii.md);
-    final disable = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
-    return Focus(
-      canRequestFocus: false,
-      skipTraversal: true,
-      onFocusChange: (focused) => setState(() => _focused = focused),
-      child: Stack(
-        children: [
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-            alignment: Alignment.centerLeft,
-            decoration: ShapeDecoration(color: colors.block, shape: shape),
-            child: TextField(
-              controller: widget.controller,
-              maxLength: 24,
-              style: TextStyle(
-                fontSize: 15.5,
-                fontWeight: FontWeight.w500,
-                color: colors.text,
-              ),
-              decoration: InputDecoration(
-                isDense: true,
-                filled: false,
-                border: InputBorder.none,
-                enabledBorder: InputBorder.none,
-                focusedBorder: InputBorder.none,
-                contentPadding: EdgeInsets.zero,
-                counterText: '',
-                hintText: '如：降噪耳机',
-                hintStyle: TextStyle(fontSize: 15.5, color: colors.text3),
-              ),
-            ),
-          ),
-          Positioned.fill(
-            child: IgnorePointer(
-              child: AnimatedContainer(
-                duration: motionDuration(
-                  Timings.micro,
-                  disableAnimations: disable,
-                ),
-                curve: Curves2.out,
-                decoration: ShapeDecoration(
-                  shape: shape.copyWith(
-                    side: BorderSide(
-                      color: _focused ? colors.primary : Colors.transparent,
-                      width: 1.6,
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ],
-      ),
+    return PrismTextField(
+      controller: controller,
+      maxLength: 24,
+      hintText: '如：降噪耳机',
     );
   }
 }
+

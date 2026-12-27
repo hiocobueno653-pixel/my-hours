@@ -5,6 +5,7 @@ library;
 
 import 'package:fluid_glass/fluid_glass.dart';
 import 'package:flutter/material.dart';
+import 'package:prism_ui/prism_ui.dart' as pu;
 
 /// 主题色风格。主题页只改变主色及其派生色，不改变语义色。
 enum AppColorStyle { vivid, atmospheric, soft, monochrome }
@@ -75,8 +76,7 @@ class AppColors {
   Color get accentSoft => primaryContainer;
 
   /// 分组卡片边界，在浅色与深色外观下保持细微区分。
-  Color get cardBorder =>
-      isDark ? const Color(0xFF2B2E3B) : const Color(0xFFE2E4EC);
+  Color get cardBorder => Color.lerp(card, text, isDark ? 0.085 : 0.065)!;
 
   /// 英雄卡片基底色：与当前明暗界面同色系，仅融入极轻的主题色光感。
   Color get heroBase => Color.lerp(card, primary, isDark ? 0.045 : 0.018)!;
@@ -136,7 +136,12 @@ class AppColors {
     );
   }
 
-  /// 从主题页的强调色派生一整套主色，保留已有的语义色。
+  /// 从主题页的强调色派生一整套主色。
+  ///
+  /// 前景、容器与四级表面直接采用 prism_ui 的 HCT 种子配色（四套
+  /// ColorStyle 与 prism 一一对应），因此整个应用的明暗表面、主色与
+  /// 容器色都会随强调色和配色风格像 prism_ui 组件一样整体变化；
+  /// 收入 / 支出 / 警告语义色保持固定，避免财务含义随主题漂移。
   AppColors withAccent(
     Color seed, {
     required bool isDark,
@@ -146,87 +151,82 @@ class AppColors {
     final base = isDark
         ? (pureBlack ? AppColors.darkPureBlack : AppColors.dark)
         : AppColors.light;
-    var adjusted = switch (style) {
-      AppColorStyle.vivid => seed,
-      AppColorStyle.atmospheric => Color.lerp(
-        seed,
-        isDark ? const Color(0xFF111114) : const Color(0xFFF2F2F7),
-        isDark ? 0.16 : 0.10,
-      )!,
-      AppColorStyle.soft => Color.lerp(
-        seed,
-        isDark ? const Color(0xFF1E1F24) : Colors.white,
-        isDark ? 0.18 : 0.20,
-      )!,
-      AppColorStyle.monochrome => HSLColor.fromColor(
-        seed,
-      ).withSaturation(0).toColor(),
+    final prismStyle = switch (style) {
+      AppColorStyle.vivid => pu.ColorStyle.vivid,
+      AppColorStyle.atmospheric => pu.ColorStyle.tinted,
+      AppColorStyle.soft => pu.ColorStyle.soft,
+      AppColorStyle.monochrome => pu.ColorStyle.monochrome,
     };
-    if (isDark) {
-      adjusted = Color.lerp(adjusted, Colors.white, 0.24)!;
-    }
-    // 防止极端自定义纯白/纯黑主题色在卡片表面上对比度塌陷。
-    final hsl = HSLColor.fromColor(adjusted);
-    if (isDark && hsl.lightness < 0.42) {
-      adjusted = hsl.withLightness(0.46).toColor();
-    } else if (!isDark && hsl.lightness > 0.72) {
-      adjusted = hsl.withLightness(0.46).toColor();
-    }
-    final container = isDark
-        ? Color.lerp(adjusted, base.inset, 0.72)!
-        : Color.lerp(adjusted, Colors.white, 0.88)!;
-    final onContainer = isDark
-        ? Color.lerp(adjusted, Colors.white, 0.72)!
-        : Color.lerp(adjusted, Colors.black, 0.40)!;
-    const darkInk = Color(0xFF071222);
-    final darkInkContrast = _contrastRatio(adjusted, darkInk);
-    final whiteContrast = _contrastRatio(adjusted, Colors.white);
-    final onPrimary = (whiteContrast >= 4.0 || whiteContrast >= darkInkContrast)
-        ? Colors.white
-        : darkInk;
-    var page = base.page;
-    var card = base.card;
-    var block = base.block;
-    var inset = base.inset;
-    if (!(isDark && pureBlack)) {
-      switch (style) {
-        case AppColorStyle.vivid:
-          break;
-        case AppColorStyle.atmospheric:
-          page = Color.lerp(base.page, adjusted, isDark ? 0.07 : 0.028)!;
-          card = Color.lerp(base.card, adjusted, isDark ? 0.06 : 0.006)!;
-          block = Color.lerp(base.block, adjusted, isDark ? 0.09 : 0.05)!;
-          inset = Color.lerp(base.inset, adjusted, isDark ? 0.11 : 0.07)!;
-          break;
-        case AppColorStyle.soft:
-          page = Color.lerp(base.page, Colors.white, isDark ? 0.03 : 0.16)!;
-          card = Color.lerp(base.card, Colors.white, isDark ? 0.05 : 0.0)!;
-          block = Color.lerp(base.block, Colors.white, isDark ? 0.07 : 0.12)!;
-          inset = Color.lerp(base.inset, Colors.white, isDark ? 0.09 : 0.08)!;
-          break;
-        case AppColorStyle.monochrome:
-          page = isDark ? const Color(0xFF0B0B0E) : const Color(0xFFF1F1F3);
-          card = isDark ? const Color(0xFF17181C) : const Color(0xFFFFFFFF);
-          block = isDark ? const Color(0xFF24262C) : const Color(0xFFE7E7EB);
-          inset = isDark ? const Color(0xFF32343D) : const Color(0xFFDADAE0);
-          break;
-      }
-    }
+    final scheme = pu.seededColorScheme(
+      seedColor: seed,
+      brightness: isDark ? Brightness.dark : Brightness.light,
+      style: prismStyle,
+    );
+    final primary = scheme.primary;
+    final onPrimary = _bestOnColor(primary);
+    Color surface(Color color) => color;
+    final page = pureBlack
+        ? const Color(0xFF000000)
+        : surface(isDark ? scheme.surface : scheme.surfaceContainerLow);
+    final card = pureBlack
+        ? const Color(0xFF121214)
+        : surface(
+            isDark ? scheme.surfaceContainerLow : scheme.surfaceContainerLowest,
+          );
+    final block = pureBlack
+        ? const Color(0xFF1E1E22)
+        : surface(
+            isDark ? scheme.surfaceContainer : scheme.surfaceContainerHigh,
+          );
+    final inset = pureBlack
+        ? const Color(0xFF2C2C31)
+        : surface(
+            isDark
+                ? scheme.surfaceContainerHigh
+                : scheme.surfaceContainerHighest,
+          );
+    final text = scheme.onSurface;
+    final text2 = scheme.onSurfaceVariant;
+    final text3 = scheme.outline;
+    final divider = Color.lerp(
+      card,
+      scheme.outlineVariant,
+      isDark ? 0.5 : 0.5,
+    )!;
     return base.copyWith(
       page: page,
       card: card,
       block: block,
       inset: inset,
-      primary: adjusted,
+      text: text,
+      text2: text2,
+      text3: text3,
+      divider: divider,
+      outline: scheme.outlineVariant,
+      primary: primary,
       onPrimary: onPrimary,
-      primaryContainer: container,
-      onPrimaryContainer: onContainer,
+      primaryContainer: scheme.primaryContainer,
+      onPrimaryContainer: scheme.onPrimaryContainer,
       chart: [
-        adjusted,
-        Color.lerp(adjusted, Colors.white, isDark ? 0.30 : 0.28)!,
-        ...base.chart.sublist(2),
+        primary,
+        Color.lerp(primary, Colors.white, isDark ? 0.32 : 0.30)!,
+        scheme.tertiary,
+        base.chart[3],
+        scheme.secondary,
+        scheme.outline,
       ],
     );
+  }
+
+  static Color _bestOnColor(Color background) {
+    const darkInk = Color(0xFF071222);
+    final darkContrast = _contrastRatio(background, darkInk);
+    final whiteContrast = _contrastRatio(background, Colors.white);
+    // 至少 4.0:1 才采用白字，否则落到深墨色，避免亮色主按钮对比不足。
+    if (whiteContrast >= 4.0 || whiteContrast >= darkContrast) {
+      return Colors.white;
+    }
+    return darkInk;
   }
 
   static const AppColors light = AppColors(
@@ -499,31 +499,39 @@ class HeroSurface {
   }
 }
 
-/// 待机面从页面中性色取材，主题色轻染朝光的一侧。
+/// 待机面：以卡片色为底，由主题色从左上角晕染出一层柔和的「霞光」。
+/// 四套配色各有不同浓度，单色风格保持纯净中性。
 HeroSurface heroSurface(AppColors colors, AppColorStyle style) {
   final tint = switch (style) {
-    AppColorStyle.vivid => 0.035,
-    AppColorStyle.atmospheric => 0.025,
-    AppColorStyle.soft => 0.012,
-    AppColorStyle.monochrome => 0.0,
+    AppColorStyle.vivid => 0.17,
+    AppColorStyle.atmospheric => 0.14,
+    AppColorStyle.soft => 0.09,
+    AppColorStyle.monochrome => 0.035,
   };
-  final top = Color.lerp(
-    colors.heroHighlight,
-    colors.primary,
-    colors.isDark ? tint * 1.5 : tint * 0.4,
-  )!;
-  final base = Color.lerp(colors.card, colors.page, 0.32)!;
+  final strength = colors.isDark ? tint * 1.05 : tint * 0.82;
+  final top = Color.lerp(colors.card, colors.primary, strength)!;
+  final base = Color.lerp(colors.card, colors.primary, strength * 0.24)!;
   return HeroSurface(
     gradient: [top, base],
     foreground: colors.text,
     foreground2: colors.text2,
     foreground3: colors.text3,
-    stroke: colors.isDark
-        ? Colors.white.withValues(alpha: 0.065)
-        : colors.cardBorder,
-    well: colors.heroWell,
+    stroke: Color.lerp(
+      colors.cardBorder,
+      colors.primary,
+      colors.isDark ? 0.22 : 0.14,
+    )!,
+    well: Color.lerp(
+      colors.card,
+      colors.primary,
+      colors.isDark ? 0.13 : 0.075,
+    )!,
     accent: colors.primary,
-    shadow: colors.isDark ? const Color(0x45000000) : const Color(0x160F172A),
+    shadow: Color.lerp(
+      Colors.black,
+      colors.primary,
+      0.45,
+    )!.withValues(alpha: colors.isDark ? 0.16 : 0.05),
     onSaturated: false,
   );
 }
@@ -537,29 +545,29 @@ HeroSurface focusHeroSurface(
   final primary = colors.primary;
   final isMono = style == AppColorStyle.monochrome;
   final focusAccent = paused
-      ? const Color(0xFFF0B45A)
+      ? const Color(0xFFF5C97B)
       : (isMono
-            ? const Color(0xFFD8E0EC)
-            : Color.lerp(primary, Colors.white, 0.28)!);
+            ? const Color(0xFFE2E8F2)
+            : Color.lerp(primary, Colors.white, 0.42)!);
   final deepTop = paused
-      ? const Color(0xFF1E2432)
+      ? const Color(0xFF2A2418)
       : (isMono
-            ? const Color(0xFF1D222C)
-            : Color.lerp(const Color(0xFF1A2230), primary, 0.12)!);
+            ? const Color(0xFF1B1D22)
+            : Color.lerp(const Color(0xFF141C2B), primary, 0.16)!);
   final deepBottom = paused
-      ? const Color(0xFF141925)
+      ? const Color(0xFF17130D)
       : (isMono
-            ? const Color(0xFF12161E)
-            : Color.lerp(const Color(0xFF101620), primary, 0.065)!);
+            ? const Color(0xFF101216)
+            : Color.lerp(const Color(0xFF0B111C), primary, 0.08)!);
   return HeroSurface(
     gradient: [deepTop, deepBottom],
     foreground: const Color(0xFFF8FAFC),
-    foreground2: const Color(0xFFD4DEEC),
-    foreground3: const Color(0xFF98A8C0),
-    stroke: Colors.white.withValues(alpha: 0.09),
-    well: Colors.white.withValues(alpha: 0.10),
+    foreground2: const Color(0xFFD6E0EE),
+    foreground3: const Color(0xFF9FB0C7),
+    stroke: Colors.white.withValues(alpha: 0.12),
+    well: Colors.white.withValues(alpha: 0.11),
     accent: focusAccent,
-    shadow: deepTop.withValues(alpha: colors.isDark ? 0.48 : 0.22),
+    shadow: deepTop.withValues(alpha: colors.isDark ? 0.34 : 0.16),
     onSaturated: true,
   );
 }
@@ -574,18 +582,19 @@ double _contrastRatio(Color a, Color b) {
 
 /// 连续曲率同心超椭圆圆角刻度。
 abstract final class Radii {
-  // 圆角三档：主卡片 22–24、内嵌块/日期芯片 12–14、主按钮与胶囊 999。
+  // 圆角对齐 prism_ui 的连续超椭圆刻度：分组卡 26、Hero 28、
+  // 内嵌块 16–20、弹层 38、对话框 34、胶囊 999。
   static const double xs = 8;
   static const double sm = 12;
-  static const double md = 14;
-  static const double lg = 18;
-  static const double xl = 20;
-  static const double xxl = 24;
-  static const double hero = 24;
-  static const double alert = 28;
-  static const double card = 22;
-  static const double chip = 13;
-  static const double sheet = 28;
+  static const double md = 16;
+  static const double lg = 20;
+  static const double xl = 24;
+  static const double xxl = 28;
+  static const double hero = 28;
+  static const double alert = 34;
+  static const double card = 26;
+  static const double chip = 999;
+  static const double sheet = 38;
   static const double pill = 999;
 
   static const BorderRadius cardRadius = BorderRadius.all(

@@ -41,7 +41,7 @@ pu.ColorScheme prismSchemeFor(
     surfaceContainerLowest: colors.page,
     surfaceContainerLow: Color.lerp(colors.page, colors.card, 0.5)!,
     // prism 的 page 与 block 在浅色下都取 surfaceContainer；页面底色由
-    // scaffoldBackgroundColor 兜底，这里让分组内嵌块更接近 card/block。
+    // scaffoldBackgroundColor 兜底，这里让分组内嵌块更接近 page/block。
     surfaceContainer: light ? colors.page : colors.card,
     surfaceContainerHigh: colors.block,
     surfaceContainerHighest: colors.inset,
@@ -58,10 +58,19 @@ pu.ColorScheme prismSchemeFor(
 pu.ThemeData prismThemeFor(
   AppColors colors, {
   AppColorStyle style = AppColorStyle.soft,
+  String? fontFamily,
 }) {
+  final family = (fontFamily != null && fontFamily.isNotEmpty)
+      ? fontFamily
+      : kDisplayFont;
   return pu.ThemeData(
     colorScheme: prismSchemeFor(colors, style: style),
     scaffoldBackgroundColor: colors.page,
+    fontFamily: family,
+    // 拉丁与数字使用品牌几何字体，中文回落到系统字体。
+    fontFamilyFallback: family == kDisplayFont
+        ? const ['Roboto', 'Noto Sans SC', 'Microsoft YaHei UI']
+        : null,
   );
 }
 

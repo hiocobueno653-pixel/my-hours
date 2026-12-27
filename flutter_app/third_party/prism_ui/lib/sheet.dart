@@ -26,10 +26,14 @@ class SheetProps {
 
   final double? sideMaxWidth;
 
+  /// 点遮罩或下拉拖拽是否可以关闭弹层。表单类弹层传 false 防止误触丢输入。
+  final bool barrierDismissible;
+
   const SheetProps({
     this.backgroundColor,
     this.detents = snapSheetDetents,
     this.sideMaxWidth,
+    this.barrierDismissible = true,
   });
 }
 
@@ -109,6 +113,7 @@ Future<T?> showSheet<T>({
     context,
     backgroundColor: props.backgroundColor,
     maxWidth: props.sideMaxWidth,
+    barrierDismissible: props.barrierDismissible,
     builder: builder,
   );
 }
@@ -147,6 +152,7 @@ Future<T?> _showBottomSheet<T>(
       fitsContent: true,
       sheetBarrierColor: context.colorScheme.modalScrim,
       barrierLabel: UiLocalizations.of(context).close,
+      barrierDismissible: props.barrierDismissible,
     ),
   );
 }
@@ -156,12 +162,14 @@ Future<T?> _showSideSheet<T>(
   required WidgetBuilder builder,
   Color? backgroundColor,
   double? maxWidth,
+  bool barrierDismissible = true,
 }) {
   return showModalSideSheet<T>(
     context: context,
     backgroundColor: backgroundColor,
     maxWidth: maxWidth,
     barrierColor: context.colorScheme.modalScrim,
+    barrierDismissible: barrierDismissible,
     builder: (_) => SheetProvider(
       type: SheetType.sideSheet,
       child: Builder(builder: builder),

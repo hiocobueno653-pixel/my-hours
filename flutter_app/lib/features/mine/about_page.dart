@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/physics.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:prism_ui/prism_ui.dart' as pu;
 
 import '../../core/app_version.dart';
 import '../../core/formatters.dart';
@@ -13,8 +14,6 @@ import '../../core/motion.dart';
 import '../../core/theme_tokens.dart';
 import '../../data/models.dart';
 import '../../state/app_controller.dart';
-import '../../ui/entity_icon.dart';
-import '../../ui/pinned_header.dart';
 import '../../ui/sheet.dart';
 import '../../ui/toast.dart';
 import '../../ui/prism_widgets.dart';
@@ -112,134 +111,99 @@ class _AboutPageState extends ConsumerState<AboutPage>
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    return Scaffold(
-      backgroundColor: colors.page,
-      body: AppPageBackground(
-        child: LiquidBackdropScaffold(
-          body: ListView(
-            physics: const BouncingScrollPhysics(
-              parent: AlwaysScrollableScrollPhysics(),
+    return PrismPageScaffold(
+      title: '关于',
+      leading: PrismIconAction(
+        glyph: prismGlyphFor(Icons.arrow_back_ios_new_rounded),
+        tooltip: '返回',
+        onPressed: widget.onBack,
+      ),
+      body: PrismPageList(
+        children: [
+          Padding(
+            padding: EdgeInsets.symmetric(
+              horizontal: pu.ListInsets.of(context).margin,
             ),
-            padding: EdgeInsets.only(
-              top: PinnedSubHeader.contentTopPadding(context) + Gaps.lg,
-              bottom: MediaQuery.paddingOf(context).bottom + 40,
-            ),
-            children: [
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: Gaps.lg),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const SizedBox(height: Gaps.sm),
+                _BrandBlock(
+                  spin: _spin,
+                  onIconTap: _onIconTap,
+                  variantLabel: _variantLabel,
+                  onVersionTap: () => _copy(
+                    '时页 TIMEPAGE v$kAppVersion · $_buildSummary',
+                    '已复制版本信息',
+                  ),
+                  onChangelog: _showChangelog,
+                ),
+                const SizedBox(height: Gaps.lg),
+                const SectionHeading(title: '版本与数据'),
+                PrismGroupCard(
                   children: [
-                    _BrandBlock(
-                      spin: _spin,
-                      onIconTap: _onIconTap,
-                      variantLabel: _variantLabel,
-                      onVersionTap: () => _copy(
-                        '时页 TIMEPAGE v$kAppVersion · $_buildSummary',
-                        '已复制版本信息',
+                    ListRow(
+                      title: '本地存储机制',
+                      subtitle: '应用私有 JSON · 三代容错备份 · 7 天每日快照',
+                      leading: const PrismIconBadge(
+                        icon: Icons.shield_outlined,
                       ),
-                      onChangelog: _showChangelog,
+                      showChevron: true,
+                      onTap: _showStorageInfo,
                     ),
-                    const SizedBox(height: Gaps.xl),
-                    const SectionHeading(title: '版本与数据'),
-                    GlassCard(
-                      padding: const EdgeInsets.symmetric(vertical: 4),
-                      child: Column(
-                        children: [
-                          ListRow(
-                            title: '本地存储机制',
-                            subtitle: '应用私有 JSON · 三代容错备份 · 7 天每日快照',
-                            leading: const LineIconBadge(
-                              icon: Icons.shield_outlined,
-                            ),
-                            showChevron: true,
-                            onTap: _showStorageInfo,
-                          ),
-                          Divider(
-                            height: 1,
-                            color: colors.divider,
-                            indent: 64,
-                            endIndent: 16,
-                          ),
-                          ListRow(
-                            title: '当前构建信息',
-                            subtitle: _buildSummary,
-                            leading: const LineIconBadge(
-                              icon: Icons.memory_rounded,
-                            ),
-                            trailing: Icon(
-                              Icons.copy_rounded,
-                              size: 16,
-                              color: colors.text3,
-                            ),
-                            onTap: () => _copy(_buildSummary, '已复制构建信息'),
-                          ),
-                        ],
+                    ListRow(
+                      title: '当前构建信息',
+                      subtitle: _buildSummary,
+                      leading: const PrismIconBadge(
+                        icon: Icons.memory_rounded,
                       ),
-                    ),
-                    const SizedBox(height: Gaps.lg),
-                    const SectionHeading(title: '更多'),
-                    GlassCard(
-                      padding: const EdgeInsets.symmetric(vertical: 4),
-                      child: Column(
-                        children: [
-                          ListRow(
-                            title: '项目仓库',
-                            subtitle: kRepoUrl,
-                            leading: const LineIconBadge(
-                              icon: Icons.code_rounded,
-                            ),
-                            showChevron: true,
-                            onTap: () => _copy('https://$kRepoUrl', '已复制仓库链接'),
-                          ),
-                          Divider(
-                            height: 1,
-                            color: colors.divider,
-                            indent: 64,
-                            endIndent: 16,
-                          ),
-                          ListRow(
-                            title: '开源许可',
-                            subtitle:
-                                'Flutter、Riverpod、FluidGlass、Fluent Emoji',
-                            leading: const LineIconBadge(
-                              icon: Icons.article_outlined,
-                            ),
-                            showChevron: true,
-                            onTap: _showLicenses,
-                          ),
-                          Divider(
-                            height: 1,
-                            color: colors.divider,
-                            indent: 64,
-                            endIndent: 16,
-                          ),
-                          ListRow(
-                            title: '隐私承诺',
-                            subtitle: '数据 100% 留存本机，零追踪、零上传',
-                            leading: const LineIconBadge(
-                              icon: Icons.lock_outline_rounded,
-                            ),
-                            showChevron: true,
-                            onTap: _showPrivacy,
-                          ),
-                        ],
+                      trailing: Icon(
+                        Icons.copy_rounded,
+                        size: 16,
+                        color: colors.text3,
                       ),
+                      onTap: () => _copy(_buildSummary, '已复制构建信息'),
                     ),
                   ],
                 ),
-              ),
-            ],
-          ),
-          overlays: [
-            Positioned(
-              top: 0,
-              left: 0,
-              right: 0,
-              child: PinnedSubHeader(title: '关于', onBack: widget.onBack),
+                const SizedBox(height: 8),
+                const SectionHeading(title: '更多'),
+                PrismGroupCard(
+                  children: [
+                    ListRow(
+                      title: '项目仓库',
+                      subtitle: kRepoUrl,
+                      leading: const PrismIconBadge(
+                        icon: Icons.code_rounded,
+                      ),
+                      showChevron: true,
+                      onTap: () => _copy('https://$kRepoUrl', '已复制仓库链接'),
+                    ),
+                    ListRow(
+                      title: '开源许可',
+                      subtitle:
+                          'Flutter、Riverpod、prism_ui (GPL-3.0)、FluidGlass、Fluent Emoji',
+                      leading: const PrismIconBadge(
+                        icon: Icons.article_outlined,
+                      ),
+                      showChevron: true,
+                      onTap: _showLicenses,
+                    ),
+                    ListRow(
+                      title: '隐私承诺',
+                      subtitle: '数据 100% 留存本机，零追踪、零上传',
+                      leading: const PrismIconBadge(
+                        icon: Icons.lock_outline_rounded,
+                      ),
+                      showChevron: true,
+                      onTap: _showPrivacy,
+                    ),
+                  ],
+                ),
+              ],
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
@@ -400,6 +364,16 @@ class _AboutPageState extends ConsumerState<AboutPage>
 
 const List<(String, List<String>)> _changelog = [
   (
+    '1.8.22',
+    [
+      '全站液态玻璃卡片：除「我的」页外所有页面与弹层的内容卡均改为 prism_ui LiquidGlass，标准与极致折射档位全面生效',
+      '全局统一 prism 弹性按钮与 PressSurface 涟漪：按钮、图标键、列表行、设置开关行与芯片全部支持弹簧膨起与跟手回弹',
+      '重构弹层骨架并修复重叠截断：记一笔、日记录编辑首屏完整展示金额分类与备注工资，短屏大字自动并入滚动',
+      '数据与体验修复：保存失败重试真正落盘、导入/清空压过在途写入、撤销结算还原时薪跟随、统计切年同步与搜索裸数字不误中',
+      '计时可选归属工作并按所选时薪计薪；日详情删除统一走 prism 撤销条',
+    ],
+  ),
+  (
     '1.8.21',
     [
       '底部导航选中态恢复为 prism_ui 按主题生成的同色系底色，不再显示收入绿色',
@@ -410,9 +384,9 @@ const List<(String, List<String>)> _changelog = [
   (
     '1.8.19',
     [
-      '优化首页、账本与统计页面的卡片间距和信息层级',
-      '顶栏采用完整遮挡和 24dp 渐隐，滚动时文字不再透过标题',
-      '窄屏大字时，“我的”月度指标自动分行显示',
+      '修复保存失败重试未重新落盘、撤销结算残留时薪快照、统计切年后变现卡仍显示旧年份、账本搜索裸数字误命中整月账目等问题',
+      '专注计时态控件在浅色主题下恢复可读对比度；顶栏动作组不再整体缩小按钮，紧凑模式保留年份上下文',
+      '改进分类管理、工资结算面板、预算目标文案与备份页只读提示',
     ],
   ),
   (
@@ -529,6 +503,7 @@ const List<(String, List<String>)> _changelog = [
 const List<(String, String)> _licenses = [
   ('Flutter', 'BSD-3-Clause · Google'),
   ('Riverpod', 'MIT · Remi Rousselet'),
+  ('prism_ui', 'GPL-3.0 · chen08209'),
   ('FluidGlass', 'Apache-2.0'),
   ('Fluent Emoji（3D 图标）', 'MIT · Microsoft'),
   ('Outfit 字体', 'SIL Open Font License 1.1'),

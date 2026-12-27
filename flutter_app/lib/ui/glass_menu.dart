@@ -120,30 +120,34 @@ class GlassSelectMenu<T> extends StatelessWidget {
         targetBuilder: (open) => Semantics(
           button: true,
           label: '${labelOf(selected)}，展开选项',
-          child: pu.Card(
-            radius: pu.AppCorner.full,
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-            fill: context.colors.isDark
-                ? scheme.surfaceContainerHigh
-                : scheme.surfaceBright,
-            onPressed: open,
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  labelOf(selected),
-                  maxLines: 1,
-                  style: pu.AppTextStyle.subheadline
-                      .of(context, emphasized: true)
-                      .copyWith(color: scheme.onSurface),
-                ),
-                const SizedBox(width: 6),
-                PrismGlyphOrIcon(
-                  Icons.unfold_more_rounded,
-                  size: 17,
-                  color: scheme.onSurfaceVariant,
-                ),
-              ],
+          child: PrismElasticPress(
+            maxGrowth: 8,
+            maxPull: 3,
+            child: pu.Card(
+              radius: pu.AppCorner.full,
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+              fill: context.colors.isDark
+                  ? scheme.surfaceContainerHigh
+                  : scheme.surfaceBright,
+              onPressed: open,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    labelOf(selected),
+                    maxLines: 1,
+                    style: pu.AppTextStyle.subheadline
+                        .of(context, emphasized: true)
+                        .copyWith(color: scheme.onSurface),
+                  ),
+                  const SizedBox(width: 6),
+                  PrismGlyphOrIcon(
+                    Icons.unfold_more_rounded,
+                    size: 17,
+                    color: scheme.onSurfaceVariant,
+                  ),
+                ],
+              ),
             ),
           ),
         ),

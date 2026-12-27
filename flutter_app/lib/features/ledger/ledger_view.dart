@@ -754,238 +754,237 @@ class _BalanceSummaryCard extends StatelessWidget {
                     '${todayExpense > 0 ? ' · -${formatAmount(todayExpense, withSymbol: true)}' : ''}')
         : '共 $entryCount 笔账目';
 
-    final heroShape = Radii.shape(Radii.hero);
-    return GlassCard(
+    return PrismTonalCard(
       radius: Radii.hero,
-      padding: EdgeInsets.zero,
-      child: ClipPath(
-        clipper: ShapeBorderClipper(shape: heroShape),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(18, 16, 18, 14),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
+      tint: 1.25,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(18, 16, 18, 14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Text(
+                      isCurrent ? '本月结余' : '当月结余',
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w500,
+                        color: colors.text2,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        statusText,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        textAlign: TextAlign.right,
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w400,
+                          color: colors.text3,
+                          fontFeatures: tabularFigures,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.baseline,
+                    textBaseline: TextBaseline.alphabetic,
                     children: [
                       Text(
-                        isCurrent ? '本月结余' : '当月结余',
+                        summary.balance < 0 ? '-¥' : '¥',
                         style: TextStyle(
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w500,
-                          color: colors.text2,
+                          fontSize: 22,
+                          height: 1.0,
+                          fontWeight: FontWeight.w600,
+                          color: summary.balance < 0
+                              ? colors.expense
+                              : colors.text2,
                         ),
                       ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          statusText,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          textAlign: TextAlign.right,
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w400,
-                            color: colors.text3,
-                            fontFeatures: tabularFigures,
-                          ),
+                      const SizedBox(width: 2),
+                      AnimatedNumericText(
+                        value: summary.balance.abs(),
+                        formatter: (value) =>
+                            formatAmount(value.toDouble(), withSymbol: false),
+                        style: TextStyle(
+                          fontSize: 42,
+                          height: 1.0,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: -0.6,
+                          color: summary.balance >= 0
+                              ? colors.text
+                              : colors.expense,
                         ),
                       ),
                     ],
                   ),
-                  const SizedBox(height: 8),
-                  FittedBox(
-                    fit: BoxFit.scaleDown,
-                    alignment: Alignment.centerLeft,
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.baseline,
-                      textBaseline: TextBaseline.alphabetic,
-                      children: [
-                        Text(
-                          summary.balance < 0 ? '-¥' : '¥',
-                          style: TextStyle(
-                            fontSize: 22,
-                            height: 1.0,
-                            fontWeight: FontWeight.w600,
-                            color: summary.balance < 0
-                                ? colors.expense
-                                : colors.text2,
-                          ),
-                        ),
-                        const SizedBox(width: 2),
-                        AnimatedNumericText(
-                          value: summary.balance.abs(),
-                          formatter: (value) =>
-                              formatAmount(value.toDouble(), withSymbol: false),
-                          style: TextStyle(
-                            fontSize: 42,
-                            height: 1.0,
-                            fontWeight: FontWeight.w700,
-                            letterSpacing: -0.6,
-                            color: summary.balance >= 0
-                                ? colors.text
-                                : colors.expense,
-                          ),
-                        ),
-                      ],
+                ),
+                const SizedBox(height: 12),
+                _CashflowRatioBar(
+                  income: summary.income,
+                  expense: summary.expense,
+                ),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Expanded(
+                      child: _SideMetric(
+                        label: isCurrent ? '本月收入' : '当月收入',
+                        value: summary.income,
+                        color: colors.income,
+                        selected: activeTypeFilter == LedgerType.income,
+                        onTap: () => onSelectTypeFilter(LedgerType.income),
+                      ),
                     ),
-                  ),
-                  const SizedBox(height: 12),
-                  _CashflowRatioBar(
-                    income: summary.income,
-                    expense: summary.expense,
-                  ),
-                  const SizedBox(height: 10),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: _SideMetric(
-                          label: isCurrent ? '本月收入' : '当月收入',
-                          value: summary.income,
-                          color: colors.income,
-                          selected: activeTypeFilter == LedgerType.income,
-                          onTap: () => onSelectTypeFilter(LedgerType.income),
-                        ),
+                    SizedBox(
+                      width: Gaps.sm,
+                      height: 34,
+                      child: VerticalDivider(
+                        width: 1,
+                        thickness: 0.6,
+                        color: colors.divider,
                       ),
-                      SizedBox(
-                        width: Gaps.sm,
-                        height: 34,
-                        child: VerticalDivider(
-                          width: 1,
-                          thickness: 0.6,
-                          color: colors.divider,
-                        ),
+                    ),
+                    Expanded(
+                      child: _SideMetric(
+                        label: isCurrent ? '本月支出' : '当月支出',
+                        value: summary.expense,
+                        color: colors.expense,
+                        selected: activeTypeFilter == LedgerType.expense,
+                        onTap: () => onSelectTypeFilter(LedgerType.expense),
                       ),
-                      Expanded(
-                        child: _SideMetric(
-                          label: isCurrent ? '本月支出' : '当月支出',
-                          value: summary.expense,
-                          color: colors.expense,
-                          selected: activeTypeFilter == LedgerType.expense,
-                          onTap: () => onSelectTypeFilter(LedgerType.expense),
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
+                    ),
+                  ],
+                ),
+              ],
             ),
-            Divider(height: 1, thickness: 0.7, color: colors.divider),
-            ColoredBox(
-              color: colors.heroWell,
-              child: Pressable(
-                onTap: onOpenBudget,
-                shape: const RoundedRectangleBorder(),
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(18, 11, 18, 12),
-                  child: budget > 0
-                      ? Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Wrap(
-                              alignment: WrapAlignment.spaceBetween,
-                              crossAxisAlignment: WrapCrossAlignment.center,
-                              spacing: 8,
-                              runSpacing: 4,
-                              children: [
-                                Text(
-                                  overBudget
-                                      ? '已超预算 ${formatAmount(summary.expense - budget, withSymbol: true)}'
-                                      : '支出预算已用 ${((summary.expense / budget) * 100).round()}%',
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w500,
-                                    color: overBudget
-                                        ? colors.expense
-                                        : colors.text2,
-                                    fontFeatures: tabularFigures,
-                                  ),
-                                ),
-                                FittedBox(
-                                  fit: BoxFit.scaleDown,
-                                  alignment: Alignment.centerRight,
-                                  child: Text(
-                                    '${formatAmount(summary.expense, withSymbol: true)} / ${formatAmount(budget, withSymbol: true)}',
-                                    maxLines: 1,
-                                    style: TextStyle(
-                                      fontSize: 11.5,
-                                      color: colors.text3,
-                                      fontFeatures: tabularFigures,
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 6),
-                            pu.LinearProgressIndicator(
-                              value: ratio,
-                              minHeight: 4,
-                            ),
-                          ],
-                        )
-                      : budgetTargets.hasWish
-                      ? Row(
-                          children: [
-                            Icon(
-                              Icons.flag_outlined,
-                              size: 15,
-                              color: colors.primary,
-                            ),
-                            const SizedBox(width: 6),
-                            Expanded(
-                              child: Text(
-                                '本月心愿 · ${budgetTargets.wishName}（${formatAmount(budgetTargets.wishAmount ?? 0, withSymbol: true)}）',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+            child: Pressable(
+              onTap: onOpenBudget,
+              shape: Radii.shape(Radii.md),
+              child: Container(
+                decoration: ShapeDecoration(
+                  color: colors.heroWell,
+                  shape: Radii.shape(Radii.md),
+                ),
+                padding: const EdgeInsets.fromLTRB(12, 10, 12, 11),
+                child: budget > 0
+                    ? Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Wrap(
+                            alignment: WrapAlignment.spaceBetween,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            spacing: 8,
+                            runSpacing: 4,
+                            children: [
+                              Text(
+                                overBudget
+                                    ? '已超预算 ${formatAmount(summary.expense - budget, withSymbol: true)}'
+                                    : '支出预算已用 ${((summary.expense / budget) * 100).round()}%',
                                 style: TextStyle(
-                                  fontSize: 12.5,
+                                  fontSize: 12,
                                   fontWeight: FontWeight.w500,
-                                  color: colors.text2,
+                                  color: overBudget
+                                      ? colors.expense
+                                      : colors.text2,
                                   fontFeatures: tabularFigures,
                                 ),
                               ),
-                            ),
-                            Icon(
-                              Icons.chevron_right_rounded,
-                              size: 16,
-                              color: colors.text3,
-                            ),
-                          ],
-                        )
-                      : Row(
-                          children: [
-                            Icon(
-                              Icons.track_changes_rounded,
-                              size: 15,
-                              color: colors.primary,
-                            ),
-                            const SizedBox(width: 6),
-                            Expanded(
-                              child: Text(
-                                '设置本月预算与心愿目标',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontSize: 12.5,
-                                  fontWeight: FontWeight.w500,
-                                  color: colors.primary,
+                              FittedBox(
+                                fit: BoxFit.scaleDown,
+                                alignment: Alignment.centerRight,
+                                child: Text(
+                                  '${formatAmount(summary.expense, withSymbol: true)} / ${formatAmount(budget, withSymbol: true)}',
+                                  maxLines: 1,
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    color: colors.text3,
+                                    fontFeatures: tabularFigures,
+                                  ),
                                 ),
                               ),
+                            ],
+                          ),
+                          const SizedBox(height: 6),
+                          pu.LinearProgressIndicator(
+                            value: ratio,
+                            minHeight: 4,
+                          ),
+                        ],
+                      )
+                    : budgetTargets.hasWish
+                    ? Row(
+                        children: [
+                          Icon(
+                            Icons.flag_outlined,
+                            size: 15,
+                            color: colors.primary,
+                          ),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              '本月心愿 · ${budgetTargets.wishName}（${formatAmount(budgetTargets.wishAmount ?? 0, withSymbol: true)}）',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w500,
+                                color: colors.text2,
+                                fontFeatures: tabularFigures,
+                              ),
                             ),
-                            Icon(
-                              Icons.chevron_right_rounded,
-                              size: 16,
-                              color: colors.primary,
+                          ),
+                          Icon(
+                            Icons.chevron_right_rounded,
+                            size: 16,
+                            color: colors.text3,
+                          ),
+                        ],
+                      )
+                    : Row(
+                        children: [
+                          Icon(
+                            Icons.track_changes_rounded,
+                            size: 15,
+                            color: colors.primary,
+                          ),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              '设置本月预算与心愿目标',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w500,
+                                color: colors.primary,
+                              ),
                             ),
-                          ],
-                        ),
-                ),
+                          ),
+                          Icon(
+                            Icons.chevron_right_rounded,
+                            size: 16,
+                            color: colors.primary,
+                          ),
+                        ],
+                      ),
               ),
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
@@ -1022,39 +1021,12 @@ class _CashflowRatioBar extends StatelessWidget {
         ),
       );
     }
-    final incomeFlex = math.max(
-      1,
-      (income / total * 1000).round().clamp(1, 1000),
-    );
-    final expenseFlex = math.max(
-      1,
-      (expense / total * 1000).round().clamp(1, 1000),
-    );
-    return SizedBox(
-      height: 4,
-      child: Row(
-        children: [
-          Expanded(
-            flex: incomeFlex,
-            child: Container(
-              decoration: BoxDecoration(
-                color: colors.income.withValues(alpha: 0.86),
-                borderRadius: BorderRadius.circular(999),
-              ),
-            ),
-          ),
-          const SizedBox(width: 3),
-          Expanded(
-            flex: expenseFlex,
-            child: Container(
-              decoration: BoxDecoration(
-                color: colors.expense.withValues(alpha: 0.82),
-                borderRadius: BorderRadius.circular(999),
-              ),
-            ),
-          ),
-        ],
-      ),
+    // prism 原生比例条：分段宽度按整数百分比弹簧过渡。
+    return pu.ProportionBar(
+      segments: [
+        (value: (income * 100).round(), color: colors.income),
+        (value: (expense * 100).round(), color: colors.expense),
+      ],
     );
   }
 }
@@ -1090,14 +1062,14 @@ class _SideMetric extends StatelessWidget {
         curve: Curves2.out,
         padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 9),
         decoration: ShapeDecoration(
-          color: selected
-              ? color.withValues(alpha: colors.isDark ? 0.16 : 0.10)
-              : Colors.transparent,
+          color: color.withValues(
+            alpha: selected
+                ? (colors.isDark ? 0.20 : 0.13)
+                : (colors.isDark ? 0.10 : 0.06),
+          ),
           shape: shape.copyWith(
             side: BorderSide(
-              color: selected
-                  ? color.withValues(alpha: 0.36)
-                  : Colors.transparent,
+              color: color.withValues(alpha: selected ? 0.42 : 0.14),
               width: 0.75,
             ),
           ),
@@ -1282,6 +1254,28 @@ class _FilterChipPill extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
+    final scheme = pu.Theme.of(context).colorScheme;
+    final useGlass =
+        PrismCardGlassScope.of(context) && pu.LiquidGlassScope.of(context);
+    final labelRow = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (icon != null) ...[
+          Icon(
+            icon,
+            size: 14,
+            color: selected ? colors.onPrimary : colors.text2,
+          ),
+          const SizedBox(width: 5),
+        ],
+        Text(
+          label,
+          style: pu.AppTextStyle.subheadline
+              .of(context, emphasized: selected)
+              .copyWith(color: selected ? colors.onPrimary : colors.text),
+        ),
+      ],
+    );
     return Semantics(
       button: true,
       selected: selected,
@@ -1292,72 +1286,53 @@ class _FilterChipPill extends StatelessWidget {
         onTap: onTap,
         shape: Radii.pillShape,
         pressedScale: 0.93,
-        child: AnimatedContainer(
-          duration: motionDuration(
-            Timings.micro,
-            disableAnimations:
-                MediaQuery.maybeDisableAnimationsOf(context) ?? false,
-          ),
-          curve: Curves2.out,
-          padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 7),
-          decoration: ShapeDecoration(
-            color: selected ? null : colors.card,
-            gradient: selected
-                ? LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: [
-                      Color.lerp(
-                        colors.primary,
-                        Colors.white,
-                        colors.isDark ? 0.08 : 0.12,
-                      )!,
-                      colors.primary,
-                    ],
-                  )
-                : null,
-            shape: Radii.pillShape.copyWith(
-              side: selected
-                  ? BorderSide.none
-                  : BorderSide(
-                      color: colors.cardBorder.withValues(alpha: 0.78),
-                      width: 0.8,
-                    ),
-            ),
-            shadows: selected
-                ? [
-                    BoxShadow(
-                      color: colors.primary.withValues(
-                        alpha: colors.isDark ? 0.26 : 0.20,
-                      ),
-                      blurRadius: 8,
-                      offset: const Offset(0, 2),
-                    ),
-                  ]
-                : null,
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (icon != null) ...[
-                Icon(
-                  icon,
-                  size: 14,
-                  color: selected ? colors.onPrimary : colors.text2,
+        child: useGlass && !selected
+            ? pu.LiquidGlass(
+                style: pu.LiquidGlassStyle.regular(scheme),
+                borderRadius: BorderRadius.circular(999),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 8,
+                  ),
+                  child: labelRow,
                 ),
-                const SizedBox(width: 5),
-              ],
-              Text(
-                label,
-                style: TextStyle(
-                  fontSize: TypeScale.label,
-                  fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-                  color: selected ? colors.onPrimary : colors.text2,
+              )
+            : AnimatedContainer(
+                duration: motionDuration(
+                  Timings.micro,
+                  disableAnimations:
+                      MediaQuery.maybeDisableAnimationsOf(context) ?? false,
                 ),
+                curve: Curves2.out,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 8,
+                ),
+                decoration: ShapeDecoration(
+                  color: selected ? colors.primary : colors.card,
+                  shape: Radii.pillShape.copyWith(
+                    side: selected
+                        ? BorderSide.none
+                        : BorderSide(
+                            color: colors.cardBorder.withValues(alpha: 0.85),
+                            width: 0.8,
+                          ),
+                  ),
+                  shadows: selected
+                      ? [
+                          BoxShadow(
+                            color: colors.primary.withValues(
+                              alpha: colors.isDark ? 0.30 : 0.22,
+                            ),
+                            blurRadius: 10,
+                            offset: const Offset(0, 3),
+                          ),
+                        ]
+                      : null,
+                ),
+                child: labelRow,
               ),
-            ],
-          ),
-        ),
       ),
     );
   }
@@ -1372,41 +1347,35 @@ class _LedgerPastMonthBanner extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    return Pressable(
-      onTap: onTap,
-      shape: Radii.shape(Radii.md),
-      pressedScale: 0.985,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-        decoration: ShapeDecoration(
-          color: colors.primaryContainer,
-          shape: Radii.shape(Radii.md),
-        ),
-        child: Row(
-          children: [
-            Icon(Icons.history_rounded, size: 16, color: colors.primary),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Text(
-                '正在查看 ${formatMonthLabel(month)} 账本',
-                style: TextStyle(
-                  fontSize: 12.5,
-                  fontWeight: FontWeight.w500,
-                  color: colors.onPrimaryContainer,
-                ),
-              ),
-            ),
-            Text(
-              '回到本月',
+    return PrismCard(
+      onPressed: onTap,
+      radius: pu.AppCorner.lg,
+      fill: colors.primaryContainer,
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      child: Row(
+        children: [
+          Icon(Icons.history_rounded, size: 16, color: colors.primary),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              '正在查看 ${formatMonthLabel(month)} 账本',
               style: TextStyle(
                 fontSize: 12.5,
-                fontWeight: FontWeight.w600,
-                color: colors.primary,
+                fontWeight: FontWeight.w500,
+                color: colors.onPrimaryContainer,
               ),
             ),
-            Icon(Icons.chevron_right_rounded, size: 16, color: colors.primary),
-          ],
-        ),
+          ),
+          Text(
+            '回到本月',
+            style: TextStyle(
+              fontSize: 12.5,
+              fontWeight: FontWeight.w600,
+              color: colors.primary,
+            ),
+          ),
+          Icon(Icons.chevron_right_rounded, size: 16, color: colors.primary),
+        ],
       ),
     );
   }
@@ -1433,14 +1402,10 @@ class _FilteredSubtotalBar extends StatelessWidget {
       if (expense > 0) '支 ${formatAmount(expense, withSymbol: true)}',
     ];
     final balance = roundMoney(income - expense);
-    return Container(
+    return PrismCard(
       key: const ValueKey('ledger-subtotal'),
+      radius: pu.AppCorner.lg,
       padding: const EdgeInsets.fromLTRB(12, 7, 6, 7),
-      decoration: ShapeDecoration(
-        color: colors.card,
-        shape: Radii.shape(Radii.md)
-            .copyWith(side: BorderSide(color: colors.cardBorder, width: 0.75)),
-      ),
       child: Row(
         children: [
           Expanded(
@@ -1965,6 +1930,7 @@ Future<void> showLedgerEditor(
   return showAppSheet<void>(
     context: context,
     dismissible: false,
+    detents: const [0.8, 0.94],
     builder: (_) => LedgerEditorSheet(
       entry: entry,
       presetDate: presetDate,
@@ -2224,6 +2190,13 @@ class _LedgerEditorSheetState extends ConsumerState<LedgerEditorSheet> {
           ? widget.entry?.category
           : null,
     );
+    // 在「管理」里删掉了当前选中的自定义分类后，回退到初始分类或首个可用项，
+    // 否则保存时会把一个已经不在列表里的孤儿分类写进账目。
+    if (!categories.contains(_category)) {
+      _category = categories.contains(_initialCategory)
+          ? _initialCategory
+          : categories.first;
+    }
     final expression = _op == null
         ? ''
         : '${formatAmountInput(_accum ?? 0)} $_op';
@@ -2408,8 +2381,9 @@ class _EditorToolbar extends StatelessWidget {
               ),
             ),
             child: Center(
-              child: TextField(
-                key: const ValueKey('ledger-remark-field'),
+              child: PrismTextField(
+                fieldKey: const ValueKey('ledger-remark-field'),
+                bare: true,
                 controller: remarkController,
                 focusNode: remarkFocus,
                 maxLength: maxLedgerRemarkLength,
@@ -2417,17 +2391,7 @@ class _EditorToolbar extends StatelessWidget {
                 textInputAction: TextInputAction.done,
                 onSubmitted: (_) => remarkFocus.unfocus(),
                 style: TextStyle(fontSize: 13, color: colors.text),
-                decoration: InputDecoration(
-                  isDense: true,
-                  filled: false,
-                  border: InputBorder.none,
-                  enabledBorder: InputBorder.none,
-                  focusedBorder: InputBorder.none,
-                  contentPadding: EdgeInsets.zero,
-                  counterText: '',
-                  hintText: inlineMood ? '备注' : '备注（选填）',
-                  hintStyle: TextStyle(fontSize: 13, color: colors.text3),
-                ),
+                hintText: inlineMood ? '备注' : '备注（选填）',
               ),
             ),
           ),
@@ -2956,48 +2920,42 @@ class _KeypadKey extends StatelessWidget {
         ? colors.block
         : colors.card;
     final foreground = primary ? colors.onPrimary : colors.text;
-    final shape = Radii.shape(Radii.md);
     return Semantics(
       button: true,
       label: semanticLabel,
       onTap: onTap,
       excludeSemantics: true,
-      child: Pressable(
-        onTap: onTap,
-        haptic: false,
-        shape: shape,
-        pressedScale: 0.94,
-        child: Container(
+      child: PrismElasticPress(
+        maxGrowth: 8,
+        maxPull: 2.5,
+        child: SizedBox(
           height: height,
-          alignment: Alignment.center,
-          decoration: ShapeDecoration(
-            color: background,
-            shape: primary
-                ? shape
-                : shape.copyWith(
-                    side: BorderSide(
-                      color: colors.outline.withValues(alpha: 0.26),
-                      width: 0.6,
+          // prism Card：连续超椭圆 + 原生按压表面反馈。
+          child: pu.Card(
+            radius: pu.AppCorner.md,
+            padding: EdgeInsets.zero,
+            fill: background,
+            onPressed: onTap,
+            child: Center(
+              child: icon != null
+                  ? Icon(icon, size: 20, color: colors.text2)
+                  : FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        label ?? '',
+                        maxLines: 1,
+                        style: TextStyle(
+                          fontSize: 19,
+                          fontWeight: emphasized
+                              ? FontWeight.w500
+                              : FontWeight.w600,
+                          color: foreground,
+                          fontFeatures: tabularFigures,
+                        ),
+                      ),
                     ),
-                  ),
+            ),
           ),
-          child: icon != null
-              ? Icon(icon, size: 20, color: colors.text2)
-              : FittedBox(
-                  fit: BoxFit.scaleDown,
-                  child: Text(
-                    label ?? '',
-                    maxLines: 1,
-                    style: TextStyle(
-                      fontSize: 19,
-                      fontWeight: emphasized
-                          ? FontWeight.w500
-                          : FontWeight.w600,
-                      color: foreground,
-                      fontFeatures: tabularFigures,
-                    ),
-                  ),
-                ),
         ),
       ),
     );

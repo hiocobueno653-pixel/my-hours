@@ -114,4 +114,47 @@ void main() {
     expect(find.text('记一笔'), findsNothing);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('dismissible:false 的弹层点遮罩与下拉都不关闭', (tester) async {
+    tester.view.physicalSize = const Size(400, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      prismHost(
+        Builder(
+          builder: (context) => Center(
+            child: TextButton(
+              onPressed: () => showAppSheet<void>(
+                context: context,
+                dismissible: false,
+                builder: (_) =>
+                    const SheetScaffold(title: '锁定弹层', child: Text('表单正文')),
+              ),
+              child: const Text('打开表单'),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('打开表单'));
+    await tester.pumpAndSettle();
+    expect(find.text('锁定弹层'), findsOneWidget);
+
+    // 点遮罩不关闭。
+    await tester.tapAt(const Offset(20, 20));
+    await tester.pumpAndSettle();
+    expect(find.text('锁定弹层'), findsOneWidget);
+
+    // 下拉拖拽也不关闭。
+    await tester.drag(find.text('锁定弹层'), const Offset(0, 200));
+    await tester.pumpAndSettle();
+    expect(find.text('锁定弹层'), findsOneWidget);
+
+    // 顶部关闭键仍然可用。
+    await tester.tap(find.byKey(const ValueKey('sheet-close-button')));
+    await tester.pumpAndSettle();
+    expect(find.text('锁定弹层'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
 }

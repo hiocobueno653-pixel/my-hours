@@ -291,4 +291,105 @@ void main() {
     expect(result.records.last.remark, '新工作');
     if (!kHoursOnly) expect(result.entries.single.amount, 60);
   });
+
+  test('撤销结算会撤销自动固化的时薪快照，之后改时薪重新跟随', () {
+    ctrl().replaceAll(
+      backup(
+        records: const [WorkDayRecord(date: '2026-08-03', hours: 8)],
+        profiles: const [
+          WorkProfile(id: 'work-default', name: '默认工作', hourlyRate: 20),
+        ],
+      ),
+    );
+    expect(ctrl().setRecordSettled('2026-08-03', true), isTrue);
+    expect(st().records.single.rate, 20);
+
+    expect(ctrl().setRecordSettled('2026-08-03', false), isTrue);
+    expect(st().records.single.rate, isNull);
+
+    ctrl().saveWorkProfile(
+      const WorkProfile(id: 'work-default', name: '默认工作', hourlyRate: 30),
+    );
+    expect(st().records.single.rate, isNull);
+    expect(recordPay(st().records.single, st().workProfiles), 240);
+  });
+
+  test('整月撤销结算同样还原未结算记录的时薪跟随', () {
+    ctrl().replaceAll(
+      backup(
+        records: const [
+          WorkDayRecord(date: '2026-08-03', hours: 8),
+          WorkDayRecord(date: '2026-08-04', hours: 4),
+        ],
+        profiles: const [
+          WorkProfile(id: 'work-default', name: '默认工作', hourlyRate: 20),
+        ],
+      ),
+    );
+    ctrl().settleMonth('2026-08', true);
+    expect(st().records.every((r) => r.rate == 20), isTrue);
+    ctrl().settleMonth('2026-08', false);
+    expect(st().records.every((r) => r.rate == null), isTrue);
+  });
+
+  test('保存失败后重试会真正重新落盘并清除失败条', () async {
+    final flaky = _FlakyStore(dir);
+    final isolated = ProviderContainer(
+      overrides: [storeProvider.overrideWithValue(flaky)],
+    );
+    addTearDown(isolated.dispose);
+    final controller = isolated.read(appControllerProvider.notifier);
+    controller.saveDay('2026-08-20', 6, '重试');
+    expect(await controller.flushPendingPersist(), isFalse);
+    expect(isolated.read(saveFailureProvider), isNotNull);
+
+    // 没有挂起编辑时，flush 不应吞掉失败；retrySave 才是重写入入口。
+    expect(await controller.flushPendingPersist(), isFalse);
+    expect(await controller.retrySave(), isTrue);
+    expect(isolated.read(saveFailureProvider), isNull);
+    expect(flaky.load().document!.records.single.remark, '重试');
+  });
+
+  test('编辑工作不会把它挪到列表末尾', () {
+    ctrl().replaceAll(
+      backup(
+        profiles: const [
+          WorkProfile(id: 'work-default', name: '默认工作', hourlyRate: 20),
+          WorkProfile(id: 'w2', name: '家教', hourlyRate: 80),
+          WorkProfile(id: 'w3', name: '外卖', hourlyRate: 10),
+        ],
+      ),
+    );
+    expect(
+      ctrl().saveWorkProfile(
+        const WorkProfile(id: 'w2', name: '家教改', hourlyRate: 90),
+      ),
+      isTrue,
+    );
+    expect(st().workProfiles.map((p) => p.id).toList(), [
+      'work-default',
+      'w2',
+      'w3',
+    ]);
+    expect(st().workProfiles[1].name, '家教改');
+  });
+}
+
+/// 第一次异步写入失败，之后恢复正常，用来验证「保存失败 → 重试」链路。
+class _FlakyStore extends LocalStore {
+  _FlakyStore(super.directory);
+
+  bool failNext = true;
+
+  @override
+  Future<bool> saveAsync(
+    StoreDocument document, {
+    bool overrideQuarantine = false,
+  }) {
+    if (failNext) {
+      failNext = false;
+      return Future<bool>.value(false);
+    }
+    return super.saveAsync(document, overrideQuarantine: overrideQuarantine);
+  }
 }

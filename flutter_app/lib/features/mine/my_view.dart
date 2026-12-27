@@ -45,8 +45,10 @@ class MyView extends ConsumerWidget {
         ? 0.0
         : (settlement.settled / settlement.total).clamp(0.0, 1.0);
 
-    return PrismPageScaffold(
-      title: '我的',
+    return PrismCardGlassScope(
+      enabled: false,
+      child: PrismPageScaffold(
+        title: '我的',
       body: PrismPageList(
         children: [
           Padding(
@@ -56,158 +58,169 @@ class MyView extends ConsumerWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                PrismCard(
-                  padding: const EdgeInsets.fromLTRB(18, 16, 18, 14),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Row(
-                        children: [
-                          Pressable(
-                            onTap: () async {
-                              final picked = await showMonthPicker(
-                                context,
-                                initialMonth: month,
-                              );
-                              if (picked != null && context.mounted) {
-                                ref
-                                    .read(selectedMonthProvider.notifier)
-                                    .setMonth(picked);
-                              }
-                            },
-                            shape: pu.AppShape.full,
-                            pressedScale: 0.97,
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 10,
-                                vertical: 5,
-                              ),
-                              decoration: ShapeDecoration(
-                                color: context.colors.block,
-                                shape: pu.AppShape.full,
-                              ),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  AnimatedMonthLabel(
-                                    label: formatMonthLabel(month),
-                                    style: pu.AppTextStyle.footnote.of(
-                                      context,
-                                      emphasized: true,
+                RevealOnMount(
+                  delay: Duration.zero,
+                  child: PrismTonalCard(
+                    padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
+                    tint: 1.2,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Row(
+                          children: [
+                            Pressable(
+                              onTap: () async {
+                                final picked = await showMonthPicker(
+                                  context,
+                                  initialMonth: month,
+                                );
+                                if (picked != null && context.mounted) {
+                                  ref
+                                      .read(selectedMonthProvider.notifier)
+                                      .setMonth(picked);
+                                }
+                              },
+                              shape: pu.AppShape.full,
+                              pressedScale: 0.97,
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 5,
+                                ),
+                                decoration: ShapeDecoration(
+                                  color: context.colors.card.withValues(
+                                    alpha: context.colors.isDark ? 0.72 : 0.8,
+                                  ),
+                                  shape: pu.AppShape.full.copyWith(
+                                    side: BorderSide(
+                                      color: context.colors.cardBorder,
+                                      width: 0.7,
                                     ),
                                   ),
-                                  const SizedBox(width: 2),
-                                  PrismGlyphOrIcon(
-                                    Icons.unfold_more_rounded,
-                                    size: 14,
-                                    color: context.colors.text3,
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                          const Spacer(),
-                          Text(
-                            '月度总览',
-                            style: pu.AppTextStyle.footnote
-                                .of(context)
-                                .copyWith(color: context.colors.text3),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 16),
-                      LayoutBuilder(
-                        builder: (context, constraints) {
-                          final scale =
-                              MediaQuery.textScalerOf(context).scale(14) / 14;
-                          final compact =
-                              constraints.maxWidth <
-                              (kHoursOnly ? 200.0 : 285.0) * scale;
-                          final metrics = <_MiniMetric>[
-                            _MiniMetric(
-                              label: context.unit.quantity,
-                              value: formatHoursValue(summary.totalHours),
-                              unit: context.unit.short,
-                              emphasized: true,
-                              compact: compact,
-                            ),
-                            if (!kHoursOnly) ...[
-                              _MiniMetric(
-                                label: '工资',
-                                value: formatAmount(pay, withSymbol: true),
-                                compact: compact,
-                              ),
-                              _MiniMetric(
-                                label: '结余',
-                                value: formatAmount(
-                                  ledger.balance,
-                                  withSymbol: true,
                                 ),
-                                color: ledger.balance < 0
-                                    ? context.colors.expense
-                                    : null,
-                                compact: compact,
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    AnimatedMonthLabel(
+                                      label: formatMonthLabel(month),
+                                      style: pu.AppTextStyle.footnote.of(
+                                        context,
+                                        emphasized: true,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 2),
+                                    PrismGlyphOrIcon(
+                                      Icons.unfold_more_rounded,
+                                      size: 14,
+                                      color: context.colors.text3,
+                                    ),
+                                  ],
+                                ),
                               ),
-                            ] else
+                            ),
+                            const Spacer(),
+                            Text(
+                              '月度总览',
+                              style: pu.AppTextStyle.footnote
+                                  .of(context)
+                                  .copyWith(color: context.colors.text3),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 16),
+                        LayoutBuilder(
+                          builder: (context, constraints) {
+                            final scale =
+                                MediaQuery.textScalerOf(context).scale(14) / 14;
+                            final compact =
+                                constraints.maxWidth <
+                                (kHoursOnly ? 200.0 : 285.0) * scale;
+                            final metrics = <_MiniMetric>[
                               _MiniMetric(
-                                label: '出勤天数',
-                                value: '${summary.workDays}',
-                                unit: '天',
+                                label: context.unit.quantity,
+                                value: formatHoursValue(summary.totalHours),
+                                unit: context.unit.short,
+                                emphasized: true,
                                 compact: compact,
                               ),
-                          ];
-                          if (compact) {
-                            return Column(
+                              if (!kHoursOnly) ...[
+                                _MiniMetric(
+                                  label: '工资',
+                                  value: formatAmount(pay, withSymbol: true),
+                                  compact: compact,
+                                ),
+                                _MiniMetric(
+                                  label: '结余',
+                                  value: formatAmount(
+                                    ledger.balance,
+                                    withSymbol: true,
+                                  ),
+                                  color: ledger.balance < 0
+                                      ? context.colors.expense
+                                      : null,
+                                  compact: compact,
+                                ),
+                              ] else
+                                _MiniMetric(
+                                  label: '出勤天数',
+                                  value: '${summary.workDays}',
+                                  unit: '天',
+                                  compact: compact,
+                                ),
+                            ];
+                            if (compact) {
+                              return Column(
+                                children: [
+                                  for (var i = 0; i < metrics.length; i++) ...[
+                                    if (i > 0) const SizedBox(height: Gaps.sm),
+                                    metrics[i],
+                                  ],
+                                ],
+                              );
+                            }
+                            return Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 for (var i = 0; i < metrics.length; i++) ...[
-                                  if (i > 0) const SizedBox(height: Gaps.sm),
+                                  if (i > 0) const _MetricDivider(),
                                   metrics[i],
                                 ],
                               ],
                             );
-                          }
-                          return Row(
-                            crossAxisAlignment: CrossAxisAlignment.start,
+                          },
+                        ),
+                        if (!kHoursOnly) ...[
+                          const SizedBox(height: 16),
+                          Wrap(
+                            alignment: WrapAlignment.spaceBetween,
+                            spacing: 8,
+                            runSpacing: 4,
                             children: [
-                              for (var i = 0; i < metrics.length; i++) ...[
-                                if (i > 0) const _MetricDivider(),
-                                metrics[i],
-                              ],
+                              Text(
+                                '工资结算 ${(wageRatio * 100).round()}%',
+                                style: pu.AppTextStyle.footnote
+                                    .of(context)
+                                    .copyWith(color: context.colors.text2),
+                              ),
+                              Text(
+                                '已结 ${formatAmount(settlement.settled, withSymbol: true)} · 待结 ${formatAmount(settlement.pending, withSymbol: true)}',
+                                style: pu.AppTextStyle.caption1
+                                    .of(context)
+                                    .copyWith(
+                                      color: context.colors.text3,
+                                      fontFeatures: tabularFigures,
+                                    ),
+                              ),
                             ],
-                          );
-                        },
-                      ),
-                      if (!kHoursOnly) ...[
-                        const SizedBox(height: 16),
-                        Wrap(
-                          alignment: WrapAlignment.spaceBetween,
-                          spacing: 8,
-                          runSpacing: 4,
-                          children: [
-                            Text(
-                              '工资结算 ${(wageRatio * 100).round()}%',
-                              style: pu.AppTextStyle.footnote
-                                  .of(context)
-                                  .copyWith(color: context.colors.text2),
-                            ),
-                            Text(
-                              '已结 ${formatAmount(settlement.settled, withSymbol: true)} · 待结 ${formatAmount(settlement.pending, withSymbol: true)}',
-                              style: pu.AppTextStyle.caption1
-                                  .of(context)
-                                  .copyWith(
-                                    color: context.colors.text3,
-                                    fontFeatures: tabularFigures,
-                                  ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 8),
-                        pu.LinearProgressIndicator(
-                          value: wageRatio,
-                          minHeight: 5,
-                        ),
+                          ),
+                          const SizedBox(height: 8),
+                          pu.LinearProgressIndicator(
+                            value: wageRatio,
+                            minHeight: 5,
+                          ),
+                        ],
                       ],
-                    ],
+                    ),
                   ),
                 ),
                 const SizedBox(height: 8),
@@ -250,9 +263,9 @@ class MyView extends ConsumerWidget {
                       ListRow(
                         title: '预算与月目标',
                         subtitle: budget.monthlyExpenseBudget > 0
-                            ? '上限 ${formatAmount(budget.monthlyExpenseBudget, withSymbol: true)}'
+                            ? '支出已用 ${formatAmount(ledger.expense, withSymbol: true)} / ${formatAmount(budget.monthlyExpenseBudget, withSymbol: true)}'
                             : budget.monthlyIncomeGoal > 0
-                            ? '目标 ${formatAmount(budget.monthlyIncomeGoal, withSymbol: true)}'
+                            ? '收入目标 ${formatAmount(budget.monthlyIncomeGoal, withSymbol: true)}'
                             : budget.hasWish
                             ? '心愿 · ${budget.wishName}'
                             : '设置支出上限与本月心愿',
@@ -375,6 +388,7 @@ class MyView extends ConsumerWidget {
             ),
           ),
         ],
+      ),
       ),
     );
   }

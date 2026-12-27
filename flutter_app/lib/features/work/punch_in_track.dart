@@ -409,6 +409,7 @@ class _FocusTimerHeroReadoutState extends State<FocusTimerHeroReadout>
   @override
   Widget build(BuildContext context) {
     final hero = widget.hero;
+    final colors = context.colors;
     final running = widget.timer.running;
     final showPay = !kHoursOnly && widget.activeRate > 0;
 
@@ -475,10 +476,10 @@ class _FocusTimerHeroReadoutState extends State<FocusTimerHeroReadout>
                                 vertical: 3.5,
                               ),
                               decoration: ShapeDecoration(
-                                color: Colors.white.withValues(alpha: 0.09),
+                                color: hero.well,
                                 shape: Radii.pillShape.copyWith(
                                   side: BorderSide(
-                                    color: Colors.white.withValues(alpha: 0.12),
+                                    color: hero.stroke,
                                     width: 0.6,
                                   ),
                                 ),
@@ -490,7 +491,9 @@ class _FocusTimerHeroReadoutState extends State<FocusTimerHeroReadout>
                                     payStr,
                                     style: TextStyle(
                                       color: running
-                                          ? const Color(0xFF7BE3AC)
+                                          ? (hero.onSaturated
+                                                ? const Color(0xFF7BE3AC)
+                                                : colors.income)
                                           : hero.accent,
                                       fontSize: 12.5,
                                       fontWeight: FontWeight.w600,
@@ -874,11 +877,13 @@ class _PunchInTrackState extends State<PunchInTrack>
             final activeOpacity = Curves2.out.transform(
               ((t - 0.44) / 0.56).clamp(0.0, 1.0),
             );
+            final onDark = widget.hero.onSaturated || colors.isDark;
             final fill = Color.lerp(
               _idleTrackFill(colors),
-              Color.alphaBlend(
-                const Color(0x19FFFFFF),
+              Color.lerp(
                 widget.hero.gradient.last,
+                onDark ? Colors.white : colors.primary,
+                onDark ? 0.10 : 0.06,
               ),
               t,
             )!;
@@ -1162,14 +1167,13 @@ class _PunchInTrackState extends State<PunchInTrack>
                         height: double.infinity,
                         decoration: ShapeDecoration(
                           color: paused
-                              ? const Color(0xFFF0B45A).withValues(alpha: 0.18)
-                              : Colors.white.withValues(alpha: 0.10),
+                              ? colors.warning.withValues(alpha: 0.18)
+                              : hero.well,
                           shape: Radii.pillShape.copyWith(
                             side: BorderSide(
                               color: paused
-                                  ? const Color(0xFFF0B45A)
-                                        .withValues(alpha: 0.34)
-                                  : Colors.white.withValues(alpha: 0.12),
+                                  ? colors.warning.withValues(alpha: 0.38)
+                                  : hero.stroke,
                               width: 0.7,
                             ),
                           ),
@@ -1185,7 +1189,9 @@ class _PunchInTrackState extends State<PunchInTrack>
                                     : Icons.play_arrow_rounded,
                                 size: 18,
                                 color: paused
-                                    ? const Color(0xFFF5C97B)
+                                    ? (hero.onSaturated
+                                          ? const Color(0xFFF5C97B)
+                                          : colors.warning)
                                     : hero.foreground,
                               ),
                               const SizedBox(width: 5),
@@ -1194,7 +1200,9 @@ class _PunchInTrackState extends State<PunchInTrack>
                                 maxLines: 1,
                                 style: TextStyle(
                                   color: paused
-                                      ? const Color(0xFFF5C97B)
+                                      ? (hero.onSaturated
+                                            ? const Color(0xFFF5C97B)
+                                            : colors.warning)
                                       : hero.foreground,
                                   fontSize: 14,
                                   fontWeight: FontWeight.w600,
