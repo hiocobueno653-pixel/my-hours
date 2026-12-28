@@ -8,6 +8,7 @@ import 'package:flutter/physics.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:prism_ui/prism_ui.dart' as pu;
 
 import '../../core/formatters.dart';
 import '../../core/measure_unit.dart';
@@ -195,6 +196,23 @@ class YearAchievementCard extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final data = ref.watch(yearAchievementProvider(year));
     final palette = _paletteOf(tierOf(data.tier), context.colors);
+    final glassOn = pu.LiquidGlassScope.of(context);
+    final surfaceColors = context.colors;
+    // 玻璃模式下用当前明暗模式的墨色渲染铭文，金属色谱仅作光晕与染色。
+    final glassPalette = _TierPalette(
+      stops: palette.stops,
+      ink: surfaceColors.text,
+      ink2: surfaceColors.text2,
+      bevelLight: palette.bevelLight,
+      bevelDark: palette.bevelDark,
+      etch: palette.etch,
+      refractCool: palette.refractCool,
+      refractWarm: palette.refractWarm,
+      stageGlow: palette.stops[0],
+      stageGlowAlpha: palette.stageGlowAlpha,
+      darkMetal: palette.darkMetal,
+      hatch: palette.hatch,
+    );
     return Semantics(
       container: true,
       label: '年度成就卡',
@@ -202,26 +220,145 @@ class YearAchievementCard extends ConsumerWidget {
       child: Pressable(
         shape: Radii.shape(Radii.xxl),
         onTap: () => showAchievementFullscreen(context, data: data),
-        child: _CardTilt(
-          horizontalOnly: true,
-          builder: (tilt) => RepaintBoundary(
-            child: Container(
-              constraints: const BoxConstraints(minHeight: 212),
-              decoration: ShapeDecoration(
-                shape: Radii.shape(Radii.xxl),
-                shadows: context.tokens.shadows,
+        child: glassOn
+            ? PrismCard(
+                radius: Radii.xxl,
+                padding: EdgeInsets.zero,
+                glassTint: palette.stops[1],
+                glassTintWeight: 0.24,
+                onPressed: null,
+                child: _AchievementGlassContent(
+                  data: data,
+                  palette: glassPalette,
+                ),
+              )
+            : _CardTilt(
+                horizontalOnly: true,
+                builder: (tilt) => RepaintBoundary(
+                  child: Container(
+                    constraints: const BoxConstraints(minHeight: 212),
+                    decoration: ShapeDecoration(
+                      shape: Radii.shape(Radii.xxl),
+                      shadows: context.tokens.shadows,
+                    ),
+                    child: _AchievementCardSurface(
+                      data: data,
+                      palette: palette,
+                      tilt: tilt,
+                      front: true,
+                      hideAmount: false,
+                      embedded: true,
+                    ),
+                  ),
+                ),
               ),
-              child: _AchievementCardSurface(
-                data: data,
-                palette: palette,
-                tilt: tilt,
-                front: true,
-                hideAmount: false,
-                embedded: true,
+      ),
+    );
+  }
+}
+
+/// 玻璃版年度成就卡内容：保留年份铭文、材质徽章、主读数与锻造阶梯，
+/// 去掉实心金属拉丝底，让液态玻璃折射透出页面氛围。
+class _AchievementGlassContent extends StatelessWidget {
+  const _AchievementGlassContent({required this.data, required this.palette});
+
+  final YearAchievementData data;
+  final _TierPalette palette;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 18, 20, 16),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Text(
+                '${data.year}',
+                style: TextStyle(
+                  color: palette.ink,
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: 1.8,
+                  fontFeatures: tabularFigures,
+                ),
               ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8.5,
+                      vertical: 2.5,
+                    ),
+                    decoration: ShapeDecoration(
+                      color: colors.primaryContainer.withValues(alpha: 0.65),
+                      shape: Radii.pillShape,
+                    ),
+                    child: Text(
+                      tierLabel(tierOf(data.tier)),
+                      style: TextStyle(
+                        color: colors.primary,
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              Icon(Icons.fullscreen_rounded, size: 22, color: colors.text2),
+            ],
+          ),
+          const SizedBox(height: 14),
+          Wrap(
+            crossAxisAlignment: WrapCrossAlignment.end,
+            spacing: 6,
+            children: [
+              Text(
+                formatHoursValue(data.totalHours),
+                style: TextStyle(
+                  color: palette.ink,
+                  fontSize: 34,
+                  height: 0.96,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: -1,
+                  fontFeatures: tabularFigures,
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.only(bottom: 3),
+                child: Text(
+                  context.unit.name,
+                  style: TextStyle(
+                    color: palette.ink2,
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Text(
+            '出勤 ${data.workDays} 天 · 日均 ${formatHoursValue(data.dailyAverage)}${context.unit.short}',
+            style: TextStyle(
+              color: palette.ink2,
+              fontSize: 12,
+              fontWeight: FontWeight.w500,
+              fontFeatures: tabularFigures,
             ),
           ),
-        ),
+          const SizedBox(height: 10),
+          _MaterialForgeLadder(
+            currentTier: data.tier,
+            tierProgress: data.tierProgress,
+            palette: palette,
+          ),
+        ],
       ),
     );
   }

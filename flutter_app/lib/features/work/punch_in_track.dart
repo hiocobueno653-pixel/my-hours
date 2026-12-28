@@ -409,7 +409,6 @@ class _FocusTimerHeroReadoutState extends State<FocusTimerHeroReadout>
   @override
   Widget build(BuildContext context) {
     final hero = widget.hero;
-    final colors = context.colors;
     final running = widget.timer.running;
     final showPay = !kHoursOnly && widget.activeRate > 0;
 
@@ -425,6 +424,11 @@ class _FocusTimerHeroReadoutState extends State<FocusTimerHeroReadout>
           final payStr = _hidePay
               ? '+¥•••'
               : '+${formatAmount(livePay, withSymbol: true)}';
+          final colors = context.colors;
+          final darkInk = hero.onSaturated;
+          final payInk = running
+              ? (darkInk ? const Color(0xFF7BE3AC) : colors.income)
+              : hero.accent;
           final payAction = _hidePay ? '显示实时收益' : '隐藏实时收益';
           final subText = widget.crossDay
               ? '归属 ${formatDateLabel(widget.timer.date)} · ${running ? '计时中' : '已暂停'}'
@@ -465,9 +469,10 @@ class _FocusTimerHeroReadoutState extends State<FocusTimerHeroReadout>
                       excludeSemantics: true,
                       child: Tooltip(
                         message: payAction,
-                        child: GestureDetector(
-                          behavior: HitTestBehavior.opaque,
+                        child: Pressable(
                           onTap: _togglePay,
+                          shape: Radii.pillShape,
+                          pressedScale: 0.94,
                           child: FittedBox(
                             fit: BoxFit.scaleDown,
                             child: Container(
@@ -476,10 +481,14 @@ class _FocusTimerHeroReadoutState extends State<FocusTimerHeroReadout>
                                 vertical: 3.5,
                               ),
                               decoration: ShapeDecoration(
-                                color: hero.well,
+                                color: darkInk
+                                    ? Colors.white.withValues(alpha: 0.09)
+                                    : colors.primary.withValues(alpha: 0.08),
                                 shape: Radii.pillShape.copyWith(
                                   side: BorderSide(
-                                    color: hero.stroke,
+                                    color: darkInk
+                                        ? Colors.white.withValues(alpha: 0.12)
+                                        : colors.primary.withValues(alpha: 0.14),
                                     width: 0.6,
                                   ),
                                 ),
@@ -490,11 +499,7 @@ class _FocusTimerHeroReadoutState extends State<FocusTimerHeroReadout>
                                   Text(
                                     payStr,
                                     style: TextStyle(
-                                      color: running
-                                          ? (hero.onSaturated
-                                                ? const Color(0xFF7BE3AC)
-                                                : colors.income)
-                                          : hero.accent,
+                                      color: payInk,
                                       fontSize: 12.5,
                                       fontWeight: FontWeight.w600,
                                       fontFeatures: tabularFigures,
@@ -877,13 +882,11 @@ class _PunchInTrackState extends State<PunchInTrack>
             final activeOpacity = Curves2.out.transform(
               ((t - 0.44) / 0.56).clamp(0.0, 1.0),
             );
-            final onDark = widget.hero.onSaturated || colors.isDark;
             final fill = Color.lerp(
               _idleTrackFill(colors),
-              Color.lerp(
+              Color.alphaBlend(
+                const Color(0x19FFFFFF),
                 widget.hero.gradient.last,
-                onDark ? Colors.white : colors.primary,
-                onDark ? 0.10 : 0.06,
               ),
               t,
             )!;
@@ -1167,13 +1170,18 @@ class _PunchInTrackState extends State<PunchInTrack>
                         height: double.infinity,
                         decoration: ShapeDecoration(
                           color: paused
-                              ? colors.warning.withValues(alpha: 0.18)
-                              : hero.well,
+                              ? const Color(0xFFF0B45A).withValues(
+                                  alpha: hero.onSaturated ? 0.18 : 0.26,
+                                )
+                              : hero.onSaturated
+                              ? Colors.white.withValues(alpha: 0.10)
+                              : colors.primary.withValues(alpha: 0.09),
                           shape: Radii.pillShape.copyWith(
                             side: BorderSide(
                               color: paused
-                                  ? colors.warning.withValues(alpha: 0.38)
-                                  : hero.stroke,
+                                  ? const Color(0xFFF0B45A)
+                                        .withValues(alpha: 0.34)
+                                  : Colors.white.withValues(alpha: 0.12),
                               width: 0.7,
                             ),
                           ),
@@ -1191,7 +1199,7 @@ class _PunchInTrackState extends State<PunchInTrack>
                                 color: paused
                                     ? (hero.onSaturated
                                           ? const Color(0xFFF5C97B)
-                                          : colors.warning)
+                                          : const Color(0xFF9A5B00))
                                     : hero.foreground,
                               ),
                               const SizedBox(width: 5),
@@ -1202,7 +1210,7 @@ class _PunchInTrackState extends State<PunchInTrack>
                                   color: paused
                                       ? (hero.onSaturated
                                             ? const Color(0xFFF5C97B)
-                                            : colors.warning)
+                                            : const Color(0xFF9A5B00))
                                       : hero.foreground,
                                   fontSize: 14,
                                   fontWeight: FontWeight.w600,

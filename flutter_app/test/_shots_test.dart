@@ -10,25 +10,26 @@ import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart' show GlobalCupertinoLocalizations, GlobalMaterialLocalizations, GlobalWidgetsLocalizations;
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:fluid_glass/fluid_glass.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:prism_ui/prism_ui.dart' as pu;
 import 'package:my_hours/app.dart';
 import 'package:my_hours/core/settings.dart';
 import 'package:my_hours/core/theme_tokens.dart';
 import 'package:my_hours/data/constants.dart';
 import 'package:my_hours/data/models.dart';
 import 'package:my_hours/data/persistence.dart';
+import 'package:my_hours/features/mine/about_page.dart';
 import 'package:my_hours/features/mine/backup_page.dart';
 import 'package:my_hours/features/mine/custom_color_sheet.dart';
 import 'package:my_hours/features/mine/settings_page.dart';
 import 'package:my_hours/features/mine/theme_page.dart';
 import 'package:my_hours/features/onboarding/welcome_screen.dart';
 import 'package:my_hours/state/app_controller.dart';
-import 'package:prism_ui/prism_ui.dart' as pu;
 import 'package:my_hours/ui/glass_menu.dart';
 import 'package:my_hours/ui/entity_icon.dart';
 import 'package:my_hours/ui/prism_l10n.dart';
@@ -71,9 +72,6 @@ Future<void> _loadFonts() async {
         'C:/Windows/Fonts/Dengb.ttf',
     ],
   ];
-  // prism_ui 的组件文字默认走系统字体族（测试环境是 Roboto / Segoe UI），
-  // 只注册 CaptureSans 时中文会全部变成方框。把同一份中文字体再挂到这些
-  // 族名下，截图评审才能看清真实文案。
   for (final family in const [
     _family,
     'Roboto',
@@ -215,7 +213,7 @@ Widget _app({required Widget child, required bool dark}) {
               isMobile: media.size.width < 600,
               child: pu.LiquidGlassScope(
                 enabled: true,
-                quality: pu.LiquidGlassQuality.standard,
+                quality: pu.LiquidGlassQuality.ultra,
                 child: PrismUiScope(
                   enabled: true,
                   child: pu.LiquidGlassHost(
@@ -524,6 +522,14 @@ void main() {
     addTearDown(tester.view.reset);
     await _boot(tester, BackupPage(onBack: () {}));
     await _capture(tester, 'backup-light');
+  });
+
+  testWidgets('关于页 · 亮色', (tester) async {
+    tester.view.physicalSize = const Size(390 * 2, 844 * 2);
+    tester.view.devicePixelRatio = 2;
+    addTearDown(tester.view.reset);
+    await _boot(tester, AboutPage(onBack: () {}));
+    await _capture(tester, 'about-light');
   });
 
   testWidgets('日记录编辑弹窗 · 亮色', (tester) async {

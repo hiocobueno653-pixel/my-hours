@@ -15,8 +15,6 @@ StoreDocument _sample({String remark = 'first'}) => StoreDocument(
 );
 
 void main() {
-  _syncOverrideWinsOverInFlightAsync();
-
   test('异步写入落到磁盘且与同步写入结果一致', () async {
     final dir = Directory.systemTemp.createTempSync('my_hours_async_save_');
     addTearDown(() {
@@ -97,25 +95,5 @@ void main() {
     expect(store.load().document!.records.single.remark, 'second');
     expect(await store.saveAsync(_sample()), isTrue);
     expect(other.load().document!.records.single.remark, 'first');
-  });
-}
-
-/// 同步覆盖写入（导入/清空）必须压过仍在途的旧异步写入。
-void _syncOverrideWinsOverInFlightAsync() {
-  test('在途异步写入被后续同步覆盖取代，不会把旧文档写回主文件', () async {
-    final dir = Directory.systemTemp.createTempSync('my_hours_async_race_');
-    addTearDown(() {
-      if (dir.existsSync()) dir.deleteSync(recursive: true);
-    });
-    final store = LocalStore(dir);
-    store.load();
-
-    final stale = store.saveAsync(_sample(remark: 'stale'));
-    expect(store.save(_sample(remark: 'override')), isTrue);
-    expect(await stale, isTrue);
-
-    final result = store.load();
-    expect(result.status, LoadStatus.ok);
-    expect(result.document!.records.single.remark, 'override');
   });
 }

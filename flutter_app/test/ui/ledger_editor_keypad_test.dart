@@ -30,7 +30,11 @@ void main() {
     addTearDown(container.dispose);
     addTearDown(() {
       settings.dispose();
-      if (dir.existsSync()) dir.deleteSync(recursive: true);
+      try {
+        if (dir.existsSync()) dir.deleteSync(recursive: true);
+      } on FileSystemException {
+        // 测试结束瞬间后台 isolate 可能仍在写盘，临时目录留给系统清理。
+      }
     });
 
     await tester.pumpWidget(
@@ -103,7 +107,11 @@ void main() {
     addTearDown(container.dispose);
     addTearDown(() {
       settings.dispose();
-      if (dir.existsSync()) dir.deleteSync(recursive: true);
+      try {
+        if (dir.existsSync()) dir.deleteSync(recursive: true);
+      } on FileSystemException {
+        // 测试结束瞬间后台 isolate 可能仍在写盘，临时目录留给系统清理。
+      }
     });
 
     await tester.pumpWidget(
@@ -161,7 +169,11 @@ void main() {
     addTearDown(container.dispose);
     addTearDown(() {
       settings.dispose();
-      if (dir.existsSync()) dir.deleteSync(recursive: true);
+      try {
+        if (dir.existsSync()) dir.deleteSync(recursive: true);
+      } on FileSystemException {
+        // 测试结束瞬间后台 isolate 可能仍在写盘，临时目录留给系统清理。
+      }
     });
 
     await tester.pumpWidget(

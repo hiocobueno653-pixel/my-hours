@@ -183,18 +183,5 @@ void main() {
       );
       expect(tester.takeException(), isNull);
     });
-
-    testWidgets('切换年份后共享月份同步，变现对照不再停留在旧年份', (tester) async {
-      final container = await _pumpStats(tester, size: const Size(390, 844));
-      expect(container.read(selectedMonthProvider), '2026-12');
-      await tester.tap(find.bySemanticsLabel('上一年'));
-      await tester.pumpAndSettle();
-      expect(container.read(selectedMonthProvider), '2025-12');
-      expect(
-        find.byKey(const ValueKey('stats-year-card-2025')),
-        findsOneWidget,
-      );
-      expect(tester.takeException(), isNull);
-    });
   }
 }

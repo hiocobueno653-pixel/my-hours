@@ -407,18 +407,17 @@ class _FixedDock extends StatelessWidget {
                       horizontal: 4,
                       vertical: 5,
                     ),
-                    child: PrismElasticPress(
-                      maxGrowth: 8,
-                      maxPull: 3,
-                      child: pu.PressSurface(
-                        onPressed: () =>
-                            tab == active ? onReselect() : onSelect(tab),
-                        shape: pu.AppShape.full,
-                        fill: tab == active
-                            ? scheme.primaryContainer
-                            : Colors.transparent,
-                        look: pu.PressLook.ink,
-                        childFills: true,
+                    child: Pressable(
+                      onTap: () => tab == active ? onReselect() : onSelect(tab),
+                      shape: pu.AppShape.full,
+                      pressedScale: 0.96,
+                      child: DecoratedBox(
+                        decoration: ShapeDecoration(
+                          color: tab == active
+                              ? scheme.primaryContainer
+                              : Colors.transparent,
+                          shape: pu.AppShape.full,
+                        ),
                         child: Column(
                           mainAxisAlignment: MainAxisAlignment.center,
                           children: [
@@ -562,17 +561,17 @@ class _AppSidebar extends StatelessWidget {
             for (final tab in tabs)
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: 2),
-                child: PrismElasticPress(
-                  maxGrowth: 7,
-                  maxPull: 2.5,
-                  child: pu.PressSurface(
-                    onPressed: () => onSelect(tab),
-                    shape: pu.AppShape.all(16),
-                    fill: tab == active
-                        ? scheme.primaryContainer
-                        : Colors.transparent,
-                    look: pu.PressLook.ink,
-                    childFills: true,
+                child: Pressable(
+                  onTap: () => onSelect(tab),
+                  shape: pu.AppShape.all(16),
+                  pressedScale: 0.97,
+                  child: DecoratedBox(
+                    decoration: ShapeDecoration(
+                      color: tab == active
+                          ? scheme.primaryContainer
+                          : Colors.transparent,
+                      shape: pu.AppShape.all(16),
+                    ),
                     child: SizedBox(
                       height: 52,
                       child: Row(
@@ -580,7 +579,6 @@ class _AppSidebar extends StatelessWidget {
                             ? MainAxisAlignment.start
                             : MainAxisAlignment.center,
                         children: [
-                          if (showLabels) const SizedBox(width: 10),
                           PrismIconBadge(
                             glyph: _BottomNavBar.glyphOf(tab),
                             size: 34,
@@ -618,69 +616,34 @@ class _AppSidebar extends StatelessWidget {
   }
 }
 
-/// prism 玻璃圆钮：带 `PrismElasticPress` 果冻弹性与触点玻璃辉光，
-/// 玻璃关闭时退回 prism FilledButton（保留同样弹性动画）。
-class _PrismQuickAddButton extends StatefulWidget {
+/// prism 玻璃圆钮（玻璃关闭时退回 prism FilledButton）。
+class _PrismQuickAddButton extends StatelessWidget {
   const _PrismQuickAddButton({required this.hoursOnly, required this.onTap});
 
   final bool hoursOnly;
   final VoidCallback onTap;
 
   @override
-  State<_PrismQuickAddButton> createState() => _PrismQuickAddButtonState();
-}
-
-class _PrismQuickAddButtonState extends State<_PrismQuickAddButton> {
-  final WidgetStatesController _states = WidgetStatesController();
-  bool _pressed = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _states.addListener(_onStateChanged);
-  }
-
-  void _onStateChanged() {
-    final next = _states.value.contains(WidgetState.pressed);
-    if (next != _pressed && mounted) {
-      setState(() => _pressed = next);
-    }
-  }
-
-  @override
-  void dispose() {
-    _states.removeListener(_onStateChanged);
-    _states.dispose();
-    super.dispose();
-  }
-
-  @override
   Widget build(BuildContext context) {
     final scheme = pu.Theme.of(context).colorScheme;
-    final label = widget.hoursOnly ? '记工时' : '记一笔';
+    final label = hoursOnly ? '记工时' : '记一笔';
     final glass = pu.LiquidGlassScope.of(context);
-    final button = PrismElasticPress(
-      maxGrowth: 14,
-      maxPull: 5,
-      child: glass
-          ? SizedBox.square(
-              dimension: 56,
-              child: pu.LiquidGlass(
-                style: pu.LiquidGlassStyle.pill(scheme),
-                borderRadius: BorderRadius.circular(28),
-                shadows: pu.dockShadows(scheme),
-                pressed: _pressed,
-                child: pu.PressSurface(
-                  fill: Colors.transparent,
-                  shape: pu.AppShape.full,
-                  look: pu.PressLook.ink,
-                  onPressed: () {
-                    HapticFeedback.selectionClick();
-                    widget.onTap();
-                  },
-                  statesController: _states,
-                  childFills: true,
-                  clipsChild: true,
+    final button = glass
+        ? PrismElasticPress(
+            maxGrowth: 11,
+            maxPull: 4,
+            child: pu.PressSurface(
+              fill: Colors.transparent,
+              shape: pu.AppShape.full,
+              look: pu.PressLook.none,
+              onPressed: onTap,
+              childFills: true,
+              clipsChild: true,
+              child: SizedBox.square(
+                dimension: 56,
+                child: pu.LiquidGlass(
+                  style: pu.LiquidGlassStyle.pill(scheme),
+                  borderRadius: BorderRadius.circular(28),
                   child: Center(
                     child: GlyphIcon(
                       PrismGlyphs.plus,
@@ -690,12 +653,13 @@ class _PrismQuickAddButtonState extends State<_PrismQuickAddButton> {
                   ),
                 ),
               ),
-            )
-          : pu.IconButton.filled(
-              onPressed: () {
-                HapticFeedback.selectionClick();
-                widget.onTap();
-              },
+            ),
+          )
+        : PrismElasticPress(
+            maxGrowth: 11,
+            maxPull: 4,
+            child: pu.IconButton.filled(
+              onPressed: onTap,
               icon: GlyphIcon(
                 PrismGlyphs.plus,
                 size: 26,
@@ -706,9 +670,10 @@ class _PrismQuickAddButtonState extends State<_PrismQuickAddButton> {
                 shape: pu.AppShape.full,
                 backgroundColor: scheme.primary,
                 foregroundColor: scheme.onPrimary,
+                pressLook: pu.PressLook.none,
               ),
             ),
-    );
+          );
     return Tooltip(
       key: const ValueKey('quick-add'),
       message: label,
@@ -759,7 +724,9 @@ class _SaveStatusBanner extends ConsumerWidget {
                 TextActionButton(
                   label: '重试',
                   onPressed: () => unawaited(
-                    ref.read(appControllerProvider.notifier).retrySave(),
+                    ref
+                        .read(appControllerProvider.notifier)
+                        .flushPendingPersist(),
                   ),
                 ),
             ],

@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:prism_ui/prism_ui.dart' as pu;
 
 import '../../core/formatters.dart';
 import '../../core/measure_unit.dart';
@@ -11,6 +10,7 @@ import '../../data/profiles.dart';
 import '../../state/app_controller.dart';
 import '../../ui/sheet.dart';
 import '../../ui/prism_widgets.dart';
+import '../charts/charts.dart';
 
 /// 预算与目标。
 Future<void> showBudgetPanel(BuildContext context) {
@@ -136,25 +136,33 @@ class _BudgetPanelSheetState extends ConsumerState<BudgetPanelSheet> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _ProgressBlock(
-            label: '本月支出',
-            current: summary.expense,
-            target: targets.monthlyExpenseBudget,
-            ratio: expenseRatio,
-            color: colors.expense,
-            overText: '已超预算',
-            underText: '剩余',
-          ),
-          const SizedBox(height: Gaps.md),
-          _ProgressBlock(
-            label: '本月收入',
-            current: summary.income,
-            target: targets.monthlyIncomeGoal,
-            ratio: incomeRatio,
-            color: colors.income,
-            overText: '已达成',
-            underText: '还差',
-            invert: true,
+          PrismCard(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _ProgressBlock(
+                  label: '本月支出',
+                  current: summary.expense,
+                  target: targets.monthlyExpenseBudget,
+                  ratio: expenseRatio,
+                  color: colors.expense,
+                  overText: '已超预算',
+                  underText: '剩余',
+                ),
+                const SizedBox(height: Gaps.md),
+                _ProgressBlock(
+                  label: '本月收入',
+                  current: summary.income,
+                  target: targets.monthlyIncomeGoal,
+                  ratio: incomeRatio,
+                  color: colors.income,
+                  overText: '已达成',
+                  underText: '还差',
+                  invert: true,
+                ),
+              ],
+            ),
           ),
           const SizedBox(height: Gaps.lg),
           FormRow(
@@ -180,21 +188,11 @@ class _BudgetPanelSheetState extends ConsumerState<BudgetPanelSheet> {
           FormRow(
             label: '每月收入目标',
             hint: '留空 = 不设置',
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                NumberField(
-                  controller: _goal,
-                  hintText: '金额',
-                  suffixText: '元',
-                  fontSize: 18,
-                ),
-                const SizedBox(height: Gaps.sm),
-                QuickChips(
-                  values: const [3000, 5000, 8000, 10000],
-                  onSelect: (value) => _goal.text = formatAmountInput(value),
-                ),
-              ],
+            child: NumberField(
+              controller: _goal,
+              hintText: '金额',
+              suffixText: '元',
+              fontSize: 18,
             ),
           ),
           if (!kHoursOnly) ...[
@@ -266,20 +264,6 @@ class _ProgressBlock extends StatelessWidget {
     final colors = context.colors;
     final reached = invert ? ratio >= 1 : ratio > 1;
     final remaining = (target - current).abs();
-    final over = current - target;
-    final String status;
-    if (target <= 0) {
-      status = '未设置';
-    } else if (!reached) {
-      status = '$underText ${formatAmount(remaining, withSymbol: true)}';
-    } else if (invert) {
-      // 收入目标：达成就是达成，超出部分单独说明，不能把超额写成「已达成 ¥超额」。
-      status = over > 0.005
-          ? '$overText · 超出 ${formatAmount(over, withSymbol: true)}'
-          : overText;
-    } else {
-      status = '$overText ${formatAmount(remaining, withSymbol: true)}';
-    }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -289,7 +273,11 @@ class _ProgressBlock extends StatelessWidget {
             const SizedBox(width: 8),
             Expanded(
               child: Text(
-                status,
+                target <= 0
+                    ? '未设置'
+                    : (reached
+                          ? '$overText ${formatAmount(remaining, withSymbol: true)}'
+                          : '$underText ${formatAmount(remaining, withSymbol: true)}'),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 textAlign: TextAlign.right,
@@ -303,7 +291,7 @@ class _ProgressBlock extends StatelessWidget {
           ],
         ),
         const SizedBox(height: 6),
-        pu.LinearProgressIndicator(value: ratio.clamp(0.0, 1.0), minHeight: 6),
+        ProgressBar(ratio: ratio, color: color, height: 8),
         const SizedBox(height: 4),
         Text(
           '${formatAmount(current, withSymbol: true)} / ${target <= 0 ? '—' : formatAmount(target, withSymbol: true)}',
@@ -318,7 +306,7 @@ class _ProgressBlock extends StatelessWidget {
   }
 }
 
-/// 心愿名称输入框：统一使用 prism TextField。
+/// 心愿名称输入框：prism TextField 原生圆角与聚焦描边，无嵌套焦点框。
 class _WishNameField extends StatelessWidget {
   const _WishNameField({required this.controller});
 
@@ -330,6 +318,11 @@ class _WishNameField extends StatelessWidget {
       controller: controller,
       maxLength: 24,
       hintText: '如：降噪耳机',
+      style: TextStyle(
+        fontSize: 15.5,
+        fontWeight: FontWeight.w500,
+        color: context.colors.text,
+      ),
     );
   }
 }

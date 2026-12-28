@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:prism_ui/prism_ui.dart' as pu;
 
 import '../../core/formatters.dart';
 import '../../core/theme_tokens.dart';
@@ -42,16 +41,15 @@ class MonthDetailSheet extends ConsumerWidget {
           ..sort((a, b) => b.date.compareTo(a.date));
     final summary = getMonthSummary(allRecords, month);
     final pay = getMonthPay(allRecords, month, workProfiles);
-    final overtimeThreshold = context.unit.quickSteps.last;
 
     return SheetScaffold(
       title: '${formatMonthLabel(month)} 明细',
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          PrismCard(
-            radius: pu.AppCorner.lg,
+          GlassCard(
             padding: const EdgeInsets.all(Gaps.lg),
+            radius: Radii.lg,
             child: Row(
               children: [
                 _Metric(
@@ -74,25 +72,12 @@ class MonthDetailSheet extends ConsumerWidget {
               child: EmptyState(
                 title: '这个月还没有记录',
                 description: '回到${context.unit.quantity}页点今天开始记录。',
-                action: GhostButton(
-                  label: '去记一笔',
-                  onPressed: () {
-                    final today = todayISO();
-                    final date = today.startsWith('$month-')
-                        ? today
-                        : '$month-01';
-                    showDayEditor(context, date);
-                  },
-                ),
               ),
             )
           else
-            PrismCard(
-              radius: pu.AppCorner.lg,
+            GlassCard(
               padding: EdgeInsets.zero,
-              child: ClipRSuperellipse(
-                borderRadius: pu.AppRadius.all(pu.AppCorner.lg),
-                child: Column(
+              child: Column(
                 children: [
                   for (var i = 0; i < records.length; i++) ...[
                     if (i > 0)
@@ -150,7 +135,7 @@ class MonthDetailSheet extends ConsumerWidget {
                                   style: TextStyle(
                                     fontSize: 14,
                                     fontWeight: FontWeight.w700,
-                                    color: records[i].hours > overtimeThreshold
+                                    color: records[i].hours > 8
                                         ? colors.warning
                                         : colors.text,
                                     fontFeatures: tabularFigures,
@@ -206,8 +191,7 @@ class MonthDetailSheet extends ConsumerWidget {
                       ),
                     ),
                   ],
-                  ],
-                ),
+                ],
               ),
             ),
         ],

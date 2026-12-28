@@ -76,12 +76,6 @@ class _BackupPageState extends ConsumerState<BackupPage> {
   }
 
   Future<void> _exportJson() async {
-    if (ref.read(archiveReadOnlyProvider)) {
-      setState(
-        () => _status = '存档处于只读状态，当前内存里没有可导出的数据。请先导入一份备份恢复。',
-      );
-      return;
-    }
     if (!_begin('正在准备备份')) return;
     try {
       final state = ref.read(appControllerProvider);
@@ -107,12 +101,6 @@ class _BackupPageState extends ConsumerState<BackupPage> {
   }
 
   Future<void> _exportCsv(String kind) async {
-    if (ref.read(archiveReadOnlyProvider)) {
-      setState(
-        () => _status = '存档处于只读状态，当前内存里没有可导出的数据。请先导入一份备份恢复。',
-      );
-      return;
-    }
     if (!_begin('正在准备报表')) return;
     try {
       final state = ref.read(appControllerProvider);
@@ -304,7 +292,6 @@ class _BackupPageState extends ConsumerState<BackupPage> {
       customCategoriesProvider.select((c) => c.length),
     );
     final monthLabel = formatMonthLabel(ref.watch(selectedMonthProvider));
-    final readOnly = ref.watch(archiveReadOnlyProvider);
     return PrismPageScaffold(
       title: _operation ?? '数据与备份',
       leading: PrismIconAction(
@@ -349,48 +336,37 @@ class _BackupPageState extends ConsumerState<BackupPage> {
                     ],
                   ),
                 ),
-                if (readOnly) ...[
-                  const SizedBox(height: 10),
-                  PrismCard(
-                    padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
-                    fill: colors.expenseSoft,
-                    child: Row(
-                      children: [
-                        Icon(
-                          Icons.lock_outline_rounded,
-                          size: 18,
-                          color: colors.expense,
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            '存档处于只读状态：原文件已保留，内存为空数据。请先加载一份可用的备份恢复，再进行导出。',
-                            style: pu.AppTextStyle.caption1
-                                .of(context)
-                                .copyWith(color: colors.text, height: 1.5),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
                 const SizedBox(height: 10),
-                const SectionHeading(title: '本机自动快照'),
                 PrismCard(
                   padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      if (_snapshots.isNotEmpty)
-                        Padding(
-                          padding: const EdgeInsets.only(bottom: 2),
-                          child: Text(
-                            '已保留 ${_snapshots.length} 份',
-                            style: pu.AppTextStyle.caption1
-                                .of(context)
-                                .copyWith(color: colors.primary),
+                      Row(
+                        children: [
+                          const PrismIconBadge(
+                            icon: Icons.history_rounded,
+                            size: 32,
                           ),
-                        ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              '本机自动快照',
+                              style: pu.AppTextStyle.subheadline.of(
+                                context,
+                                emphasized: true,
+                              ),
+                            ),
+                          ),
+                          if (_snapshots.isNotEmpty)
+                            Text(
+                              '${_snapshots.length} 份',
+                              style: pu.AppTextStyle.caption1
+                                  .of(context)
+                                  .copyWith(color: colors.text3),
+                            ),
+                        ],
+                      ),
                       const SizedBox(height: 6),
                       Text(
                         '每天首次打开或保存时自动留档，保留最近 7 天；恢复前会再保留当前现场。',
@@ -423,8 +399,7 @@ class _BackupPageState extends ConsumerState<BackupPage> {
                     ],
                   ),
                 ),
-                const SizedBox(height: 8),
-                const SectionHeading(title: '备份与报表'),
+                const SizedBox(height: 10),
                 PrismGroupCard(
                   children: [
                     ListRow(
@@ -437,8 +412,8 @@ class _BackupPageState extends ConsumerState<BackupPage> {
                       onTap: _exportJson,
                     ),
                     ListRow(
-                      title: '导出${context.unit.quantity}表（CSV）',
-                      subtitle: '$monthLabel · ${context.unit.name}、备注与总计',
+                      title: '导出 $monthLabel ${context.unit.quantity}表（CSV）',
+                      subtitle: '含星期、${context.unit.name}、备注与月总计',
                       leading: const PrismIconBadge(
                         icon: Icons.table_rows_rounded,
                       ),
@@ -447,8 +422,8 @@ class _BackupPageState extends ConsumerState<BackupPage> {
                     ),
                     if (!kHoursOnly) ...[
                       ListRow(
-                        title: '导出账本（CSV）',
-                        subtitle: '$monthLabel · 分类、金额与结余',
+                        title: '导出 $monthLabel 账本（CSV）',
+                        subtitle: '含类型、分类、金额与月结余',
                         leading: const PrismIconBadge(
                           icon: Icons.receipt_long_rounded,
                         ),
@@ -457,7 +432,7 @@ class _BackupPageState extends ConsumerState<BackupPage> {
                       ),
                       ListRow(
                         title: '导出月度概览（CSV）',
-                        subtitle: '$monthLabel · ${context.unit.quantity} + 收支 + 分类小计',
+                        subtitle: '${context.unit.quantity} + 收支 + 分类小计',
                         leading: const PrismIconBadge(
                           icon: Icons.assessment_outlined,
                         ),
@@ -585,14 +560,14 @@ class _BackupPageState extends ConsumerState<BackupPage> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        '换机迁移说明',
+                        '迁移说明',
                         style: pu.AppTextStyle.caption1
                             .of(context, emphasized: true)
                             .copyWith(color: colors.text2),
                       ),
                       const SizedBox(height: 6),
                       Text(
-                        '换机或从旧版迁移时：先在旧版「我的 → 数据与备份（旧版叫数据与设置）→ 保存数据备份」导出 JSON，'
+                        '换机或从旧版迁移时：先在旧版「我的 → 数据与设置 → 保存数据备份」导出 JSON，'
                         '再回到本页导入。直接卸载旧版会连同应用私有数据一起删除，无法恢复。',
                         style: pu.AppTextStyle.caption1
                             .of(context)

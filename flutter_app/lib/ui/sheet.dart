@@ -19,6 +19,14 @@ Future<T?> showAppSheet<T>({
   bool dismissible = true,
   List<double>? detents,
 }) {
+  // 弹层内卡片统一开启液态玻璃，并铺一层柔光氛围底供玻璃折射。
+  Widget wrapBuilder(BuildContext sheetContext) {
+    return PrismCardGlassScope(
+      enabled: true,
+      child: pu.LiquidGlassGroup(child: Builder(builder: builder)),
+    );
+  }
+
   if (PrismUiScope.availableOf(context)) {
     return pu.showSheet<T>(
       context: context,
@@ -26,10 +34,7 @@ Future<T?> showAppSheet<T>({
         detents: detents ?? const [0.58, 0.94],
         barrierDismissible: dismissible,
       ),
-      builder: (sheetContext) => PrismCardGlassScope(
-        enabled: true,
-        child: Builder(builder: builder),
-      ),
+      builder: wrapBuilder,
     );
   }
   // 裸 MaterialApp（旧单元测试）没有 PrismApp 的 ViewScope/SheetProvider，
@@ -46,7 +51,7 @@ Future<T?> showAppSheet<T>({
     pageBuilder: (sheetContext, animation, secondaryAnimation) =>
         _FallbackSheetPage(
           animation: animation,
-          builder: builder,
+          builder: wrapBuilder,
           dismissible: dismissible,
         ),
   );
@@ -248,10 +253,13 @@ class _SheetScaffoldState extends State<SheetScaffold> {
       label: '关闭',
       onTap: _requestClose,
       excludeSemantics: true,
-      child: PrismIconAction(
-        glyph: prismGlyphFor(Icons.close_rounded),
-        tooltip: '关闭',
-        onPressed: _requestClose,
+      child: SizedBox.square(
+        dimension: pu.listRowMinHeight,
+        child: PrismIconAction(
+          glyph: prismGlyphFor(Icons.close_rounded),
+          tooltip: '关闭',
+          onPressed: _requestClose,
+        ),
       ),
     );
     final titleWidget =
@@ -264,11 +272,11 @@ class _SheetScaffoldState extends State<SheetScaffold> {
         );
     final bar = pu.AppBar(
       title: titleWidget,
-      titleTextStyle: pu.AppTextStyle.headline.of(
-        context,
-        emphasized: true,
-      ),
-      actions: [...actions, closeButton],
+      titleTextStyle: pu.AppTextStyle.headline.of(context, emphasized: true),
+      actions: [
+        ...actions,
+        Padding(padding: const EdgeInsets.only(right: 16), child: closeButton),
+      ],
       centerTitle: widget.titleWidget != null,
       toolbarHeight: 48,
     );
@@ -309,108 +317,98 @@ class _SheetScaffoldState extends State<SheetScaffold> {
         if (!didPop) unawaited(_requestClose());
       },
       child: PrismBridge(
-        child: PrismCardGlassScope(
-          enabled: true,
-          child: LayoutBuilder(
-            builder: (sheetContext, constraints) {
-              final isCompact =
-                  pu.ScaffoldSurface.of(sheetContext).isCompact;
-              final bodyChild = pu.LiquidGlassGroup(child: widget.child);
-              return Column(
-                // 紧凑弹层随内容高度 hugging：紧凑态用 min，铺满弹层时扩满可用高度。
-                mainAxisSize: isCompact ? MainAxisSize.min : MainAxisSize.max,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  pu.SheetToolBar(dragHandle: isCompact, appBar: bar),
-                  Flexible(
-                    fit: isCompact ? FlexFit.loose : FlexFit.tight,
-                    child: PrismAmbientBackground(
-                      baseColor: colors.page,
-                      intensity: 1.45,
-                      child: LayoutBuilder(
-                        builder: (scrollContext, scrollConstraints) {
-                          final headerWidget = widget.header;
-                          final headerBox = headerWidget == null
-                              ? null
-                              : Padding(
-                                  padding: EdgeInsets.fromLTRB(
-                                    16,
-                                    2,
-                                    16,
-                                    keyboardVisible ? 4 : 8,
-                                  ),
-                                  child: headerWidget,
-                                );
-                          // 当 header + 子内容高度不超过当前可视高度时，header 固定在顶部、
-                          // 子内容自然排布；一旦高度不够（短屏 / 大字 / 键盘弹出），
-                          // 就把 header 一并放进同一个滚动区，只保留 footer 固定。
-                          final footerReserve = widget.footer == null
-                              ? 0.0
-                              : (keyboardVisible ? 110.0 : 250.0);
-                          final room = (constraints.maxHeight - footerReserve - 72)
-                              .clamp(0.0, double.infinity);
-                          final mergeHeader =
-                              widget.header != null &&
-                              (room < 360 || keyboardVisible);
-                          if (headerBox != null && !mergeHeader) {
-                            return Column(
-                              mainAxisSize: MainAxisSize.min,
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                headerBox,
-                                Flexible(
-                                  fit: FlexFit.loose,
-                                  child: SingleChildScrollView(
-                                    keyboardDismissBehavior:
-                                        ScrollViewKeyboardDismissBehavior
-                                            .onDrag,
-                                    padding: EdgeInsets.fromLTRB(
-                                      16,
-                                      0,
-                                      16,
-                                      widget.footer == null ? 24 : 8,
-                                    ),
-                                    physics:
-                                        const BouncingScrollPhysics(
-                                          parent:
-                                              AlwaysScrollableScrollPhysics(),
-                                        ),
-                                    child: bodyChild,
-                                  ),
-                                ),
-                              ],
+        child: LayoutBuilder(
+          builder: (sheetContext, constraints) {
+            final isCompact = pu.ScaffoldSurface.of(sheetContext).isCompact;
+            return Column(
+              // 紧凑弹层随内容高度 hugging：紧凑态用 min，铺满弹层时扩满可用高度。
+              mainAxisSize: isCompact ? MainAxisSize.min : MainAxisSize.max,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                pu.SheetToolBar(dragHandle: isCompact, appBar: bar),
+                Flexible(
+                  fit: isCompact ? FlexFit.loose : FlexFit.tight,
+                  child: LayoutBuilder(
+                    builder: (scrollContext, scrollConstraints) {
+                      final headerWidget = widget.header;
+                      final headerBox = headerWidget == null
+                          ? null
+                          : Padding(
+                              padding: EdgeInsets.fromLTRB(
+                                16,
+                                2,
+                                16,
+                                keyboardVisible ? 4 : 8,
+                              ),
+                              child: headerWidget,
                             );
-                          }
-                          return SingleChildScrollView(
-                            keyboardDismissBehavior:
-                                ScrollViewKeyboardDismissBehavior.onDrag,
-                            padding: EdgeInsets.fromLTRB(
-                              16,
-                              2,
-                              16,
-                              widget.footer == null ? 24 : 8,
+                      // 短屏 / 大字 / 键盘弹出时把 header 并入同一滚动区，
+                      // 只保留顶栏与 footer 固定，杜绝叠放遮挡与分类截断。
+                      final footerReserve = widget.footer == null
+                          ? 0.0
+                          : (keyboardVisible ? 110.0 : 250.0);
+                      final availableHeight = constraints.hasBoundedHeight
+                          ? constraints.maxHeight
+                          : scrollConstraints.maxHeight;
+                      final room = (availableHeight - footerReserve - 72)
+                          .clamp(0.0, double.infinity);
+                      final mergeHeader =
+                          headerBox != null &&
+                          (room < 360 || keyboardVisible);
+                      if (headerBox != null && !mergeHeader) {
+                        return Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            headerBox,
+                            Flexible(
+                              fit: FlexFit.loose,
+                              child: SingleChildScrollView(
+                                keyboardDismissBehavior:
+                                    ScrollViewKeyboardDismissBehavior.onDrag,
+                                padding: EdgeInsets.fromLTRB(
+                                  16,
+                                  0,
+                                  16,
+                                  widget.footer == null ? 24 : 8,
+                                ),
+                                physics: const BouncingScrollPhysics(
+                                  parent: AlwaysScrollableScrollPhysics(),
+                                ),
+                                child: widget.child,
+                              ),
                             ),
-                            physics: const BouncingScrollPhysics(
-                              parent: AlwaysScrollableScrollPhysics(),
-                            ),
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                ?headerBox,
-                                bodyChild,
-                              ],
-                            ),
-                          );
-                        },
-                      ),
-                    ),
+                          ],
+                        );
+                      }
+                      return SingleChildScrollView(
+                        keyboardDismissBehavior:
+                            ScrollViewKeyboardDismissBehavior.onDrag,
+                        padding: EdgeInsets.fromLTRB(
+                          16,
+                          2,
+                          16,
+                          widget.footer == null ? 24 : 8,
+                        ),
+                        physics: const BouncingScrollPhysics(
+                          parent: AlwaysScrollableScrollPhysics(),
+                        ),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            ?headerBox,
+                            widget.child,
+                          ],
+                        ),
+                      );
+                    },
                   ),
-                  ?footerPanel,
-                ],
-              );
-            },
-          ),
+                ),
+                ?footerPanel,
+              ],
+            );
+          },
         ),
       ),
     );
@@ -500,7 +498,10 @@ class QuickChipStrip extends StatelessWidget {
           return PrismElasticPress(
             maxGrowth: 8,
             maxPull: 3,
-            child: pu.Chip(label: label, onPressed: () => onSelect(value)),
+            child: pu.Chip(
+              label: label,
+              onPressed: () => onSelect(value),
+            ),
           );
         },
       ),

@@ -56,14 +56,6 @@ class _StatsPageState extends ConsumerState<StatsPage> {
       _yearDir = delta.sign;
       _year = next;
     });
-    // 年份是整页的上下文：变现对照、分类与预算面板都跟随选中的年月，
-    // 只改本页的 _year 会让它们停留在旧年份。
-    final selected = parseMonthKey(ref.read(selectedMonthProvider));
-    final month = selected?.month ?? DateTime.now().month;
-    final target = '$next-${month.toString().padLeft(2, '0')}';
-    if (target != ref.read(selectedMonthProvider)) {
-      ref.read(selectedMonthProvider.notifier).setMonth(target);
-    }
   }
 
   void _selectMonth(String month) {
@@ -270,7 +262,6 @@ class _StatsPageState extends ConsumerState<StatsPage> {
                       settled: monthWork.settlement.settled,
                       pending: monthWork.settlement.pending,
                       expense: monthLedger.summary.expense,
-                      income: monthLedger.summary.income,
                       balance: monthLedger.summary.balance,
                       budgetTargets: budgetTargets,
                       effectiveHourlyRate: effectiveHourlyRate,
@@ -729,15 +720,25 @@ class _StackedShareBar extends StatelessWidget {
         ),
       );
     }
-    // prism 原生比例条：分段按整数百分比弹簧过渡。
-    return pu.ProportionBar(
-      segments: [
-        for (var i = 0; i < values.length; i++)
-          (
-            value: (values[i] / total * 100).round(),
-            color: colors[i % colors.length],
-          ),
-      ],
+    return SizedBox(
+      height: 7,
+      child: Row(
+        children: [
+          for (var i = 0; i < values.length; i++) ...[
+            if (i > 0) const SizedBox(width: 3),
+            if (values[i] > 0)
+              Expanded(
+                flex: math.max(1, (values[i] / total * 1000).round()),
+                child: Container(
+                  decoration: BoxDecoration(
+                    color: colors[i % colors.length],
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                ),
+              ),
+          ],
+        ],
+      ),
     );
   }
 }
@@ -1193,28 +1194,25 @@ class _ChartEmptyHint extends StatelessWidget {
 }
 
 /// 当月消费心情复盘微语：无心情记录返回 null，克制零说教。
-///
-/// 百分比以当月**全部支出**为分母，文案「本月 X% 的花销」才名副其实；
-/// 只算已标记心情的支出会把一杯咖啡放大成 100%。
 String? _buildMoodReflection(List<LedgerEntry> entries, String yearMonth) {
   final prefix = '$yearMonth-';
   var count = 0;
-  var totalExpense = 0.0;
+  var totalAmount = 0.0;
   var joyfulAmount = 0.0;
   var regretAmount = 0.0;
   for (final entry in entries) {
     if (entry.type != LedgerType.expense) continue;
     if (!entry.date.startsWith(prefix)) continue;
-    totalExpense += entry.amount;
     final mood = entry.mood;
     if (mood == null) continue;
     count += 1;
+    totalAmount += entry.amount;
     if (mood == ExpenseMood.joyful) joyfulAmount += entry.amount;
     if (mood == ExpenseMood.regret) regretAmount += entry.amount;
   }
-  if (count == 0 || totalExpense <= 0) return null;
-  final joyfulPct = ((joyfulAmount / totalExpense) * 100).round().clamp(0, 100);
-  final regretPct = ((regretAmount / totalExpense) * 100).round().clamp(0, 100);
+  if (count == 0 || totalAmount <= 0) return null;
+  final joyfulPct = ((joyfulAmount / totalAmount) * 100).round().clamp(0, 100);
+  final regretPct = ((regretAmount / totalAmount) * 100).round().clamp(0, 100);
   if (joyfulPct >= 50) {
     return '本月 $joyfulPct% 的花销标记为超满足';
   }
@@ -1235,7 +1233,6 @@ class _MonthNarrativeCard extends StatelessWidget {
     required this.settled,
     required this.pending,
     required this.expense,
-    required this.income,
     required this.balance,
     required this.budgetTargets,
     required this.effectiveHourlyRate,
@@ -1247,7 +1244,6 @@ class _MonthNarrativeCard extends StatelessWidget {
   final double settled;
   final double pending;
   final double expense;
-  final double income;
   final double balance;
   final BudgetTargets budgetTargets;
   final double effectiveHourlyRate;
@@ -1271,10 +1267,7 @@ class _MonthNarrativeCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = context.colors;
     final hasWish = budgetTargets.hasWish;
-    final hasBudget =
-        budgetTargets.monthlyExpenseBudget > 0 ||
-        budgetTargets.monthlyIncomeGoal > 0;
-    final isEmptyAll = !hasWish && !hasBudget && earned <= 0 && expense <= 0;
+    final isEmptyAll = !hasWish && earned <= 0 && expense <= 0;
 
     // 空态且未设心愿：重排为紧凑优雅的轻引导卡，消除大片空白。
     if (isEmptyAll) {
@@ -1359,9 +1352,7 @@ class _MonthNarrativeCard extends StatelessWidget {
         ? wishRemaining / effectiveHourlyRate
         : null;
 
-    return PrismTonalCard(
-      padding: const EdgeInsets.all(16),
-      tint: 1.15,
+    return GlassCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -1424,15 +1415,6 @@ class _MonthNarrativeCard extends StatelessWidget {
               );
             },
           ),
-          if (hasBudget) ...[
-            const SizedBox(height: Gaps.md),
-            _BudgetGlance(
-              expense: expense,
-              income: income,
-              targets: budgetTargets,
-              onTap: onOpenBudget,
-            ),
-          ],
           if (hasWish) ...[
             const SizedBox(height: Gaps.md),
             Pressable(
@@ -1542,144 +1524,6 @@ class _MonthNarrativeCard extends StatelessWidget {
           ),
         ],
       ),
-    );
-  }
-}
-
-/// 预算与月目标执行进度：设置后在统计页直接看到用了多少、还差多少。
-class _BudgetGlance extends StatelessWidget {
-  const _BudgetGlance({
-    required this.expense,
-    required this.income,
-    required this.targets,
-    required this.onTap,
-  });
-
-  final double expense;
-  final double income;
-  final BudgetTargets targets;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.colors;
-    final budget = targets.monthlyExpenseBudget;
-    final goal = targets.monthlyIncomeGoal;
-    return Pressable(
-      onTap: onTap,
-      shape: Radii.shape(Radii.md),
-      pressedScale: 0.985,
-      child: Container(
-        padding: const EdgeInsets.fromLTRB(12, 10, 12, 11),
-        decoration: ShapeDecoration(
-          color: colors.card.withValues(alpha: colors.isDark ? 0.24 : 0.34),
-          shape: Radii.shape(Radii.md).copyWith(
-            side: BorderSide(
-              color: colors.cardBorder.withValues(alpha: 0.7),
-              width: 0.6,
-            ),
-          ),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            if (budget > 0)
-              _BudgetGlanceRow(
-                label: '支出预算',
-                current: expense,
-                target: budget,
-                color: expense > budget ? colors.expense : colors.primary,
-                overText: '已超预算',
-                underText: '剩余',
-              ),
-            if (budget > 0 && goal > 0) const SizedBox(height: 10),
-            if (goal > 0)
-              _BudgetGlanceRow(
-                label: '收入目标',
-                current: income,
-                target: goal,
-                color: colors.income,
-                overText: '已达成',
-                underText: '还差',
-                invert: true,
-              ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _BudgetGlanceRow extends StatelessWidget {
-  const _BudgetGlanceRow({
-    required this.label,
-    required this.current,
-    required this.target,
-    required this.color,
-    required this.overText,
-    required this.underText,
-    this.invert = false,
-  });
-
-  final String label;
-  final double current;
-  final double target;
-  final Color color;
-  final String overText;
-  final String underText;
-  final bool invert;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.colors;
-    final ratio = target <= 0 ? 0.0 : current / target;
-    final reached = invert ? ratio >= 1 : ratio > 1;
-    final diff = (current - target).abs();
-    final status = reached
-        ? (invert ? '已达成' : '$overText ${formatAmount(diff, withSymbol: true)}')
-        : '$underText ${formatAmount(diff, withSymbol: true)}';
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Row(
-          children: [
-            Text(
-              label,
-              style: TextStyle(
-                fontSize: 12.5,
-                fontWeight: FontWeight.w600,
-                color: colors.text,
-              ),
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Text(
-                status,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                textAlign: TextAlign.right,
-                style: TextStyle(
-                  fontSize: 11.5,
-                  fontWeight: FontWeight.w500,
-                  color: reached ? color : colors.text2,
-                  fontFeatures: tabularFigures,
-                ),
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 6),
-        pu.LinearProgressIndicator(value: ratio.clamp(0.0, 1.0), minHeight: 5),
-        const SizedBox(height: 4),
-        Text(
-          '${formatAmount(current, withSymbol: true)} / ${formatAmount(target, withSymbol: true)}',
-          style: TextStyle(
-            fontSize: 11,
-            color: colors.text3,
-            fontFeatures: tabularFigures,
-          ),
-        ),
-      ],
     );
   }
 }

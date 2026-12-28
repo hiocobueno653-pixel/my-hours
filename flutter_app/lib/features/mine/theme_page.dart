@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:prism_ui/prism_ui.dart' as pu;
@@ -458,7 +457,9 @@ class _ThemePreviewState extends State<_ThemePreview> {
         curve: Curves.easeOutCubic,
         height: 236,
         decoration: ShapeDecoration(
-          color: colors.page,
+          color: pu.LiquidGlassScope.of(context)
+              ? colors.page.withValues(alpha: colors.isDark ? 0.34 : 0.42)
+              : colors.page,
           shape: pu.AppShape.all(pu.AppCorner.xl),
         ),
         child: ClipRRect(
@@ -565,6 +566,10 @@ class _ThemePreviewState extends State<_ThemePreview> {
           child: PrismCard(
             padding: const EdgeInsets.all(12),
             radius: pu.AppCorner.lg,
+            glass: false,
+            fill: pu.LiquidGlassScope.of(context)
+                ? colors.card.withValues(alpha: colors.isDark ? 0.45 : 0.62)
+                : colors.card,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -675,26 +680,12 @@ class _ColorDot extends StatelessWidget {
     final checkColor = color.computeLuminance() >= 0.42
         ? const Color(0xFF18181C)
         : Colors.white;
-    final hex =
-        '#${(color.toARGB32() & 0xFFFFFF).toRadixString(16).padLeft(6, '0').toUpperCase()}';
     return Semantics(
       button: true,
       selected: selected,
-      label: '主题色 $hex${selected ? '，已选中' : ''}',
-      hint: onLongPress == null ? null : '长按可编辑或删除',
+      label: '主题色',
       onTap: onTap,
       excludeSemantics: true,
-      customSemanticsActions: onLongPress == null
-          ? null
-          : <CustomSemanticsAction, VoidCallback>{
-              const CustomSemanticsAction(label: '编辑或删除颜色'): () {
-                final box = context.findRenderObject();
-                final origin = box is RenderBox && box.hasSize
-                    ? box.localToGlobal(box.size.center(Offset.zero))
-                    : Offset.zero;
-                onLongPress!(origin);
-              },
-            },
       child: GestureDetector(
         onLongPressStart: onLongPress == null
             ? null
@@ -752,26 +743,22 @@ class _AddColorDot extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    return Semantics(
-      button: true,
-      label: '添加主题色',
-      child: Pressable(
-        onTap: onTap,
-        shape: const CircleBorder(),
-        pressedScale: .88,
-        child: Container(
-          width: 36,
-          height: 36,
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            color: colors.inset,
-            border: Border.all(color: colors.divider),
-          ),
-          child: PrismGlyphOrIcon(
-            Icons.add_rounded,
-            size: 18,
-            color: colors.text2,
-          ),
+    return Pressable(
+      onTap: onTap,
+      shape: const CircleBorder(),
+      pressedScale: .88,
+      child: Container(
+        width: 36,
+        height: 36,
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          color: colors.inset,
+          border: Border.all(color: colors.divider),
+        ),
+        child: PrismGlyphOrIcon(
+          Icons.add_rounded,
+          size: 18,
+          color: colors.text2,
         ),
       ),
     );

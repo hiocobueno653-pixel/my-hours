@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:prism_ui/prism_ui.dart' as pu;
 
 import '../core/formatters.dart';
 import '../core/motion.dart';
@@ -128,19 +127,26 @@ class _MonthPickerSheetState extends State<_MonthPickerSheet> {
             childAspectRatio: 1.8,
             children: [
               for (var month = 1; month <= 12; month++)
-                PrismCard(
-                  radius: pu.AppCorner.md,
-                  padding: EdgeInsets.zero,
-                  fill: _key(month) == widget.initialMonth
-                      ? colors.primary
-                      : null,
-                  onPressed: () => _pick(_key(month)),
-                  child: Center(
+                Pressable(
+                  onTap: () => _pick(_key(month)),
+                  shape: Radii.shape(Radii.md),
+                  pressedScale: 0.94,
+                  child: AnimatedContainer(
+                    duration: colorDuration,
+                    curve: Curves2.out,
+                    alignment: Alignment.center,
+                    decoration: ShapeDecoration(
+                      color: _key(month) == widget.initialMonth
+                          ? colors.primary
+                          : colors.block,
+                      shape: Radii.shape(Radii.md),
+                    ),
                     child: Row(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        Text(
-                          '$month 月',
+                        AnimatedDefaultTextStyle(
+                          duration: colorDuration,
+                          curve: Curves2.out,
                           style: TextStyle(
                             fontSize: 15,
                             fontWeight: FontWeight.w600,
@@ -148,6 +154,7 @@ class _MonthPickerSheetState extends State<_MonthPickerSheet> {
                                 ? colors.onPrimary
                                 : colors.text,
                           ),
+                          child: Text('$month 月'),
                         ),
                         if (_year == now.year && month == now.month) ...[
                           const SizedBox(width: 5),

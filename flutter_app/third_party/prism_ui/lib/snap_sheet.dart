@@ -173,9 +173,13 @@ class SnapSheetRoute<T> extends PopupRoute<T>
       fit: StackFit.expand,
       children: [
         IgnorePointer(
-          child: FadeTransition(
-            opacity: CurvedAnimation(parent: animation!, curve: Curves.easeOut),
-            child: ColoredBox(color: color),
+          child: RepaintBoundary(
+            child: CustomPaint(
+              painter: _BarrierScrimPainter(
+                color: color,
+                animation: animation!,
+              ),
+            ),
           ),
         ),
         ModalBarrier(
@@ -209,6 +213,29 @@ class SnapSheetRoute<T> extends PopupRoute<T>
   ) {
     return ElevatedSurfaceTheme(child: _SnapSheet(route: this));
   }
+}
+
+class _BarrierScrimPainter extends CustomPainter {
+  _BarrierScrimPainter({required this.color, required this.animation})
+    : super(repaint: animation);
+
+  final Color color;
+  final Animation<double> animation;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final t = animation.value.clamp(0.0, 1.0);
+    if (t <= 0) return;
+    canvas.drawRect(
+      Offset.zero & size,
+      Paint()..color = color.withValues(alpha: color.a * t),
+    );
+  }
+
+  @override
+  bool shouldRepaint(_BarrierScrimPainter oldDelegate) =>
+      oldDelegate.color != color ||
+      !identical(oldDelegate.animation, animation);
 }
 
 /// A throw away from the target is dropped, as UIKit drops it.

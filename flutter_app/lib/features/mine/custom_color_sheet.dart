@@ -200,7 +200,6 @@ class _DualBrightnessPreview extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = context.colors;
     final lightPalette = AppColors.light.withAccent(
       color,
       isDark: false,
@@ -212,12 +211,9 @@ class _DualBrightnessPreview extends StatelessWidget {
       style: colorStyle,
       pureBlack: pureBlack,
     );
-    return Container(
+    return GlassCard(
       padding: const EdgeInsets.all(12),
-      decoration: ShapeDecoration(
-        color: colors.block,
-        shape: Radii.shape(Radii.xl),
-      ),
+      radius: Radii.xl,
       child: LayoutBuilder(
         builder: (context, constraints) {
           final narrow = constraints.maxWidth < 292;
@@ -489,12 +485,11 @@ class _HexColorInputState extends State<_HexColorInput> {
         ),
         const SizedBox(height: 8),
         Container(
-          constraints: const BoxConstraints(minHeight: 40),
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+          constraints: const BoxConstraints(minHeight: 42),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
           decoration: ShapeDecoration(
-            color: colors.card,
-            shape: Radii.shape(Radii.sm)
-                .copyWith(side: BorderSide(color: colors.divider, width: 0.8)),
+            color: colors.block,
+            shape: Radii.shape(Radii.sm),
           ),
           child: Row(
             children: [

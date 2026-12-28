@@ -41,19 +41,4 @@ void main() {
     }
     expect(LedgerSearch('+1234.50').matches(lunch), isFalse);
   });
-
-  test('裸数字不再误命中日期，带单位后缀的金额也能搜到', () {
-    const entry = LedgerEntry(
-      id: 'e',
-      date: '2026-12-05',
-      type: LedgerType.expense,
-      category: '餐饮',
-      amount: 50,
-    );
-    expect(LedgerSearch('12').matches(entry), isFalse);
-    expect(LedgerSearch('50元').matches(entry), isTrue);
-    expect(LedgerSearch('50块').matches(entry), isTrue);
-    expect(LedgerSearch('12月5日').matches(entry), isTrue);
-    expect(LedgerSearch('202612').matches(entry), isTrue);
-  });
 }

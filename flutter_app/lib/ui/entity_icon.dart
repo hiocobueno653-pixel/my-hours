@@ -13,8 +13,6 @@ import 'package:flutter/material.dart';
 
 import '../core/theme_tokens.dart';
 import '../data/models.dart';
-import 'prism_widgets.dart';
-import 'sheet.dart';
 
 /// 内置 3D 图标库（与 `assets/icons/3d/<key>.webp` 一一对应）。
 const List<String> kEntityIconKeys = <String>[
@@ -297,38 +295,60 @@ class LineIconBadge extends StatelessWidget {
 
 /// 内置图标库选择器：新建/编辑自定义分类与工作时调用。
 Future<String?> showEntityIconPicker(BuildContext context, {String? current}) {
-  return showAppSheet<String>(
+  return showModalBottomSheet<String>(
     context: context,
-    builder: (sheetContext) => SheetScaffold(
-      title: '选择图标',
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          final cols = constraints.maxWidth < 316 ? 4 : 5;
-          final iconSize = constraints.maxWidth < 316 ? 48.0 : 52.0;
-          return GridView.count(
-            crossAxisCount: cols,
-            mainAxisSpacing: 12,
-            crossAxisSpacing: 10,
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
+    showDragHandle: true,
+    backgroundColor: Theme.of(context).colorScheme.surface,
+    builder: (context) {
+      final colors = context.colors;
+      return SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              for (final key in kEntityIconKeys)
-                Pressable(
-                  shape: Radii.pillShape,
-                  pressedScale: 0.90,
-                  onTap: () => Navigator.of(sheetContext).pop(key),
-                  child: Center(
-                    child: EntityIcon(
-                      iconKey: key,
-                      size: iconSize,
-                      selected: key == current,
-                    ),
-                  ),
+              Text(
+                '选择图标',
+                style: TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w600,
+                  color: colors.text,
                 ),
+              ),
+              const SizedBox(height: 12),
+              Flexible(
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    final cols = constraints.maxWidth < 316 ? 4 : 5;
+                    final iconSize = constraints.maxWidth < 316 ? 48.0 : 52.0;
+                    return GridView.count(
+                      crossAxisCount: cols,
+                      mainAxisSpacing: 12,
+                      crossAxisSpacing: 10,
+                      shrinkWrap: true,
+                      children: [
+                        for (final key in kEntityIconKeys)
+                          InkWell(
+                            borderRadius: BorderRadius.circular(24),
+                            onTap: () => Navigator.of(context).pop(key),
+                            child: Center(
+                              child: EntityIcon(
+                                iconKey: key,
+                                size: iconSize,
+                                selected: key == current,
+                              ),
+                            ),
+                          ),
+                      ],
+                    );
+                  },
+                ),
+              ),
             ],
-          );
-        },
-      ),
-    ),
+          ),
+        ),
+      );
+    },
   );
 }

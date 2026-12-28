@@ -253,9 +253,9 @@ class AppController extends Notifier<AppState> {
 
   /// 把尚未合并的编辑立刻交给存储层写队列。
   ///
-  /// 排队、落盘与轮转的顺序由 `LocalStore.saveAsync` 的串行队列保证。
-  /// 不等待在途异步写入：同步覆盖写入会递增值 epoch，让旧的在途 isolate
-  /// 在改名落盘前发现已被取代而放弃，避免把旧文档写回新内容之上。
+  /// 排队、落盘与轮转的顺序由 `LocalStore.saveAsync` 的串行队列保证；
+  /// 这里**不等待**在途写入：那个 Future 在后台 isolate 里完成，widget 测试
+  /// 的时区不会推进它，等待会让测试与退后台钩子一起挂住。
   Future<bool> flushPendingPersist() {
     final pending = _pendingPersist;
     if (pending == null) return Future.value(_lastSaveOk ?? true);
@@ -267,6 +267,7 @@ class AppController extends Notifier<AppState> {
   Future<bool> _persistAsync(AppState next) {
     late final Future<bool> write;
     write = _writeDocument(next).whenComplete(() {
+      _lastSaveOk = null;
       if (identical(_writing, write)) _writing = null;
     });
     return _writing = write;
@@ -471,26 +472,6 @@ class AppController extends Notifier<AppState> {
     return rate > 0 ? record.copyWith(rate: rate) : record;
   }
 
-  /// 撤销结算时撤销自动固化的时薪快照。
-  ///
-  /// 结算瞬间会把当时的工作时薪写进 `record.rate` 锁定金额；撤销结算后
-  /// 这条记录回到「未结算」，理应重新跟随工作当前时薪，否则以后改时薪
-  /// 它不会跟着变。若快照与工作当前时薪不同（改价时主动固化的旧价，或
-  /// 用户手填），则保留。
-  WorkDayRecord _unpinRate(WorkDayRecord record) {
-    if (record.fixedPay != null) return record;
-    final rate = record.rate;
-    if (rate == null || rate <= 0) return record;
-    final currentRate =
-        getWorkById(state.workProfiles, record.workId ?? defaultWorkId)
-            ?.hourlyRate ??
-        0;
-    if (currentRate > 0 && (rate - currentRate).abs() <= decimalTolerance) {
-      return record.copyWith(clearRate: true);
-    }
-    return record;
-  }
-
   /// 标记某天结算状态，返回是否真的改了。
   ///
   /// 工资为 0 的一天没有可结算金额：正向标记直接拒绝，避免出现
@@ -508,7 +489,7 @@ class AppController extends Notifier<AppState> {
         if (record.date == date)
           settled
               ? _pinRate(record).copyWith(settled: true)
-              : _unpinRate(record).copyWith(settled: false)
+              : record.copyWith(settled: false)
         else
           record,
     ]);
@@ -539,11 +520,11 @@ class AppController extends Notifier<AppState> {
         if (!record.date.startsWith(prefix))
           record
         else if (recordPay(record, state.workProfiles) <= 0)
-          record.settled ? _unpinRate(record).copyWith(settled: false) : record
+          record.settled ? record.copyWith(settled: false) : record
         else
           settled
               ? _pinRate(record).copyWith(settled: true)
-              : _unpinRate(record).copyWith(settled: false),
+              : record.copyWith(settled: false),
     ]);
 
     final nextEntries = kHoursOnly
@@ -684,11 +665,8 @@ class AppController extends Notifier<AppState> {
     final nextProfiles = ensureDefaultWorkProfile(
       dedupeWorkProfiles([
         for (final item in state.workProfiles)
-          if (item.id == profile.id)
-            profile.copyWith(name: normalizedName)
-          else
-            item,
-        if (previous == null) profile.copyWith(name: normalizedName),
+          if (item.id != profile.id) item,
+        profile.copyWith(name: normalizedName),
       ]),
     );
     final next = state.copyWith(

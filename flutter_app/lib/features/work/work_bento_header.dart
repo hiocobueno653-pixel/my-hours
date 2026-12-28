@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/physics.dart';
@@ -21,7 +20,6 @@ import '../../data/records.dart';
 import '../../state/app_controller.dart';
 import '../../state/timer_controller.dart';
 import '../../ui/dialog.dart';
-import '../../ui/glass_menu.dart';
 import '../../ui/prism_widgets.dart';
 import '../../ui/toast.dart';
 import 'punch_in_track.dart';
@@ -240,18 +238,13 @@ class _TodayWorkspaceCardState extends ConsumerState<_TodayWorkspaceCard>
     vsync: this,
     duration: Timings.sheet + Timings.fast,
   );
-
-  /// 待机（霞光白卡）↔ 专注（深邃夜蓝仪表面）之间的弹簧形变进度。
   late final AnimationController _focusMorph = AnimationController.unbounded(
     vsync: this,
   );
-  bool _lastActive = false;
   String? _whisper;
   Timer? _whisperTimer;
   Timer? _hapticTimer;
-
-  /// 今日卡当前选择的工作（计时归属与预估时薪）；记录被编辑后跟随记录。
-  late String _selectedWorkId;
+  bool _lastActive = false;
   bool _disableAnimations = false;
   bool _tickerEnabled = true;
   bool _appResumed = true;
@@ -266,7 +259,6 @@ class _TodayWorkspaceCardState extends ConsumerState<_TodayWorkspaceCard>
     binding.addObserver(this);
     final state = binding.lifecycleState;
     _appResumed = state == null || state == AppLifecycleState.resumed;
-    _selectedWorkId = widget.record?.workId ?? defaultWorkId;
     _lastActive = ref.read(timerProvider) != null;
     _focusMorph.value = _lastActive ? 1.0 : 0.0;
   }
@@ -295,7 +287,7 @@ class _TodayWorkspaceCardState extends ConsumerState<_TodayWorkspaceCard>
     if (!_animate) {
       _hapticTimer?.cancel();
       _celebrate.reset();
-      _focusMorph.value = _lastActive ? 1.0 : 0.0;
+      _focusMorph.value = _lastActive ? 1 : 0;
     }
   }
 
@@ -308,11 +300,6 @@ class _TodayWorkspaceCardState extends ConsumerState<_TodayWorkspaceCard>
     if (widget.date == oldWidget.date && before < target && after >= target) {
       _celebrateNow();
     }
-    final oldWork = oldWidget.record?.workId ?? defaultWorkId;
-    final newWork = widget.record?.workId ?? defaultWorkId;
-    if (widget.date != oldWidget.date || oldWork != newWork) {
-      _selectedWorkId = newWork;
-    }
   }
 
   @override
@@ -320,8 +307,8 @@ class _TodayWorkspaceCardState extends ConsumerState<_TodayWorkspaceCard>
     WidgetsBinding.instance.removeObserver(this);
     _whisperTimer?.cancel();
     _hapticTimer?.cancel();
-    _celebrate.dispose();
     _focusMorph.dispose();
+    _celebrate.dispose();
     super.dispose();
   }
 
@@ -331,19 +318,19 @@ class _TodayWorkspaceCardState extends ConsumerState<_TodayWorkspaceCard>
     final target = active ? 1.0 : 0.0;
     if (!_animate) {
       _focusMorph.value = target;
-      return;
-    }
-    unawaited(
-      _focusMorph.animateWith(
-        SpringSimulation(
-          LiquidSprings.chronograph,
-          _focusMorph.value,
-          target,
-          _focusMorph.velocity,
-          snapToEnd: true,
+    } else {
+      unawaited(
+        _focusMorph.animateWith(
+          SpringSimulation(
+            LiquidSprings.chronograph,
+            _focusMorph.value,
+            target,
+            _focusMorph.velocity,
+            snapToEnd: true,
+          ),
         ),
-      ),
-    );
+      );
+    }
   }
 
   void _celebrateNow() {
@@ -386,48 +373,8 @@ class _TodayWorkspaceCardState extends ConsumerState<_TodayWorkspaceCard>
     if (current != null) {
       ref.read(timerProvider.notifier).resume();
     } else {
-      final selected = _selectedWorkId;
-      ref
-          .read(timerProvider.notifier)
-          .start(
-            date: widget.date,
-            workId: selected == defaultWorkId ? null : selected,
-          );
+      ref.read(timerProvider.notifier).start(date: widget.date);
     }
-  }
-
-  Future<void> _showWorkPicker(BuildContext anchorContext) async {
-    final box = anchorContext.findRenderObject();
-    Rect? anchorRect;
-    if (box is RenderBox && box.hasSize) {
-      anchorRect = box.localToGlobal(Offset.zero) & box.size;
-    }
-    final rateShort = context.unit.rateShort;
-    await showDropletGlassMenu(
-      context,
-      anchorRect: anchorRect,
-      panelWidth: 224,
-      preferRightAlign: true,
-      items: [
-        for (final profile in widget.profiles)
-          GlassMenuAction(
-            label: profile.hourlyRate > 0
-                ? '${profile.name} · ¥${formatRate(profile.hourlyRate)}/$rateShort'
-                : profile.name,
-            sectionTitle: profile.id == widget.profiles.first.id
-                ? '计时归属工作'
-                : null,
-            selected: profile.id == _selectedWorkId,
-            onSelected: () => setState(() => _selectedWorkId = profile.id),
-          ),
-        GlassMenuAction(
-          label: '管理工作与${context.unit.rateName}',
-          icon: Icons.work_outline_rounded,
-          dividerBefore: true,
-          onSelected: widget.onOpenWorkManager,
-        ),
-      ],
-    );
   }
 
   void _pause() => ref.read(timerProvider.notifier).pause();
@@ -502,18 +449,12 @@ class _TodayWorkspaceCardState extends ConsumerState<_TodayWorkspaceCard>
     }
     final writtenHours = hours > remaining ? remaining : hours;
     final existingProfiles = ref.read(workProfilesProvider);
-    // timer.workId 为 null 即明确归属默认工作；即使当天已有其他工作的
-    // 记录，也以本次计时选择为准。
-    final effectiveWorkId = timer.workId;
-    final workChanged =
-        record != null &&
-        (record.workId ?? defaultWorkId) != (effectiveWorkId ?? defaultWorkId);
     final usesFixedPay = record != null && hasFixedPay(record);
     final sessionRate = usesFixedPay
         ? 0.0
-        : (record != null && !workChanged
+        : (record != null
               ? effectiveRate(record, existingProfiles)
-              : ((getWorkById(existingProfiles, effectiveWorkId) ??
+              : ((getWorkById(existingProfiles, timer.workId) ??
                             getWorkById(existingProfiles, defaultWorkId) ??
                             (existingProfiles.isEmpty
                                 ? null
@@ -528,8 +469,8 @@ class _TodayWorkspaceCardState extends ConsumerState<_TodayWorkspaceCard>
       date,
       currentHours + writtenHours,
       record?.remark ?? '',
-      workId: effectiveWorkId,
-      rate: workChanged ? null : record?.rate,
+      workId: record?.workId ?? timer.workId,
+      rate: record?.rate,
       fixedPay: record?.fixedPay,
     );
     controller.flushPendingPersist();
@@ -580,19 +521,14 @@ class _TodayWorkspaceCardState extends ConsumerState<_TodayWorkspaceCard>
     final current = widget.record;
     final pay = current == null ? 0.0 : recordPay(current, widget.profiles);
     final settled = !kHoursOnly && current?.settled == true;
-    final timer = ref.watch(timerProvider);
-    final selectedWorkId = timer != null
-        ? (timer.workId ?? current?.workId ?? defaultWorkId)
-        : _selectedWorkId;
     final activeProfile =
-        getWorkById(widget.profiles, selectedWorkId) ??
+        getWorkById(widget.profiles, current?.workId) ??
         getWorkById(widget.profiles, defaultWorkId) ??
         (widget.profiles.isEmpty ? null : widget.profiles.first);
-    final selectedDiffersFromRecord =
-        current != null && selectedWorkId != (current.workId ?? defaultWorkId);
-    final activeRate = current != null && !selectedDiffersFromRecord
+    final activeRate = current != null
         ? effectiveRate(current, widget.profiles)
         : (activeProfile?.hourlyRate ?? 0);
+    final timer = ref.watch(timerProvider);
     final timerDate = timer?.date ?? widget.date;
     final timerRecord = ref.watch(
       appControllerProvider.select(
@@ -600,17 +536,11 @@ class _TodayWorkspaceCardState extends ConsumerState<_TodayWorkspaceCard>
       ),
     );
     final timerSettled = !kHoursOnly && (timerRecord?.settled ?? false);
-    final timerWorkId = timer?.workId;
-    final timerSwitchesWork =
-        timer != null &&
-        timerRecord != null &&
-        (timerRecord.workId ?? defaultWorkId) != (timerWorkId ?? defaultWorkId);
-    final liveTimerRate =
-        (timerRecord != null && !timerSwitchesWork && hasFixedPay(timerRecord))
+    final liveTimerRate = (timerRecord != null && hasFixedPay(timerRecord))
         ? 0.0
-        : (timerRecord != null && !timerSwitchesWork
+        : (timerRecord != null
               ? effectiveRate(timerRecord, widget.profiles)
-              : ((getWorkById(widget.profiles, timerWorkId) ?? activeProfile)
+              : ((getWorkById(widget.profiles, timer?.workId) ?? activeProfile)
                         ?.hourlyRate ??
                     0));
     final readOnly = ref.watch(archiveReadOnlyProvider);
@@ -624,7 +554,8 @@ class _TodayWorkspaceCardState extends ConsumerState<_TodayWorkspaceCard>
     final timerDisabled = timer == null && (readOnly || settled);
 
     _syncFocusMorph(active);
-    final idleHero = heroSurface(colors, colorStyle);
+
+    final hero = heroSurface(colors, colorStyle);
     final parsedDate = DateTime.tryParse(widget.date) ?? DateTime.now();
     final dateLabel = '今天 · 周${weekdayName(parsedDate.weekday % 7)}';
     final loggedHours = current?.hours ?? 0.0;
@@ -641,33 +572,16 @@ class _TodayWorkspaceCardState extends ConsumerState<_TodayWorkspaceCard>
     final rateLabel = activeRate <= 0 || activeProfile == null
         ? '设置${context.unit.rateName}'
         : '${activeProfile.name} · ¥${formatRate(activeRate)}/${context.unit.rateShort}';
+    final statusColor = active
+        ? (running ? colors.primary : colors.warning)
+        : colors.income;
+
     return AnimatedBuilder(
       animation: _focusMorph,
       builder: (context, _) {
-        final t = _focusMorph.value.clamp(0.0, 1.0);
-        final focusHero = focusHeroSurface(
-          colors,
-          colorStyle,
-          paused: !running,
-        );
-        final hero = t <= 0.001
-            ? idleHero
-            : (t >= 0.999
-                  ? focusHero
-                  : HeroSurface.lerp(
-                      idleHero,
-                      focusHero,
-                      const Cubic(0.22, 1, 0.36, 1).transform(t),
-                    ));
-        final statusColor = active
-            ? (running
-                  ? hero.accent
-                  : (hero.onSaturated
-                        ? const Color(0xFFF5C97B)
-                        : colors.warning))
-            : (hero.onSaturated ? const Color(0xFF86EFAC) : colors.income);
-        return _TodayHeroCard(
-          hero: hero,
+        return PrismCard(
+          key: const ValueKey('today-bento-card'),
+          padding: const EdgeInsets.fromLTRB(18, 14, 18, 12),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -682,9 +596,10 @@ class _TodayWorkspaceCardState extends ConsumerState<_TodayWorkspaceCard>
                         if (!active)
                           Text(
                             dateLabel,
-                            style: pu.AppTextStyle.headline
-                                .of(context, emphasized: true)
-                                .copyWith(color: hero.foreground),
+                            style: pu.AppTextStyle.headline.of(
+                              context,
+                              emphasized: true,
+                            ),
                           ),
                         if (statusText != null)
                           Semantics(
@@ -711,116 +626,71 @@ class _TodayWorkspaceCardState extends ConsumerState<_TodayWorkspaceCard>
                             '跨日',
                             style: pu.AppTextStyle.caption1
                                 .of(context)
-                                .copyWith(color: hero.foreground3),
+                                .copyWith(color: colors.text3),
                           ),
                       ],
                     ),
                   ),
                   if (active)
-                    ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 168),
-                      child: Text(
-                        !kHoursOnly && activeProfile != null
-                            ? '${activeProfile.name} · ${loggedHours > 0 ? '已记 ${formatHoursValue(loggedHours)}${context.unit.short}' : '待记'}'
-                            : loggedHours > 0
-                            ? '今日已记 ${formatHoursValue(loggedHours)}${context.unit.short}'
-                            : '今日待记',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        textAlign: TextAlign.right,
-                        style: pu.AppTextStyle.caption1
-                            .of(context)
-                            .copyWith(
-                              color: hero.foreground2,
-                              fontFeatures: tabularFigures,
-                            ),
-                      ),
+                    Text(
+                      loggedHours > 0
+                          ? '今日已记 ${formatHoursValue(loggedHours)}${context.unit.short}'
+                          : '今日待记',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: pu.AppTextStyle.caption1
+                          .of(context)
+                          .copyWith(
+                            color: colors.text2,
+                            fontFeatures: tabularFigures,
+                          ),
                     )
                   else if (!kHoursOnly && activeProfile != null)
-                    Builder(
-                      builder: (chipContext) => Semantics(
-                        button: true,
-                        label: '$rateLabel，选择计时工作',
-                        child: Pressable(
-                          onTap: widget.profiles.length > 1
-                              ? () => unawaited(_showWorkPicker(chipContext))
-                              : widget.onOpenWorkManager,
-                          shape: pu.AppShape.full,
-                          pressedScale: 0.97,
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 8,
-                              vertical: 6,
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                ConstrainedBox(
-                                  constraints: const BoxConstraints(
-                                    maxWidth: 128,
+                    Pressable(
+                      onTap: widget.onOpenWorkManager,
+                      shape: pu.AppShape.full,
+                      pressedScale: 0.97,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 6,
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              rateLabel,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: pu.AppTextStyle.caption1
+                                  .of(context, emphasized: true)
+                                  .copyWith(
+                                    color: activeRate <= 0
+                                        ? colors.onPrimaryContainer
+                                        : colors.text2,
+                                    fontFeatures: tabularFigures,
                                   ),
-                                  child: Text(
-                                    rateLabel,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: pu.AppTextStyle.caption1
-                                        .of(context, emphasized: true)
-                                        .copyWith(
-                                          color: activeRate <= 0
-                                              ? (hero.onSaturated
-                                                    ? Colors.white
-                                                    : colors.onPrimaryContainer)
-                                              : hero.foreground2,
-                                          fontFeatures: tabularFigures,
-                                        ),
-                                  ),
-                                ),
-                                const SizedBox(width: 2),
-                                PrismGlyphOrIcon(
-                                  widget.profiles.length > 1
-                                      ? Icons.expand_more_rounded
-                                      : Icons.chevron_right_rounded,
-                                  size: 15,
-                                  color: hero.foreground3,
-                                ),
-                              ],
                             ),
-                          ),
+                            const SizedBox(width: 2),
+                            PrismGlyphOrIcon(
+                              Icons.chevron_right_rounded,
+                              size: 15,
+                              color: colors.text3,
+                            ),
+                          ],
                         ),
                       ),
                     ),
                   const SizedBox(width: 2),
-                  Tooltip(
-                    message: '编辑今日记录',
-                    child: Semantics(
-                      button: true,
-                      label: '编辑',
-                      onTap: widget.onOpenToday,
-                      excludeSemantics: true,
-                      child: PrismElasticPress(
-                        maxGrowth: 10,
-                        maxPull: 3.5,
-                        child: pu.PressSurface(
-                          onPressed: () {
-                            HapticFeedback.selectionClick();
-                            widget.onOpenToday();
-                          },
-                          fill: Colors.transparent,
-                          shape: pu.AppShape.all(pu.AppCorner.md),
-                          look: pu.PressLook.ink,
-                          childFills: true,
-                          child: SizedBox.square(
-                            dimension: 44,
-                            child: Center(
-                              child: PrismGlyphOrIcon(
-                                Icons.edit_outlined,
-                                size: 20,
-                                color: hero.foreground2,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
+                  Semantics(
+                    button: true,
+                    label: '编辑',
+                    onTap: widget.onOpenToday,
+                    excludeSemantics: true,
+                    child: PrismIconAction(
+                      icon: Icons.edit_outlined,
+                      tooltip: '编辑今日记录',
+                      onPressed: widget.onOpenToday,
                     ),
                   ),
                 ],
@@ -925,14 +795,13 @@ class _TodayWorkspaceCardState extends ConsumerState<_TodayWorkspaceCard>
                         padding: const EdgeInsets.only(top: 10),
                         child: Column(
                           children: [
-                            Container(height: 0.6, color: hero.stroke),
-                            const SizedBox(height: 8),
+                            const pu.Divider(height: 1, thickness: 0.5),
+                            const SizedBox(height: 6),
                             Row(
                               children: [
                                 for (var i = 0; i < quickSteps.length; i++)
                                   Expanded(
                                     child: _QuickStepChip(
-                                      hero: hero,
                                       label:
                                           '${i == quickSteps.length - 1 ? '设' : '+'}'
                                           '${formatHoursValue(quickSteps[i])}'
@@ -958,125 +827,6 @@ class _TodayWorkspaceCardState extends ConsumerState<_TodayWorkspaceCard>
           ),
         );
       },
-    );
-  }
-}
-
-/// 今日主卡的 Hero 表面：玻璃开启时走 `pu.LiquidGlass` 液态折射（待机轻染主题、
-/// 专注转沉静夜蓝玻璃），纯色/减少动效下平滑回退渐变压光卡面。
-class _TodayHeroCard extends StatelessWidget {
-  const _TodayHeroCard({required this.hero, required this.child});
-
-  final HeroSurface hero;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.colors;
-    final scheme = pu.Theme.of(context).colorScheme;
-    final useGlass =
-        PrismCardGlassScope.of(context) && pu.LiquidGlassScope.of(context);
-    const radius = pu.AppCorner.listGroup;
-    final inner = Stack(
-      children: [
-        if (!hero.onSaturated)
-          Positioned(
-            top: -96,
-            right: -64,
-            child: IgnorePointer(
-              child: Container(
-                width: 260,
-                height: 260,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  gradient: RadialGradient(
-                    colors: [
-                      hero.accent.withValues(alpha: useGlass ? 0.16 : 0.13),
-                      hero.accent.withValues(alpha: 0),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(18, 14, 18, 12),
-          child: child,
-        ),
-      ],
-    );
-
-    if (useGlass) {
-      final style = hero.onSaturated
-          ? pu.LiquidGlassStyle(
-              tint: Color.lerp(
-                hero.gradient.first,
-                hero.gradient.last,
-                0.5,
-              )!.withValues(alpha: 0.78),
-              contrast: -0.35,
-              blur: 0,
-              haze: 0.72,
-              hazeBlur: 18.0,
-              refraction: 30,
-              bevel: 18,
-              saturation: 1.9,
-              brightness: 1.05,
-              rim: 0.34,
-              rimWidth: 1.25,
-              rimTail: 0.18,
-              rimFocus: 1,
-              rimAdded: 0.44,
-              hairline: 0,
-              hairlineSide: 0.75,
-            )
-          : prismCardGlassStyle(
-              scheme,
-              tint: hero.accent,
-              tintWeight: colors.isDark ? 0.16 : 0.12,
-            );
-      return KeyedSubtree(
-        key: const ValueKey('today-bento-card'),
-        child: pu.LiquidGlass(
-          style: style,
-          borderRadius: BorderRadius.circular(radius),
-          shadows: prismCardGlassShadows(scheme),
-          child: ClipRSuperellipse(
-            borderRadius: BorderRadius.circular(radius),
-            child: pu.SurfaceScope(
-              level: context.raisedSurfaceLevel,
-              child: inner,
-            ),
-          ),
-        ),
-      );
-    }
-
-    final shape = RoundedSuperellipseBorder(
-      borderRadius: const BorderRadius.all(Radius.circular(radius)),
-      side: BorderSide(color: hero.stroke, width: 0.8),
-    );
-    return Container(
-      key: const ValueKey('today-bento-card'),
-      decoration: ShapeDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: hero.gradient,
-        ),
-        shape: shape,
-        shadows: [
-          BoxShadow(
-            color: hero.shadow,
-            blurRadius: 30,
-            offset: const Offset(0, 10),
-          ),
-        ],
-      ),
-      child: ClipPath(
-        clipper: ShapeBorderClipper(shape: shape),
-        child: inner,
-      ),
     );
   }
 }
@@ -1115,6 +865,7 @@ class _TodayWorkReadout extends StatelessWidget {
         : complete
         ? '已达成'
         : '${(ratio * 100).round().clamp(0, 99)}%';
+    final scheme = pu.Theme.of(context).colorScheme;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -1139,7 +890,7 @@ class _TodayWorkReadout extends StatelessWidget {
                         style: pu.AppTextStyle.display
                             .of(context, emphasized: true)
                             .copyWith(
-                              color: hero.foreground,
+                              color: scheme.onSurface,
                               fontFeatures: tabularFigures,
                             ),
                       ),
@@ -1148,7 +899,7 @@ class _TodayWorkReadout extends StatelessWidget {
                         unit.name,
                         style: pu.AppTextStyle.subheadline
                             .of(context, emphasized: true)
-                            .copyWith(color: hero.foreground2),
+                            .copyWith(color: scheme.onSurfaceVariant),
                       ),
                     ],
                   ),
@@ -1166,7 +917,7 @@ class _TodayWorkReadout extends StatelessWidget {
                       settled ? '工资' : '预估工资',
                       style: pu.AppTextStyle.caption1
                           .of(context)
-                          .copyWith(color: hero.foreground2),
+                          .copyWith(color: scheme.onSurfaceVariant),
                     ),
                     FittedBox(
                       fit: BoxFit.scaleDown,
@@ -1176,7 +927,7 @@ class _TodayWorkReadout extends StatelessWidget {
                         style: pu.AppTextStyle.title1
                             .of(context, emphasized: true)
                             .copyWith(
-                              color: hero.foreground,
+                              color: scheme.onSurface,
                               fontFeatures: tabularFigures,
                             ),
                       ),
@@ -1203,39 +954,19 @@ class _TodayWorkReadout extends StatelessWidget {
                       '今日目标  $targetLabel',
                       style: pu.AppTextStyle.caption1
                           .of(context)
-                          .copyWith(color: hero.foreground2),
+                          .copyWith(color: scheme.onSurfaceVariant),
                     ),
                   ),
                   Text(
                     status,
                     style: pu.AppTextStyle.caption1
                         .of(context, emphasized: true)
-                        .copyWith(color: hero.foreground),
+                        .copyWith(color: scheme.onSurface),
                   ),
                 ],
               ),
               const SizedBox(height: 7),
-              Stack(
-                clipBehavior: Clip.none,
-                children: [
-                  pu.LinearProgressIndicator(value: ratio, minHeight: 6),
-                  if (celebrate case final animation?)
-                    AnimatedBuilder(
-                      animation: animation,
-                      builder: (context, _) {
-                        final t = animation.value;
-                        if (t <= 0 || t >= 1) return const SizedBox.shrink();
-                        return Positioned.fill(
-                          child: IgnorePointer(
-                            child: CustomPaint(
-                              painter: _GoalSweepPainter(progress: t),
-                            ),
-                          ),
-                        );
-                      },
-                    ),
-                ],
-              ),
+              pu.LinearProgressIndicator(value: ratio, minHeight: 5),
             ],
           ),
         ),
@@ -1245,7 +976,7 @@ class _TodayWorkReadout extends StatelessWidget {
             message,
             style: pu.AppTextStyle.caption1
                 .of(context)
-                .copyWith(color: hero.foreground3),
+                .copyWith(color: scheme.onSurfaceVariant),
           ),
         ],
       ],
@@ -1255,14 +986,12 @@ class _TodayWorkReadout extends StatelessWidget {
 
 class _QuickStepChip extends StatelessWidget {
   const _QuickStepChip({
-    required this.hero,
     required this.label,
     required this.enabled,
     required this.onTap,
     this.setter = false,
   });
 
-  final HeroSurface hero;
   final String label;
   final bool enabled;
   final VoidCallback onTap;
@@ -1270,36 +999,29 @@ class _QuickStepChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final fg = !enabled
-        ? hero.foreground3
-        : (setter ? hero.foreground2 : hero.foreground);
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 3),
-      child: Opacity(
-        opacity: enabled ? 1 : 0.55,
-        child: PrismElasticPress(
-          enabled: enabled,
-          maxGrowth: 8,
-          maxPull: 3,
-          child: SizedBox(
-            height: 38,
-            child: pu.PressSurface(
-              onPressed: enabled ? onTap : null,
-              shape: pu.AppShape.full,
-              fill: hero.well,
-              look: pu.PressLook.ink,
-              childFills: true,
-              child: Center(
-                child: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  child: Text(
-                    label,
-                    maxLines: 1,
-                    style: pu.AppTextStyle.subheadline
-                        .of(context, emphasized: !setter)
-                        .copyWith(color: fg, fontFeatures: tabularFigures),
-                  ),
-                ),
+      child: SizedBox(
+        height: 36,
+        child: pu.Card(
+          radius: pu.AppCorner.full,
+          padding: EdgeInsets.zero,
+          onPressed: enabled ? onTap : null,
+          fill: context.colors.block,
+          child: Center(
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                label,
+                maxLines: 1,
+                style: pu.AppTextStyle.subheadline
+                    .of(context, emphasized: !setter)
+                    .copyWith(
+                      color: setter
+                          ? context.colors.text2
+                          : context.colors.text,
+                      fontFeatures: tabularFigures,
+                    ),
               ),
             ),
           ),
@@ -1338,31 +1060,21 @@ class _MonthMetricTile extends StatelessWidget {
     final unitStyle = pu.AppTextStyle.footnote
         .of(context, emphasized: true)
         .copyWith(color: valueColor ?? scheme.onSurfaceVariant);
-    final accent = progressColor ?? colors.primary;
     return PrismCard(
-      padding: const EdgeInsets.fromLTRB(16, 14, 14, 14),
-      radius: pu.AppCorner.listGroup,
+      padding: const EdgeInsets.fromLTRB(16, 13, 16, 13),
+      radius: pu.AppCorner.xl,
       onPressed: onTap,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              Container(
-                width: 7,
-                height: 7,
-                decoration: BoxDecoration(
-                  color: accent,
-                  shape: BoxShape.circle,
-                ),
-              ),
-              const SizedBox(width: 7),
               Expanded(
                 child: Text(
                   title,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: pu.AppTextStyle.footnote
+                  style: pu.AppTextStyle.subheadline
                       .of(context, emphasized: true)
                       .copyWith(color: scheme.onSurfaceVariant),
                 ),
@@ -1370,12 +1082,12 @@ class _MonthMetricTile extends StatelessWidget {
               if (onTap != null)
                 PrismGlyphOrIcon(
                   Icons.chevron_right_rounded,
-                  size: 16,
+                  size: 15,
                   color: colors.text3,
                 ),
             ],
           ),
-          const SizedBox(height: 7),
+          const SizedBox(height: 6),
           FittedBox(
             fit: BoxFit.scaleDown,
             alignment: Alignment.centerLeft,
@@ -1413,53 +1125,10 @@ class _MonthMetricTile extends StatelessWidget {
           ),
           if (progress case final ratio?) ...[
             const SizedBox(height: 9),
-            pu.ProportionBar(
-              segments: [
-                (value: (ratio.clamp(0.0, 1.0) * 100).round(), color: accent),
-                (
-                  value: ((1 - ratio.clamp(0.0, 1.0)) * 100).round(),
-                  color: colors.inset,
-                ),
-              ],
-            ),
+            pu.LinearProgressIndicator(value: ratio, minHeight: 4),
           ],
         ],
       ),
     );
   }
-}
-
-/// 跨过日目标时沿进度条掠过的一道香槟金扫光。
-class _GoalSweepPainter extends CustomPainter {
-  _GoalSweepPainter({required this.progress});
-
-  final double progress;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    if (size.isEmpty) return;
-    final fade = math.sin(math.pi * progress.clamp(0.0, 1.0));
-    if (fade <= 0.01) return;
-    final band = size.width * 0.34;
-    final left = -band + (size.width + band) * progress;
-    final rect = Rect.fromLTWH(0, 0, size.width, size.height);
-    final paint = Paint()
-      ..shader = LinearGradient(
-        colors: [
-          const Color(0x00E8C98A),
-          const Color(0xFFE8C98A).withValues(alpha: 0.85 * fade),
-          const Color(0x00E8C98A),
-        ],
-      ).createShader(Rect.fromLTWH(left, 0, band, size.height));
-    canvas.save();
-    canvas.clipRRect(
-      RRect.fromRectAndRadius(rect, Radius.circular(size.height / 2)),
-    );
-    canvas.drawRect(Rect.fromLTWH(left, 0, band, size.height), paint);
-    canvas.restore();
-  }
-
-  @override
-  bool shouldRepaint(covariant _GoalSweepPainter oldDelegate) =>
-      oldDelegate.progress != progress;
 }

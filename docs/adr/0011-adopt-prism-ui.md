@@ -17,21 +17,15 @@ prism_ui 采用 GPL-3.0；此前 ADR-0002 为了规避 GPL 传染而禁止引入
 2. `flutter_app/pubspec.yaml` 使用 `path: third_party/prism_ui` 依赖。
 3. 本地兼容补丁：`prism_list.dart`、`route_motion_hold.dart` 增加
    `package:flutter/rendering.dart show ScrollCacheExtent` 的 import（Flutter 3.47
-   的 widgets.dart 没有导出这个类型）。不改任何逻辑。
-   另为 `SheetProps` / `SnapSheetRoute` / `ModalSideSheetRoute` 新增可选的
-   `barrierDismissible`（默认 true，完全保持上游行为），让表单类弹层可以
-   禁止点遮罩与下拉拖拽误关（时页 1.8.19）。
-   `FloatingHeader` 与 `ScaffoldBar` 保持 prism_ui 上游的渐变起点、页面色透明度
-   和 16dp 渐隐外延；时页不额外覆盖遮罩参数。
+   的 widgets.dart 没有导出这个类型）。`FloatingHeader` 与 `ScaffoldBar` 保持
+   prism_ui 上游的渐变起点、页面色透明度和 16dp 渐隐外延；时页不额外覆盖遮罩参数。
 4. 通过 `lib/ui/prism_scope.dart` 的 `PrismUiScope` 把 AppColors 接到
    prism_ui 的 `seededColorScheme`（soft 风格）与 `LiquidGlassScope/LiquidGlassHost`。
-5. 内容卡片全面采用 `prism_ui.LiquidGlass`（除「我的」页显式关闭外），
-   悬浮底栏与顶栏胶囊也使用 prism 玻璃表面；玻璃由根 `PrismApp` 的
-   `LiquidGlassHost` 统一采集与着色。
+5. `LiquidGlassSurface` 在玻璃可用时改由 `prism_ui.LiquidGlass` 绘制。
 6. 悬浮底栏在玻璃可用时改用 `prism_ui.NavigationDock`，四个原有入口 +「记一笔」
-   独立玻璃圆钮。
-7. 全站按钮与列表交互统一使用 `ElasticPress`（封装为 `PrismElasticPress`）、
-   `PressSurface`、`Switch`、`SegmentedControl`、`TextField`、`Chip`、`GlyphBadge`。
+   作为第 5 个 destination（点击调用原来的 onQuickAdd）。
+7. 后续可以在 `prism_ui` 组件面继续扩大（Switch / SegmentedControl / Dialog 等），
+   当前先覆盖最高频的玻璃材质与底栏。
 
 ## 后果
 

@@ -166,7 +166,7 @@ class _AboutPageState extends ConsumerState<AboutPage>
                     ),
                   ],
                 ),
-                const SizedBox(height: 8),
+                const SizedBox(height: Gaps.sm),
                 const SectionHeading(title: '更多'),
                 PrismGroupCard(
                   children: [
@@ -364,13 +364,12 @@ class _AboutPageState extends ConsumerState<AboutPage>
 
 const List<(String, List<String>)> _changelog = [
   (
-    '1.8.22',
+    '1.8.23',
     [
-      '全站液态玻璃卡片：除「我的」页外所有页面与弹层的内容卡均改为 prism_ui LiquidGlass，标准与极致折射档位全面生效',
-      '全局统一 prism 弹性按钮与 PressSurface 涟漪：按钮、图标键、列表行、设置开关行与芯片全部支持弹簧膨起与跟手回弹',
-      '重构弹层骨架并修复重叠截断：记一笔、日记录编辑首屏完整展示金额分类与备注工资，短屏大字自动并入滚动',
-      '数据与体验修复：保存失败重试真正落盘、导入/清空压过在途写入、撤销结算还原时薪跟随、统计切年同步与搜索裸数字不误中',
-      '计时可选归属工作并按所选时薪计薪；日详情删除统一走 prism 撤销条',
+      '基于 1.8.21 重新打磨：除页面原始纯色背景外，全站所有页面卡片（含「我的」、工时、账本、统计、设置、主题、备份、关于、欢迎页与全部弹层）统一升级为 prism_ui LiquidGlass 液态玻璃材质',
+      '全站按钮与可点击面统一使用 prism_ui ElasticPress 弹簧弹性动画与 PressSurface 按压反馈，覆盖主/次按钮、图标键、设置与列表开关行、筛选胶囊、芯片、数字键盘、底部 Dock 与侧栏',
+      '弹层骨架改为 SheetToolBar 顺序布局，修复标题与内容叠放截断；dismissible: false 表单弹层在 prism 正式路径生效；输入框统一 pu.TextField；日详情删除改用 prism 撤销条',
+      '统计页内嵌年度成就卡玻璃化；修复计时收益胶囊在浅色玻璃上的对比度；保留 1.8.21 顶栏比例、20dp 边距、Dock 配色与原生 FloatingHeader 遮罩',
     ],
   ),
   (
@@ -384,9 +383,9 @@ const List<(String, List<String>)> _changelog = [
   (
     '1.8.19',
     [
-      '修复保存失败重试未重新落盘、撤销结算残留时薪快照、统计切年后变现卡仍显示旧年份、账本搜索裸数字误命中整月账目等问题',
-      '专注计时态控件在浅色主题下恢复可读对比度；顶栏动作组不再整体缩小按钮，紧凑模式保留年份上下文',
-      '改进分类管理、工资结算面板、预算目标文案与备份页只读提示',
+      '优化首页、账本与统计页面的卡片间距和信息层级',
+      '顶栏采用完整遮挡和 24dp 渐隐，滚动时文字不再透过标题',
+      '窄屏大字时，“我的”月度指标自动分行显示',
     ],
   ),
   (
@@ -527,33 +526,31 @@ class _BrandBlock extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    final iconShape = Radii.shape(26);
     return Column(
       children: [
-        GestureDetector(
-          behavior: HitTestBehavior.opaque,
+        Pressable(
           onTap: onIconTap,
+          shape: Radii.shape(26),
+          pressedScale: 0.92,
           child: AnimatedBuilder(
             animation: spin,
             builder: (context, child) =>
                 Transform.rotate(angle: spin.value * 2 * math.pi, child: child),
-            child: Container(
-              width: 88,
-              height: 88,
-              decoration: ShapeDecoration(
-                color: colors.card,
-                shape: iconShape,
-                shadows: context.floatingShadows,
-              ),
-              child: ClipPath(
-                clipper: ShapeBorderClipper(shape: iconShape),
+            child: SizedBox.square(
+              dimension: 92,
+              child: ClipRSuperellipse(
+                borderRadius: BorderRadius.circular(26),
                 child: Image.asset(
                   'assets/brand/app_icon.png',
                   fit: BoxFit.cover,
-                  errorBuilder: (context, error, stackTrace) => Icon(
-                    Icons.schedule_rounded,
-                    size: 40,
-                    color: colors.primary,
+                  errorBuilder: (context, error, stackTrace) => PrismCard(
+                    radius: 26,
+                    padding: EdgeInsets.zero,
+                    child: Icon(
+                      Icons.schedule_rounded,
+                      size: 40,
+                      color: colors.primary,
+                    ),
                   ),
                 ),
               ),
@@ -602,7 +599,7 @@ class _BrandBlock extends StatelessWidget {
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
               decoration: ShapeDecoration(
-                color: colors.block,
+                color: colors.primaryContainer.withValues(alpha: 0.55),
                 shape: Radii.pillShape,
               ),
               child: Text(
@@ -636,11 +633,8 @@ class _BrandBlock extends StatelessWidget {
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
             decoration: ShapeDecoration(
-              color: colors.card,
-              shape: Radii.pillShape.copyWith(
-                side: BorderSide(color: colors.cardBorder, width: 0.5),
-              ),
-              shadows: context.shadows,
+              color: colors.primaryContainer.withValues(alpha: 0.45),
+              shape: Radii.pillShape,
             ),
             child: Row(
               mainAxisSize: MainAxisSize.min,

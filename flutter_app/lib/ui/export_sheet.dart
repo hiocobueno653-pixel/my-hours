@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../core/measure_unit.dart';
+import '../core/theme_tokens.dart';
 import '../data/backup.dart';
 import '../data/models.dart';
 import '../platform/export_service.dart';
@@ -20,6 +21,7 @@ Future<void> showExportSheet(
   return showAppSheet<void>(
     context: context,
     builder: (sheetContext) {
+      final colors = sheetContext.colors;
       final unit = sheetContext.unit;
       void triggerExport({required String content, required String name}) {
         if (exporting) return;
@@ -30,8 +32,8 @@ Future<void> showExportSheet(
       return SheetScaffold(
         title: '导出 CSV',
         child: PrismGroupCard(
-          children: [
-            ListRow(
+            children: [
+              ListRow(
                 title: '本月${unit.quantity}表',
                 subtitle: '日期、星期、${unit.name}、备注与月总计',
                 leading: const PrismIconBadge(icon: Icons.table_rows_rounded),
@@ -49,6 +51,7 @@ Future<void> showExportSheet(
                 ),
               ),
               if (includeLedger) ...[
+                Divider(height: 1, indent: 58, color: colors.divider),
                 ListRow(
                   title: '本月账本',
                   subtitle: '类型、分类、金额、关联${unit.name}与结余',
@@ -67,6 +70,7 @@ Future<void> showExportSheet(
                     name: ExportService.stampedName('时页-账本-$month', 'csv'),
                   ),
                 ),
+                Divider(height: 1, indent: 58, color: colors.divider),
                 ListRow(
                   title: '月度概览',
                   subtitle: '${unit.quantity} + 收支 + 分类小计',
@@ -83,8 +87,8 @@ Future<void> showExportSheet(
                   ),
                 ),
               ],
-          ],
-        ),
+            ],
+          ),
       );
     },
   );

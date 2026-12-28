@@ -3,9 +3,6 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:prism_ui/icons/icons.dart' show Glyphs;
-import 'package:prism_ui/icons/glyph_icon.dart';
-import 'package:prism_ui/prism_ui.dart' as pu;
 
 import '../../core/motion.dart';
 import '../../core/formatters.dart';
@@ -13,6 +10,7 @@ import '../../core/theme_tokens.dart';
 import '../../data/constants.dart';
 import '../../ui/toast.dart';
 import '../../ui/prism_widgets.dart';
+import 'package:prism_ui/prism_ui.dart' as pu;
 
 /// 时页品牌首屏：书法字标、1+2 Bento 预览与本地优先承诺。
 class WelcomeScreen extends StatefulWidget {
@@ -90,7 +88,8 @@ class _WelcomeScreenState extends State<WelcomeScreen>
       child: Scaffold(
         backgroundColor: background,
         resizeToAvoidBottomInset: false,
-        body: AppPageBackground(
+        body: pu.LiquidGlassGroup(
+          child: AppPageBackground(
           child: Stack(
             fit: StackFit.expand,
             children: [
@@ -233,6 +232,7 @@ class _WelcomeScreenState extends State<WelcomeScreen>
             ],
           ),
         ),
+        ),
       ),
     );
   }
@@ -327,10 +327,10 @@ class _WelcomeHeading extends StatelessWidget {
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
           decoration: ShapeDecoration(
-            color: colors.card,
-            shape: Radii.pillShape.copyWith(
-              side: BorderSide(color: colors.cardBorder),
-            ),
+            color: pu.LiquidGlassScope.of(context)
+                ? colors.card.withValues(alpha: 0.55)
+                : colors.card,
+            shape: Radii.pillShape,
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
@@ -385,11 +385,13 @@ class _BentoPreview extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    return PrismTonalCard(
-      radius: Radii.hero,
-      tint: 1.3,
-      padding: const EdgeInsets.all(16),
-      child: Column(
+    return Container(
+      decoration: studioHeroDecoration(colors, radius: Radii.hero),
+      child: ClipPath(
+        clipper: ShapeBorderClipper(shape: Radii.shape(Radii.hero)),
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Row(
@@ -467,6 +469,8 @@ class _BentoPreview extends StatelessWidget {
               ),
             ],
           ),
+        ),
+      ),
     );
   }
 }
@@ -698,34 +702,106 @@ class _StartButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
+    final baseShape = Radii.shape(18);
+    final borderShape = baseShape.copyWith(
+      side: BorderSide(
+        color: Colors.white.withValues(alpha: colors.isDark ? 0.14 : 0.22),
+        width: 0.75,
+      ),
+    );
+    final gradStart = Color.lerp(
+      colors.primary,
+      Colors.white,
+      colors.isDark ? 0.05 : 0.06,
+    )!;
+    final gradEnd = Color.lerp(
+      colors.primary,
+      Colors.black,
+      colors.isDark ? 0.04 : 0.05,
+    )!;
+
     return SizedBox(
       width: double.infinity,
-      child: PrismElasticPress(
-        enabled: onPressed != null,
-        maxGrowth: 10,
-        maxPull: 3.5,
-        child: pu.FilledButton(
-          onPressed: onPressed,
-          style: pu.ButtonStyle.from(
-            shape: pu.AppShape.all(pu.AppCorner.lg),
-            minimumSize: const Size.fromHeight(54),
-            padding: const EdgeInsets.symmetric(horizontal: 24),
-            textStyle: pu.AppTextStyle.headline.of(context, emphasized: true),
-          ),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (busy) ...[
-                pu.ActivityIndicator(size: 16, color: colors.onPrimary),
-                const SizedBox(width: 10),
-                const Text('正在进入…'),
-              ] else ...[
-                const Text('开始使用'),
-                const SizedBox(width: 8),
-                const GlyphIcon(Glyphs.chevronForward, size: 18),
+      child: AnimatedOpacity(
+        opacity: onPressed == null ? 0.62 : 1.0,
+        duration: motionDuration(
+          Timings.press,
+          disableAnimations:
+              MediaQuery.maybeDisableAnimationsOf(context) ?? false,
+        ),
+        child: Pressable(
+          onTap: onPressed,
+          shape: baseShape,
+          pressedScale: 0.975,
+          child: Container(
+            height: 54,
+            padding: const EdgeInsets.symmetric(horizontal: Gaps.xl),
+            decoration: ShapeDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [gradStart, gradEnd],
+              ),
+              shape: borderShape,
+              shadows: onPressed == null
+                  ? null
+                  : [
+                      BoxShadow(
+                        color: colors.primary.withValues(
+                          alpha: colors.isDark ? 0.26 : 0.18,
+                        ),
+                        blurRadius: 14,
+                        offset: const Offset(0, 6),
+                      ),
+                      BoxShadow(
+                        color: const Color(0xFF0A1633)
+                            .withValues(alpha: colors.isDark ? 0.28 : 0.08),
+                        blurRadius: 3,
+                        offset: const Offset(0, 1),
+                      ),
+                    ],
+            ),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                if (busy) ...[
+                  SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: colors.onPrimary,
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Text(
+                    '正在进入…',
+                    style: TextStyle(
+                      color: colors.onPrimary,
+                      fontSize: 16,
+                      fontWeight: FontWeight.w600,
+                      letterSpacing: 0.3,
+                    ),
+                  ),
+                ] else ...[
+                  Text(
+                    '开始使用',
+                    style: TextStyle(
+                      color: colors.onPrimary,
+                      fontSize: 16,
+                      fontWeight: FontWeight.w600,
+                      letterSpacing: 0.4,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Icon(
+                    Icons.arrow_forward_rounded,
+                    size: 18,
+                    color: colors.onPrimary.withValues(alpha: 0.92),
+                  ),
+                ],
               ],
-            ],
+            ),
           ),
         ),
       ),

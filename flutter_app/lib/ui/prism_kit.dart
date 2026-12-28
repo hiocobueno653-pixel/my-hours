@@ -10,7 +10,11 @@ import 'package:flutter/gestures.dart' show kTouchSlop;
 import 'package:flutter/material.dart'
     show Colors, Icon, IconData, Icons, Material, MaterialType;
 import 'package:flutter/services.dart'
-    show HapticFeedback, TextInputFormatter, TextInputAction, TextCapitalization;
+    show
+        HapticFeedback,
+        TextCapitalization,
+        TextInputAction,
+        TextInputFormatter;
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/icons/glyph.dart' as pg;
 import 'package:prism_ui/icons/glyph_icon.dart';
@@ -21,10 +25,34 @@ import '../core/theme_tokens.dart';
 import 'prism_l10n.dart';
 import 'prism_scope.dart';
 
-/// 控制当前子树内的页面卡片是否启用 `prism_ui.LiquidGlass` 液态玻璃。
+const _EmptyListenable _emptyListenable = _EmptyListenable();
+const AlwaysStoppedAnimation<bool> _neverLoading = AlwaysStoppedAnimation<bool>(
+  false,
+);
+
+pu.ScaffoldBar prismSheetBar({required WidgetBuilder builder}) {
+  return pu.ScaffoldBar(
+    isCompact: true,
+    listenable: _emptyListenable,
+    loading: _neverLoading,
+    builder: builder,
+  );
+}
+
+class _EmptyListenable implements Listenable {
+  const _EmptyListenable();
+
+  @override
+  void addListener(VoidCallback listener) {}
+
+  @override
+  void removeListener(VoidCallback listener) {}
+}
+
+/// 标记当前子树内卡片使用液态玻璃（全站默认 true，所有页面与弹层统一开启）。
 ///
-/// 默认全站开启（受 `pu.LiquidGlassScope` 与减少动效/高对比度约束）；
-/// 「我的」页面显式置为 `false`，保持纯净实色卡片表面；其他页面与弹层内卡片均使用液态玻璃。
+/// 只有用户主动选择「纯色」材质或系统开启高对比度时，[pu.LiquidGlassScope]
+/// 才会在更外层关闭玻璃；「减少动效」只关闭形变动画，保留玻璃材质。
 class PrismCardGlassScope extends InheritedWidget {
   const PrismCardGlassScope({
     super.key,
@@ -34,8 +62,6 @@ class PrismCardGlassScope extends InheritedWidget {
 
   final bool enabled;
 
-  /// 只有「我的」页显式包裹 `PrismCardGlassScope(enabled: false)`，
-  /// 其余所有位置（工时、账本、统计、所有二级页以及弹层）默认开启液态玻璃。
   static bool of(BuildContext context) =>
       context
           .dependOnInheritedWidgetOfExactType<PrismCardGlassScope>()
@@ -47,8 +73,8 @@ class PrismCardGlassScope extends InheritedWidget {
       enabled != oldWidget.enabled;
 }
 
-/// 面向内容卡片调校的 `prism_ui.LiquidGlassStyle`：
-/// 通透磨砂折射 + 清晰的玻璃高光棱边，同时保障深浅色模式下的正文对比度。
+/// 面向内容卡片调校的 `prism_ui.LiquidGlassStyle`：通透磨砂折射 + 高光棱边，
+/// 同时保证深浅色模式下文字与语义色的对比度。
 pu.LiquidGlassStyle prismCardGlassStyle(
   pu.ColorScheme scheme, {
   Color? fill,
@@ -59,79 +85,76 @@ pu.LiquidGlassStyle prismCardGlassStyle(
   Color base =
       fill ??
       (dark
-          ? Color.lerp(
-              scheme.surfaceContainer,
-              scheme.surfaceContainerHigh,
-              0.42,
-            )!
+          ? Color.lerp(scheme.surface, scheme.surfaceContainerHigh, 0.45)!
           : scheme.surfaceBright);
   if (tint != null && tintWeight > 0) {
     base = Color.lerp(base, tint, tintWeight.clamp(0.0, 0.45))!;
   }
   final alpha = fill != null
-      ? (dark ? 0.74 : 0.78)
-      : (dark ? 0.56 : 0.64);
+      ? (dark ? 0.72 : 0.80)
+      : (dark ? 0.46 : 0.56);
   return dark
       ? pu.LiquidGlassStyle(
           tint: base.withValues(alpha: alpha),
-          contrast: -0.35,
-          blur: 0,
-          haze: 0.68,
+          contrast: -0.4,
+          blur: 3.0,
+          haze: 0.62,
           hazeBlur: 16.0,
-          refraction: 28,
-          bevel: 18,
-          saturation: 2.1,
-          brightness: 1.08,
-          rim: 0.30,
+          refraction: 44,
+          bevel: 22,
+          saturation: 2.4,
+          brightness: 1.14,
+          rim: 0.42,
           rimWidth: 1.25,
-          rimTail: 0.18,
+          rimTail: 0.17,
           rimFocus: 1,
-          rimAdded: 0.40,
-          hairline: 0,
+          rimAdded: 0.45,
           hairlineSide: 0.75,
         )
       : pu.LiquidGlassStyle(
           tint: base.withValues(alpha: alpha),
-          contrast: 0.35,
-          blur: 0,
-          haze: 0.68,
+          contrast: 0.4,
+          blur: 3.0,
+          haze: 0.62,
           hazeBlur: 16.0,
-          refraction: 28,
-          bevel: 18,
-          saturation: 1.85,
-          brightness: 1.02,
-          rim: 0.36,
+          refraction: 44,
+          bevel: 22,
+          saturation: 2.08,
+          brightness: 1.04,
+          rim: 0.45,
           rimWidth: 1.25,
-          rimTail: 0.18,
+          rimTail: 0.17,
           rimFocus: 1,
-          rimAdded: 0.42,
-          hairline: 0.22,
-          hairlineSide: 0.65,
+          rimAdded: 0.45,
+          hairline: 0.25,
+          hairlineSide: 0.75,
         );
 }
 
-/// 液态玻璃卡片外投影（由 `pu.LiquidGlass` 用 evenOdd 裁切只画在玻璃外部，不透底发脏）。
+/// 液态玻璃卡片外投影（由 `pu.LiquidGlass` 用 evenOdd 裁切只画在玻璃外部）。
 List<BoxShadow> prismCardGlassShadows(pu.ColorScheme scheme) {
   final dark = scheme.brightness == Brightness.dark;
   return [
     BoxShadow(
-      color: scheme.shadow.withValues(alpha: dark ? 0.24 : 0.055),
-      blurRadius: dark ? 24 : 20,
-      offset: Offset(0, dark ? 8 : 6),
+      color: scheme.shadow.withValues(alpha: dark ? 0.32 : 0.075),
+      blurRadius: dark ? 28 : 24,
+      offset: Offset(0, dark ? 10 : 8),
     ),
     BoxShadow(
-      color: scheme.shadow.withValues(alpha: dark ? 0.12 : 0.025),
-      blurRadius: 4,
-      offset: const Offset(0, 1),
+      color: scheme.shadow.withValues(alpha: dark ? 0.16 : 0.04),
+      blurRadius: 6,
+      offset: const Offset(0, 2),
     ),
   ];
 }
 
-/// 全局统一的 `prism_ui` 弹性按压动画包装（基于 [pu.ElasticPress]）。
+/// 全站统一的 `prism_ui` 弹性按钮动画（基于 [pu.ElasticPress]）。
 ///
-/// - 按下时按 prism 物理弹簧弹性膨起并轻微跟手拉伸，松手后完整回弹；
-/// - 处于可滚动列表内时，一旦手指拖动超过 `kTouchSlop` 立即回正，绝不干扰滚动；
-/// - 尊重 `MediaQuery.disableAnimations`，减少动效下自动关闭形变。
+/// - 按下时按 prism 弹簧物理曲线膨起、跟随手指轻微拉伸，松手后完整回弹；
+/// - 若祖先已有一层生效中的 `PrismElasticPress`（例如列表行里嵌了图标按钮），
+///   内层自动让位，只保留最外层统一形变，杜绝双重放大与抖动感；
+/// - 处于可滚动列表内且手指移动超过 `kTouchSlop` 时立即回正，绝不干扰滚动；
+/// - 尊重 `MediaQuery.disableAnimations`（「减少动效」开关）。
 class PrismElasticPress extends StatelessWidget {
   const PrismElasticPress({
     super.key,
@@ -143,21 +166,34 @@ class PrismElasticPress extends StatelessWidget {
 
   final Widget child;
   final bool enabled;
+
+  /// 最大膨起量（逻辑像素），内部换算自 [pu.ElasticPress.growthOf]。
   final double maxGrowth;
   final double maxPull;
 
   @override
   Widget build(BuildContext context) {
     final disable = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
-    final active = enabled && !disable;
-    if (!active) return child;
-    return pu.ElasticPress(
-      enabled: true,
-      maxGrowth: maxGrowth,
-      maxPull: maxPull,
-      child: _ScrollAwareElasticGuard(child: child),
+    final nested = context.dependOnInheritedWidgetOfExactType<
+        _PrismElasticScope>() !=
+        null;
+    if (!enabled || disable || nested) return child;
+    return _PrismElasticScope(
+      child: pu.ElasticPress(
+        enabled: true,
+        maxGrowth: maxGrowth,
+        maxPull: maxPull,
+        child: _ScrollAwareElasticGuard(child: child),
+      ),
     );
   }
+}
+
+class _PrismElasticScope extends InheritedWidget {
+  const _PrismElasticScope({required super.child});
+
+  @override
+  bool updateShouldNotify(covariant InheritedWidget oldWidget) => false;
 }
 
 class _ScrollAwareElasticGuard extends StatefulWidget {
@@ -210,134 +246,6 @@ class _ScrollAwareElasticGuardState extends State<_ScrollAwareElasticGuard> {
       child: widget.child,
     );
   }
-}
-
-const _EmptyListenable _emptyListenable = _EmptyListenable();
-const AlwaysStoppedAnimation<bool> _neverLoading = AlwaysStoppedAnimation<bool>(
-  false,
-);
-
-pu.ScaffoldBar prismSheetBar({required WidgetBuilder builder}) {
-  return pu.ScaffoldBar(
-    isCompact: true,
-    listenable: _emptyListenable,
-    loading: _neverLoading,
-    builder: builder,
-  );
-}
-
-class _EmptyListenable implements Listenable {
-  const _EmptyListenable();
-
-  @override
-  void addListener(VoidCallback listener) {}
-
-  @override
-  void removeListener(VoidCallback listener) {}
-}
-
-/// 全站柔光氛围底：页面色之上叠加两团随主题色呼吸的静态光晕，让
-/// prism 卡片的层级浮起来，同时不挂载任何模糊层（减少动效 / 高对比关闭）。
-class PrismAmbientBackground extends StatelessWidget {
-  const PrismAmbientBackground({
-    super.key,
-    required this.child,
-    this.baseColor,
-    this.intensity = 1,
-  });
-
-  final Widget child;
-  final Color? baseColor;
-  final double intensity;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.colors;
-    final enabled =
-        intensity > 0 &&
-        !(MediaQuery.maybeDisableAnimationsOf(context) ?? false) &&
-        !MediaQuery.highContrastOf(context);
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        ColoredBox(color: baseColor ?? colors.page),
-        if (enabled)
-          Positioned.fill(
-            child: ExcludeSemantics(
-              child: IgnorePointer(
-                child: RepaintBoundary(
-                  child: CustomPaint(
-                    painter: _AmbientGlowPainter(
-                      primary: colors.primary,
-                      secondary: colors.chart.length > 2
-                          ? colors.chart[2]
-                          : colors.primary,
-                      tertiary: colors.income,
-                      dark: colors.isDark,
-                      intensity: intensity,
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
-        child,
-      ],
-    );
-  }
-}
-
-class _AmbientGlowPainter extends CustomPainter {
-  _AmbientGlowPainter({
-    required this.primary,
-    required this.secondary,
-    required this.tertiary,
-    required this.dark,
-    required this.intensity,
-  });
-
-  final Color primary;
-  final Color secondary;
-  final Color tertiary;
-  final bool dark;
-  final double intensity;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    if (size.isEmpty) return;
-    final w = size.width;
-    final h = size.height;
-    final strength = (dark ? 0.34 : 0.24) * intensity;
-    void glow(Offset center, double radius, Color color, double alpha) {
-      final paint = Paint()
-        ..shader = RadialGradient(
-          colors: [
-            color.withValues(alpha: alpha),
-            color.withValues(alpha: 0),
-          ],
-        ).createShader(Rect.fromCircle(center: center, radius: radius));
-      canvas.drawRect(Rect.fromCircle(center: center, radius: radius), paint);
-    }
-
-    // 铺设上/中/下三组大半径柔光团，让整屏滚动的液态玻璃卡片均有柔和色泽可折射。
-    glow(Offset(w * 0.12, math.min(120, h * 0.14)), w * 0.82, primary, strength);
-    glow(
-      Offset(w * 0.94, math.min(60, h * 0.08)),
-      w * 0.68,
-      secondary,
-      strength * 0.66,
-    );
-    glow(Offset(w * 0.84, h * 0.48), w * 0.78, primary, strength * 0.44);
-    glow(Offset(w * 0.16, h * 0.78), w * 0.82, tertiary, strength * 0.32);
-  }
-
-  @override
-  bool shouldRepaint(covariant _AmbientGlowPainter oldDelegate) =>
-      oldDelegate.primary != primary ||
-      oldDelegate.secondary != secondary ||
-      oldDelegate.tertiary != tertiary ||
-      oldDelegate.dark != dark ||
-      oldDelegate.intensity != intensity;
 }
 
 /// 给裸 MaterialApp（例如旧单元测试）补上 prism 的 Theme 与 ViewScope。
@@ -421,13 +329,9 @@ class PrismPageBar extends StatelessWidget {
                   alignment: AlignmentDirectional.centerStart,
                   child: Padding(
                     padding: EdgeInsetsDirectional.only(start: edgeInset),
-                    child: pu.TonalButtonTheme(
-                      glass: pu.LiquidGlassScope.of(context),
-                      size: pu.TonalButtonSize.bar,
-                      child: SizedBox.square(
-                        dimension: pu.listRowMinHeight,
-                        child: leading,
-                      ),
+                    child: SizedBox.square(
+                      dimension: pu.listRowMinHeight,
+                      child: leading,
                     ),
                   ),
                 )
@@ -520,9 +424,7 @@ class PrismPageScaffold extends StatelessWidget {
       ),
       headerBuilder: header == null ? null : (_) => header!,
       foot: foot,
-      body: PrismAmbientBackground(
-        child: pu.LiquidGlassGroup(child: body),
-      ),
+      body: body,
       backgroundColor: backgroundColor ?? colors.page,
       resizeToAvoidBottomInset: resizeToAvoidBottomInset,
     );
@@ -563,8 +465,10 @@ class PrismPageList extends StatelessWidget {
   }
 }
 
-/// prism 内容卡：全站默认走 `prism_ui.LiquidGlass` 液态玻璃材质，
-/// 「我的」页面、纯色模式、减少动效与高对比度下自动退回 prism 实色表面。
+/// prism 内容卡：全站统一使用 `prism_ui.LiquidGlass` 液态玻璃材质（含「我的」页）。
+///
+/// 在「减少动效」或「纯色」设置下退回 `pu.Card` 或关闭形变的玻璃面；可点击卡片
+/// 统一使用 `pu.PressSurface` 按压光晕 + `PrismElasticPress` 弹性动画。
 class PrismCard extends StatelessWidget {
   const PrismCard({
     super.key,
@@ -594,7 +498,7 @@ class PrismCard extends StatelessWidget {
   final bool fillsSelection;
   final bool inert;
 
-  /// 为 null 时读取 [PrismCardGlassScope]（全站默认 true，「我的」页为 false）。
+  /// 为 null 时读取 [PrismCardGlassScope]（全站默认 true）。
   final bool? glass;
   final Color? glassTint;
   final double glassTintWeight;
@@ -698,18 +602,34 @@ class _PrismGlassCardState extends State<_PrismGlassCard> {
     final scheme = pu.Theme.of(context).colorScheme;
     final level = context.raisedSurfaceLevel;
     final filledSelected = widget.selected && widget.fillsSelection;
+    final content = widget.fill != null
+        ? filledSelected
+              ? scheme.primary
+              : widget.fill!
+        : filledSelected
+        ? scheme.primary
+        : null;
     final style = filledSelected
         ? pu.LiquidGlassStyle.tinted(scheme, scheme.primary)
         : prismCardGlassStyle(
             scheme,
-            fill: widget.fill,
+            fill: content,
             tint: widget.tint,
             tintWeight: widget.tintWeight,
           );
     final shape = pu.AppShape.all(widget.radius);
+    // 用 pu.Card 承接文字/图标默认色与 SurfaceScope 语义，但把卡片填充交给玻璃，
+    // 保持和实色分支完全一致的排版与文本继承。
     final scopedChild = pu.SurfaceScope(level: level, child: widget.child);
     final inner = widget.onPressed == null
-        ? Padding(padding: widget.padding, child: scopedChild)
+        ? Padding(
+            padding: widget.padding,
+            child: _CardTypographyScope(
+              onPrimary: false,
+              fillColor: Colors.transparent,
+              child: scopedChild,
+            ),
+          )
         : pu.PressSurface(
             fill: Colors.transparent,
             shape: shape,
@@ -721,7 +641,11 @@ class _PrismGlassCardState extends State<_PrismGlassCard> {
             statesController: _states,
             childFills: true,
             clipsChild: true,
-            child: scopedChild,
+            child: _CardTypographyScope(
+              onPrimary: filledSelected,
+              fillColor: Colors.transparent,
+              child: scopedChild,
+            ),
           );
     return pu.LiquidGlass(
       style: style,
@@ -733,8 +657,40 @@ class _PrismGlassCardState extends State<_PrismGlassCard> {
   }
 }
 
-/// 全站统一 prism 原生文本输入框：替换 Material `TextField`，使用
-/// `pu.TextField` 的平滑圆角输入框、原生选区/放大镜与聚焦渐变过渡。
+/// 复刻 `pu.Card` 的 `DefaultTextStyle` 与 `IconTheme` 包裹，保证卡片内文字层级一致。
+class _CardTypographyScope extends StatelessWidget {
+  const _CardTypographyScope({
+    required this.child,
+    required this.onPrimary,
+    required this.fillColor,
+  });
+
+  final Widget child;
+  final bool onPrimary;
+  final Color fillColor;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = pu.Theme.of(context);
+    final scheme = theme.colorScheme;
+    return DefaultTextStyle(
+      style: pu.AppTextStyle.subheadline
+          .of(context, emphasized: true)
+          .copyWith(color: onPrimary ? scheme.onPrimary : scheme.onSurface),
+      child: IconTheme(
+        data: IconTheme.of(context).merge(
+          IconThemeData(
+            color: onPrimary ? scheme.onPrimary : scheme.onSurface,
+            size: 20,
+          ),
+        ),
+        child: child,
+      ),
+    );
+  }
+}
+
+/// 全站统一 prism 原生文本输入框：`pu.TextField` 提供平滑圆角、原生选区与聚焦过渡。
 class PrismTextField extends StatelessWidget {
   const PrismTextField({
     super.key,
@@ -781,7 +737,8 @@ class PrismTextField extends StatelessWidget {
   final ValueChanged<String>? onChanged;
   final ValueChanged<String>? onSubmitted;
 
-  /// 裸输入框模式：去除外框与填充，由外层胶囊/容器承载背景。
+  /// 裸输入框模式：去除外框、填充与最小高度约束，由外层胶囊/容器承载背景，
+  /// 防止 `pu.TextField` 默认 48dp 最小高度撑爆 38dp 胶囊。
   final bool bare;
 
   @override
@@ -790,13 +747,14 @@ class PrismTextField extends StatelessWidget {
     final borderRadius = bare
         ? pu.AppRadius.none
         : pu.AppRadius.all(pu.AppCorner.lg);
-    final borderSide = BorderSide(
-      color: colors.cardBorder.withValues(alpha: 0.95),
-      width: 0.8,
-    );
     final shape = pu.AppShape.input.copyWith(
       borderRadius: borderRadius,
-      borderSide: bare ? BorderSide.none : borderSide,
+      borderSide: bare
+          ? BorderSide.none
+          : BorderSide(
+              color: colors.cardBorder.withValues(alpha: 0.9),
+              width: 0.8,
+            ),
     );
     return pu.TextField(
       key: fieldKey,
@@ -815,10 +773,9 @@ class PrismTextField extends StatelessWidget {
       inputFormatters: inputFormatters,
       onChanged: onChanged,
       onSubmitted: onSubmitted,
-      style: style ??
-          pu.AppTextStyle.subheadline
-              .of(context)
-              .copyWith(color: colors.text),
+      style:
+          style ??
+          pu.AppTextStyle.subheadline.of(context).copyWith(color: colors.text),
       decoration: pu.InputDecoration(
         isCollapsed: bare,
         constraints: bare ? const BoxConstraints() : null,
@@ -850,7 +807,7 @@ class PrismTextField extends StatelessWidget {
   }
 }
 
-/// 分组卡片：内部 ListRow 共用一张超椭圆卡，用细发丝线分隔。
+/// 分组卡片：内部 ListRow 共用一张液态玻璃超椭圆卡，用细发丝线分隔。
 class PrismGroupCard extends StatelessWidget {
   const PrismGroupCard({
     super.key,
@@ -881,7 +838,7 @@ class PrismGroupCard extends StatelessWidget {
       padding: EdgeInsets.zero,
       glass: glass,
       child: ClipRSuperellipse(
-        borderRadius: pu.AppRadius.all(pu.AppCorner.listGroup),
+        borderRadius: BorderRadius.circular(pu.AppCorner.listGroup),
         child: Padding(
           padding: padding,
           child: Column(mainAxisSize: MainAxisSize.min, children: rows),
@@ -891,7 +848,7 @@ class PrismGroupCard extends StatelessWidget {
   }
 }
 
-/// prism 原生行：统一使用 `PressSurface` 涟漪反馈与 `PrismElasticPress` 弹性触感。
+/// prism 原生行：无自绘背景，统一使用 `PressSurface` 涟漪 + `PrismElasticPress` 弹性动画。
 class PrismRow extends StatelessWidget {
   const PrismRow({
     super.key,
@@ -931,7 +888,11 @@ class PrismRow extends StatelessWidget {
               children: [
                 ?trailing,
                 if (showChevron)
-                  const GlyphIcon(Glyphs.chevronForward, size: 18),
+                  GlyphIcon(
+                    Glyphs.chevronForward,
+                    size: 18,
+                    color: scheme.onSurfaceVariant,
+                  ),
               ],
             ),
     );
@@ -965,7 +926,7 @@ class PrismEmptyIllustration implements pu.Illustration {
   bool get isError => false;
 }
 
-/// 单色线性图标底托（轨道 A）：浅灰/深灰圆底，无彩色发光。
+/// prism 着色图标底托（`pu.GlyphBadge`），并声明 `ListLeadingSpace` 让列表标题对齐。
 class PrismIconBadge extends StatelessWidget implements pu.ListLeadingSpace {
   const PrismIconBadge({
     super.key,
@@ -994,8 +955,6 @@ class PrismIconBadge extends StatelessWidget implements pu.ListLeadingSpace {
   @override
   Widget build(BuildContext context) {
     final resolved = glyph ?? prismGlyphFor(icon);
-    // 非危险项直接使用 prism_ui 的 GlyphBadge：设置行同款着色底托，
-    // 同时实现 ListLeadingSpace，使分组列表的标题与图标自动对齐。
     if (!danger && resolved != null) {
       final seed = icon?.codePoint ?? resolved.hashCode;
       return pu.GlyphBadge(
@@ -1005,8 +964,6 @@ class PrismIconBadge extends StatelessWidget implements pu.ListLeadingSpace {
     }
     final scheme = pu.Theme.of(context).colorScheme;
     if (!danger) {
-      // 没有 prism 字形的 Material 图标也画在与 GlyphBadge 相同的着色底托上，
-      // 让设置类列表的图标语言保持一致。
       final seed = icon?.codePoint ?? glyph.hashCode;
       final (plate, ink) = scheme.glyphFills.of(
         _tones[seed.abs() % _tones.length],
@@ -1021,7 +978,6 @@ class PrismIconBadge extends StatelessWidget implements pu.ListLeadingSpace {
             : Icon(icon, size: 18, color: ink),
       );
     }
-    final color = scheme.error;
     return Container(
       width: size,
       height: size,
@@ -1033,8 +989,8 @@ class PrismIconBadge extends StatelessWidget implements pu.ListLeadingSpace {
         ),
       ),
       child: glyph != null
-          ? GlyphIcon(glyph!, size: size * 0.52, color: color)
-          : Icon(icon, size: size * 0.50, color: color),
+          ? GlyphIcon(glyph!, size: size * 0.52, color: scheme.error)
+          : Icon(icon, size: size * 0.50, color: scheme.error),
     );
   }
 }
@@ -1080,6 +1036,7 @@ class PrismIconAction extends StatelessWidget {
             style: pu.ButtonStyle.from(
               backgroundColor: scheme.primary,
               foregroundColor: scheme.onPrimary,
+              pressLook: pu.PressLook.none,
             ),
           )
         : pu.IconButton(
@@ -1087,12 +1044,11 @@ class PrismIconAction extends StatelessWidget {
             icon: child,
             tooltip: tooltip,
             isSelected: selected,
-            style: selected
-                ? pu.ButtonStyle.from(
-                    foregroundColor: scheme.primary,
-                    backgroundColor: scheme.primaryContainer,
-                  )
-                : null,
+            style: pu.ButtonStyle.from(
+              foregroundColor: selected ? scheme.primary : null,
+              backgroundColor: selected ? scheme.primaryContainer : null,
+              pressLook: pu.PressLook.none,
+            ),
           );
     return PrismElasticPress(
       enabled: enabled,
@@ -1103,7 +1059,7 @@ class PrismIconAction extends StatelessWidget {
   }
 }
 
-/// prism 胶囊按钮（主操作）。
+/// prism 胶囊按钮（主操作），统一弹性动画。
 class PrismPrimaryButton extends StatelessWidget {
   const PrismPrimaryButton({
     super.key,
@@ -1127,6 +1083,7 @@ class PrismPrimaryButton extends StatelessWidget {
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
     );
+    const elasticStyle = pu.ButtonStyle(pressLook: pu.PressLook.none);
     final button = PrismElasticPress(
       enabled: onPressed != null,
       maxGrowth: 9,
@@ -1134,22 +1091,28 @@ class PrismPrimaryButton extends StatelessWidget {
       child: glyph != null
           ? pu.FilledButton.icon(
               onPressed: onPressed,
+              style: elasticStyle,
               icon: GlyphIcon(glyph!, size: 20),
               label: labelWidget,
             )
           : icon != null
           ? pu.FilledButton.icon(
               onPressed: onPressed,
+              style: elasticStyle,
               icon: PrismGlyphOrIcon(icon!, size: 20),
               label: labelWidget,
             )
-          : pu.FilledButton(onPressed: onPressed, child: labelWidget),
+          : pu.FilledButton(
+              onPressed: onPressed,
+              style: elasticStyle,
+              child: labelWidget,
+            ),
     );
     return expand ? SizedBox(width: double.infinity, child: button) : button;
   }
 }
 
-/// prism 次级胶囊按钮。
+/// prism 次级胶囊按钮，统一弹性动画。
 class PrismSecondaryButton extends StatelessWidget {
   const PrismSecondaryButton({
     super.key,
@@ -1173,6 +1136,7 @@ class PrismSecondaryButton extends StatelessWidget {
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
     );
+    const elasticStyle = pu.ButtonStyle(pressLook: pu.PressLook.none);
     final button = PrismElasticPress(
       enabled: onPressed != null,
       maxGrowth: 9,
@@ -1180,16 +1144,22 @@ class PrismSecondaryButton extends StatelessWidget {
       child: glyph != null
           ? pu.OutlinedButton.icon(
               onPressed: onPressed,
+              style: elasticStyle,
               icon: GlyphIcon(glyph!, size: 20),
               label: labelWidget,
             )
           : icon != null
           ? pu.OutlinedButton.icon(
               onPressed: onPressed,
+              style: elasticStyle,
               icon: PrismGlyphOrIcon(icon!, size: 20),
               label: labelWidget,
             )
-          : pu.OutlinedButton(onPressed: onPressed, child: labelWidget),
+          : pu.OutlinedButton(
+              onPressed: onPressed,
+              style: elasticStyle,
+              child: labelWidget,
+            ),
     );
     return expand ? SizedBox(width: double.infinity, child: button) : button;
   }
