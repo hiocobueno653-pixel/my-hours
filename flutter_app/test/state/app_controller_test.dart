@@ -142,6 +142,38 @@ void main() {
     },
   );
 
+  test('撤销本月结算不会清除原本未结算记录的时薪快照', () {
+    // 两天各 8 小时、时薪 20；日编辑器保存时都会写入当前时薪快照。
+    ctrl().saveDay('2026-08-20', 8, '', rate: 20);
+    ctrl().saveDay('2026-08-21', 8, '', rate: 20);
+    expect(st().records.every((r) => r.rate == 20), isTrue);
+
+    // 只结算第一天，第二天保持未结算。
+    expect(ctrl().setRecordSettled('2026-08-20', true), isTrue);
+    expect(
+      st().records.firstWhere((r) => r.date == '2026-08-20').settled,
+      isTrue,
+    );
+    expect(
+      st().records.firstWhere((r) => r.date == '2026-08-21').settled,
+      isFalse,
+    );
+
+    // 撤销本月结算：两天都回到未结算，但时薪快照都不应被清除。
+    ctrl().settleMonth('2026-08', false);
+    expect(st().records.every((r) => !r.settled), isTrue);
+    expect(st().records.every((r) => r.rate == 20), isTrue);
+
+    // 之后将时薪改为 30：第二天原先保存的 160 元保持 160，不会漂移成 240。
+    ctrl().saveWorkProfile(
+      const WorkProfile(id: 'work-default', name: '默认工作', hourlyRate: 30),
+    );
+    final day2 = st().records.firstWhere((r) => r.date == '2026-08-21');
+    expect(day2.rate, 20);
+    expect(recordPay(day2, st().workProfiles), 160);
+    expect(getMonthPay(st().records, '2026-08', st().workProfiles), 320);
+  });
+
   test('删除工作时把旧价固化到已结算记录', () {
     ctrl().replaceAll(
       backup(
