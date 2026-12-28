@@ -255,10 +255,14 @@ class _WagePanelSheetState extends ConsumerState<WagePanelSheet>
           if (breakdown.isEmpty)
             const EmptyState(title: '本月还没有可结算的工资')
           else
-            for (final row in breakdown)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 8),
-                child: Row(
+            GlassCard(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+              child: Column(
+                children: [
+                  for (final row in breakdown)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 8),
+                    child: Row(
                   children: [
                     Expanded(
                       child: Column(
@@ -279,18 +283,21 @@ class _WagePanelSheetState extends ConsumerState<WagePanelSheet>
                         ],
                       ),
                     ),
-                    Text(
-                      formatAmount(row.pay, withSymbol: true),
-                      style: TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w600,
-                        color: colors.text,
-                        fontFeatures: tabularFigures,
+                      Text(
+                        formatAmount(row.pay, withSymbol: true),
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w600,
+                          color: colors.text,
+                          fontFeatures: tabularFigures,
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
+                ],
               ),
+            ),
           const SizedBox(height: Gaps.xl),
           _PaydaySettleButton(
             enabled: summary.pending > 0 && !_stamped,
@@ -867,29 +874,22 @@ class _WorkManagerSheetState extends ConsumerState<WorkManagerSheet> {
               const SizedBox(width: Gaps.sm),
               Expanded(
                 flex: 3,
-                child: TextField(
+                child: PrismTextField(
                   controller: _name,
                   maxLength: maxWorkNameLength,
-                  decoration: const InputDecoration(
-                    counterText: '',
-                    hintText: '名称',
-                    isDense: true,
-                  ),
+                  hintText: '名称',
                 ),
               ),
               if (!kHoursOnly) ...[
                 const SizedBox(width: Gaps.sm),
                 Expanded(
                   flex: 2,
-                  child: TextField(
+                  child: PrismTextField(
                     controller: _rate,
                     keyboardType: const TextInputType.numberWithOptions(
                       decimal: true,
                     ),
-                    decoration: InputDecoration(
-                      hintText: context.unit.rateName,
-                      isDense: true,
-                    ),
+                    hintText: context.unit.rateName,
                   ),
                 ),
               ],
@@ -991,12 +991,9 @@ class _WorkManagerSheetState extends ConsumerState<WorkManagerSheet> {
 
   Widget _editBlock(WorkProfile profile, AppSettings? settings) {
     final colors = context.colors;
-    return Container(
+    return GlassCard(
       padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
-      decoration: ShapeDecoration(
-        color: colors.block,
-        shape: Radii.shape(Radii.md),
-      ),
+      radius: Radii.md,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -1022,32 +1019,25 @@ class _WorkManagerSheetState extends ConsumerState<WorkManagerSheet> {
               const SizedBox(width: Gaps.sm),
               Expanded(
                 flex: 3,
-                child: TextField(
+                child: PrismTextField(
                   controller: _editName,
                   autofocus: true,
                   maxLength: maxWorkNameLength,
                   textInputAction: TextInputAction.done,
-                  decoration: const InputDecoration(
-                    counterText: '',
-                    hintText: '名称',
-                    isDense: true,
-                  ),
+                  hintText: '名称',
                 ),
               ),
               if (!kHoursOnly) ...[
                 const SizedBox(width: Gaps.sm),
                 Expanded(
                   flex: 2,
-                  child: TextField(
+                  child: PrismTextField(
                     controller: _editRate,
                     keyboardType: const TextInputType.numberWithOptions(
                       decimal: true,
                     ),
                     textInputAction: TextInputAction.done,
-                    decoration: InputDecoration(
-                      hintText: context.unit.rateName,
-                      isDense: true,
-                    ),
+                    hintText: context.unit.rateName,
                     onSubmitted: (_) => _saveEdit(profile),
                   ),
                 ),

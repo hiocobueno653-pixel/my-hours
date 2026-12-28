@@ -26,6 +26,7 @@ import '../../ui/month_picker.dart';
 import '../../ui/pinned_header.dart';
 import '../../ui/prism_widgets.dart';
 import '../../ui/sheet.dart';
+import '../../ui/undo_host.dart';
 import '../ledger/ledger_view.dart';
 import 'budget_panel.dart';
 import 'month_detail.dart';
@@ -2107,6 +2108,7 @@ Future<void> showDayEditor(
   return showAppSheet<void>(
     context: context,
     dismissible: false,
+    detents: const [0.88, 0.94],
     builder: (_) => DayEditorSheet(date: date, record: record),
   );
 }
@@ -2414,59 +2416,32 @@ class _DayEditorSheetState extends ConsumerState<DayEditorSheet> {
           ],
           FormRow(
             label: '备注',
-            child: TextField(
+            child: PrismTextField(
               controller: _remark,
               focusNode: _remarkFocus,
               maxLength: maxRemarkLength,
               maxLines: 2,
               minLines: 1,
-              decoration: const InputDecoration(
-                counterText: '',
-                hintText: '做了什么',
-              ),
+              hintText: '做了什么',
             ),
           ),
           if (!kHoursOnly) ...[
-            Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        '已结算',
-                        style: TextStyle(fontSize: 14, color: colors.text),
-                      ),
-                      if (_previewPay <= 0)
-                        Padding(
-                          padding: const EdgeInsets.only(top: 2),
-                          child: Text(
-                            '当天工资为 0，无需结算',
-                            style: TextStyle(
-                              fontSize: 11.5,
-                              color: colors.text3,
-                            ),
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-                pu.Switch(
-                  value: _settled && _previewPay > 0,
-                  semanticLabel: '已结算',
-                  onChanged: _previewPay <= 0
-                      ? null
-                      : (value) => setState(() => _settled = value),
-                ),
-              ],
+            GlassCard(
+              padding: EdgeInsets.zero,
+              radius: pu.AppCorner.md,
+              child: LiquidSwitchRow(
+                title: '已结算',
+                subtitle: _previewPay <= 0 ? '当天工资为 0，无需结算' : null,
+                value: _settled && _previewPay > 0,
+                onChanged: _previewPay <= 0
+                    ? null
+                    : (value) => setState(() => _settled = value),
+              ),
             ),
             const SizedBox(height: Gaps.md),
-            Container(
+            PrismCard(
               padding: const EdgeInsets.all(Gaps.lg),
-              decoration: ShapeDecoration(
-                color: colors.block,
-                shape: Radii.shape(Radii.md),
-              ),
+              radius: pu.AppCorner.md,
               child: Row(
                 children: [
                   Text(
@@ -2511,19 +2486,13 @@ class _DayDateNavigator extends StatelessWidget {
     final colors = context.colors;
     return ConstrainedBox(
       constraints: const BoxConstraints(maxWidth: 224),
-      child: Container(
-        height: 46,
-        padding: const EdgeInsets.symmetric(horizontal: 2),
-        decoration: ShapeDecoration(
-          color: colors.block.withValues(alpha: colors.isDark ? 0.72 : 0.88),
-          shape: Radii.pillShape.copyWith(
-            side: BorderSide(
-              color: colors.cardBorder.withValues(alpha: 0.72),
-              width: 0.8,
-            ),
-          ),
-        ),
+      child: PrismCard(
+        radius: pu.AppCorner.full,
+        padding: const EdgeInsets.symmetric(horizontal: 1),
+        glassTint: colors.primary,
+        glassTintWeight: 0.04,
         child: Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
             _DayStepButton(
               icon: Icons.chevron_left_rounded,
@@ -2531,15 +2500,17 @@ class _DayDateNavigator extends StatelessWidget {
               onTap: onPrevious,
             ),
             Expanded(
-              child: Text(
-                formatDateLabel(date),
-                textAlign: TextAlign.center,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w600,
-                  color: colors.text,
+              child: Center(
+                child: Text(
+                  formatDateLabel(date),
+                  textAlign: TextAlign.center,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w600,
+                    color: colors.text,
+                  ),
                 ),
               ),
             ),
@@ -2617,14 +2588,9 @@ class DayDetailSheet extends ConsumerWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Container(
+          PrismCard(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-            decoration: ShapeDecoration(
-              color: colors.page,
-              shape: Radii.shape(
-                Radii.lg,
-              ).copyWith(side: BorderSide(color: colors.divider, width: 0.7)),
-            ),
+            radius: pu.AppCorner.lg,
             child: IntrinsicHeight(
               child: Row(
                 children: [
@@ -2709,14 +2675,9 @@ class DayDetailSheet extends ConsumerWidget {
           ),
           const SizedBox(height: Gaps.md),
           if (!kHoursOnly || record.remark.isNotEmpty)
-            Container(
+            PrismCard(
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
-              decoration: ShapeDecoration(
-                color: colors.page,
-                shape: Radii.shape(
-                  Radii.lg,
-                ).copyWith(side: BorderSide(color: colors.divider, width: 0.7)),
-              ),
+              radius: pu.AppCorner.lg,
               child: Column(
                 children: [
                   if (!kHoursOnly) ...[
@@ -2814,32 +2775,28 @@ class DayDetailSheet extends ConsumerWidget {
                       danger: true,
                     );
                     if (confirmed != true || !context.mounted) return;
-                    final messenger = ScaffoldMessenger.of(context);
+                    // 使用当前弹层所在 Navigator 的 Overlay：prism 的 sheetNavigator
+                    // 位于应用根 Navigator 内部，若取 rootOverlay 会被弹层背景盖住。
+                    final overlay = Overlay.of(context, rootOverlay: false);
                     controller.deleteDay(record.date);
                     if (context.mounted) {
                       Navigator.of(context).pop();
-                      messenger.showSnackBar(
-                        SnackBar(
-                          content: const Text('已删除 · 可撤销'),
-                          behavior: SnackBarBehavior.floating,
-                          duration: const Duration(seconds: 6),
-                          action: SnackBarAction(
-                            label: '撤销',
-                            onPressed: () {
-                              controller.saveDay(
-                                record.date,
-                                record.hours,
-                                record.remark,
-                                workId: record.workId,
-                                rate: record.rate,
-                                fixedPay: record.fixedPay,
-                                settled: record.settled,
-                              );
-                            },
-                          ),
-                        ),
-                      );
                     }
+                    AppUndo.showInOverlay(
+                      overlay,
+                      message: '已删除 · 可撤销（${formatDateLabel(record.date)}）',
+                      onUndo: () {
+                        controller.saveDay(
+                          record.date,
+                          record.hours,
+                          record.remark,
+                          workId: record.workId,
+                          rate: record.rate,
+                          fixedPay: record.fixedPay,
+                          settled: record.settled,
+                        );
+                      },
+                    );
                   },
                   shape: Radii.shape(Radii.lg),
                   pressedScale: 0.94,

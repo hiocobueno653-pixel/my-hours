@@ -125,7 +125,9 @@ class _CategoryManagerSheetState extends ConsumerState<CategoryManagerSheet> {
               ),
             ),
             const SizedBox(height: Gaps.sm),
-            Wrap(
+            GlassCard(
+              padding: const EdgeInsets.all(14),
+              child: Wrap(
               spacing: Gaps.sm,
               runSpacing: Gaps.sm,
               children: [
@@ -133,13 +135,8 @@ class _CategoryManagerSheetState extends ConsumerState<CategoryManagerSheet> {
                   Container(
                     padding: const EdgeInsets.fromLTRB(5, 4, 11, 4),
                     decoration: ShapeDecoration(
-                      color: colors.block,
-                      shape: Radii.pillShape.copyWith(
-                        side: BorderSide(
-                          color: colors.cardBorder.withValues(alpha: 0.65),
-                          width: 0.6,
-                        ),
-                      ),
+                      color: colors.primaryContainer.withValues(alpha: 0.45),
+                      shape: Radii.pillShape,
                     ),
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
@@ -161,6 +158,7 @@ class _CategoryManagerSheetState extends ConsumerState<CategoryManagerSheet> {
                     ),
                   ),
               ],
+              ),
             ),
             const SizedBox(height: Gaps.xl),
             Text(
@@ -296,14 +294,10 @@ class _CategoryManagerSheetState extends ConsumerState<CategoryManagerSheet> {
                 ),
                 const SizedBox(width: Gaps.sm),
                 Expanded(
-                  child: TextField(
+                  child: PrismTextField(
                     controller: _name,
                     maxLength: maxCategoryNameLength,
-                    decoration: const InputDecoration(
-                      counterText: '',
-                      hintText: '新分类名称',
-                      isDense: true,
-                    ),
+                    hintText: '新分类名称',
                   ),
                 ),
                 const SizedBox(width: Gaps.sm),

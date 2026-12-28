@@ -67,6 +67,7 @@ class SnapSheetRoute<T> extends PopupRoute<T>
     required this.barrierLabel,
     this.detents = snapSheetDetents,
     this.fitsContent = false,
+    this.barrierDismissible = true,
   });
 
   final SnapSheetBuilder builder;
@@ -74,6 +75,9 @@ class SnapSheetRoute<T> extends PopupRoute<T>
   final List<double> detents;
 
   final bool fitsContent;
+
+  @override
+  final bool barrierDismissible;
 
   @override
   final String barrierLabel;
@@ -84,9 +88,6 @@ class SnapSheetRoute<T> extends PopupRoute<T>
       : sheetBarrierColor.withValues(
           alpha: sheetBarrierColor.a * _stackedScrimShare,
         );
-
-  @override
-  bool get barrierDismissible => true;
 
   final _dismissHandler = ValueNotifier<SheetDismissHandler?>(null);
 
@@ -112,6 +113,8 @@ class SnapSheetRoute<T> extends PopupRoute<T>
   }
 
   Future<void> _dismiss() async {
+    // 不可误触关闭的弹层：遮罩点击与下拉拖拽都只回弹，不真正出栈。
+    if (!barrierDismissible) return;
     final handler = _dismissHandler.value;
     if (handler != null) {
       await handler();

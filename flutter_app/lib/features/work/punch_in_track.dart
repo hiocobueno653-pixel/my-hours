@@ -424,6 +424,11 @@ class _FocusTimerHeroReadoutState extends State<FocusTimerHeroReadout>
           final payStr = _hidePay
               ? '+¥•••'
               : '+${formatAmount(livePay, withSymbol: true)}';
+          final colors = context.colors;
+          final darkInk = hero.onSaturated;
+          final payInk = running
+              ? (darkInk ? const Color(0xFF7BE3AC) : colors.income)
+              : hero.accent;
           final payAction = _hidePay ? '显示实时收益' : '隐藏实时收益';
           final subText = widget.crossDay
               ? '归属 ${formatDateLabel(widget.timer.date)} · ${running ? '计时中' : '已暂停'}'
@@ -464,9 +469,10 @@ class _FocusTimerHeroReadoutState extends State<FocusTimerHeroReadout>
                       excludeSemantics: true,
                       child: Tooltip(
                         message: payAction,
-                        child: GestureDetector(
-                          behavior: HitTestBehavior.opaque,
+                        child: Pressable(
                           onTap: _togglePay,
+                          shape: Radii.pillShape,
+                          pressedScale: 0.94,
                           child: FittedBox(
                             fit: BoxFit.scaleDown,
                             child: Container(
@@ -475,10 +481,14 @@ class _FocusTimerHeroReadoutState extends State<FocusTimerHeroReadout>
                                 vertical: 3.5,
                               ),
                               decoration: ShapeDecoration(
-                                color: Colors.white.withValues(alpha: 0.09),
+                                color: darkInk
+                                    ? Colors.white.withValues(alpha: 0.09)
+                                    : colors.primary.withValues(alpha: 0.08),
                                 shape: Radii.pillShape.copyWith(
                                   side: BorderSide(
-                                    color: Colors.white.withValues(alpha: 0.12),
+                                    color: darkInk
+                                        ? Colors.white.withValues(alpha: 0.12)
+                                        : colors.primary.withValues(alpha: 0.14),
                                     width: 0.6,
                                   ),
                                 ),
@@ -489,9 +499,7 @@ class _FocusTimerHeroReadoutState extends State<FocusTimerHeroReadout>
                                   Text(
                                     payStr,
                                     style: TextStyle(
-                                      color: running
-                                          ? const Color(0xFF7BE3AC)
-                                          : hero.accent,
+                                      color: payInk,
                                       fontSize: 12.5,
                                       fontWeight: FontWeight.w600,
                                       fontFeatures: tabularFigures,
@@ -1162,8 +1170,12 @@ class _PunchInTrackState extends State<PunchInTrack>
                         height: double.infinity,
                         decoration: ShapeDecoration(
                           color: paused
-                              ? const Color(0xFFF0B45A).withValues(alpha: 0.18)
-                              : Colors.white.withValues(alpha: 0.10),
+                              ? const Color(0xFFF0B45A).withValues(
+                                  alpha: hero.onSaturated ? 0.18 : 0.26,
+                                )
+                              : hero.onSaturated
+                              ? Colors.white.withValues(alpha: 0.10)
+                              : colors.primary.withValues(alpha: 0.09),
                           shape: Radii.pillShape.copyWith(
                             side: BorderSide(
                               color: paused
@@ -1185,7 +1197,9 @@ class _PunchInTrackState extends State<PunchInTrack>
                                     : Icons.play_arrow_rounded,
                                 size: 18,
                                 color: paused
-                                    ? const Color(0xFFF5C97B)
+                                    ? (hero.onSaturated
+                                          ? const Color(0xFFF5C97B)
+                                          : const Color(0xFF9A5B00))
                                     : hero.foreground,
                               ),
                               const SizedBox(width: 5),
@@ -1194,7 +1208,9 @@ class _PunchInTrackState extends State<PunchInTrack>
                                 maxLines: 1,
                                 style: TextStyle(
                                   color: paused
-                                      ? const Color(0xFFF5C97B)
+                                      ? (hero.onSaturated
+                                            ? const Color(0xFFF5C97B)
+                                            : const Color(0xFF9A5B00))
                                       : hero.foreground,
                                   fontSize: 14,
                                   fontWeight: FontWeight.w600,

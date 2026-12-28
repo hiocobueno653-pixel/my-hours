@@ -10,6 +10,7 @@ import '../../core/theme_tokens.dart';
 import '../../data/constants.dart';
 import '../../ui/toast.dart';
 import '../../ui/prism_widgets.dart';
+import 'package:prism_ui/prism_ui.dart' as pu;
 
 /// 时页品牌首屏：书法字标、1+2 Bento 预览与本地优先承诺。
 class WelcomeScreen extends StatefulWidget {
@@ -87,7 +88,8 @@ class _WelcomeScreenState extends State<WelcomeScreen>
       child: Scaffold(
         backgroundColor: background,
         resizeToAvoidBottomInset: false,
-        body: AppPageBackground(
+        body: pu.LiquidGlassGroup(
+          child: AppPageBackground(
           child: Stack(
             fit: StackFit.expand,
             children: [
@@ -230,6 +232,7 @@ class _WelcomeScreenState extends State<WelcomeScreen>
             ],
           ),
         ),
+        ),
       ),
     );
   }
@@ -324,10 +327,10 @@ class _WelcomeHeading extends StatelessWidget {
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
           decoration: ShapeDecoration(
-            color: colors.card,
-            shape: Radii.pillShape.copyWith(
-              side: BorderSide(color: colors.cardBorder),
-            ),
+            color: pu.LiquidGlassScope.of(context)
+                ? colors.card.withValues(alpha: 0.55)
+                : colors.card,
+            shape: Radii.pillShape,
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,

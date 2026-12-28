@@ -17,12 +17,24 @@ Future<T?> showAppSheet<T>({
   required BuildContext context,
   required WidgetBuilder builder,
   bool dismissible = true,
+  List<double>? detents,
 }) {
+  // 弹层内卡片统一开启液态玻璃，并铺一层柔光氛围底供玻璃折射。
+  Widget wrapBuilder(BuildContext sheetContext) {
+    return PrismCardGlassScope(
+      enabled: true,
+      child: pu.LiquidGlassGroup(child: Builder(builder: builder)),
+    );
+  }
+
   if (PrismUiScope.availableOf(context)) {
     return pu.showSheet<T>(
       context: context,
-      props: const pu.SheetProps(detents: [0.58, 0.94]),
-      builder: builder,
+      props: pu.SheetProps(
+        detents: detents ?? const [0.58, 0.94],
+        barrierDismissible: dismissible,
+      ),
+      builder: wrapBuilder,
     );
   }
   // 裸 MaterialApp（旧单元测试）没有 PrismApp 的 ViewScope/SheetProvider，
@@ -39,7 +51,7 @@ Future<T?> showAppSheet<T>({
     pageBuilder: (sheetContext, animation, secondaryAnimation) =>
         _FallbackSheetPage(
           animation: animation,
-          builder: builder,
+          builder: wrapBuilder,
           dismissible: dismissible,
         ),
   );
@@ -233,7 +245,6 @@ class _SheetScaffoldState extends State<SheetScaffold> {
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    final compact = pu.ScaffoldSurface.of(context).isCompact;
     final keyboardVisible = MediaQuery.viewInsetsOf(context).bottom > 0;
     final actions = widget.actions ?? const <Widget>[];
     final closeButton = Semantics(
@@ -242,10 +253,13 @@ class _SheetScaffoldState extends State<SheetScaffold> {
       label: '关闭',
       onTap: _requestClose,
       excludeSemantics: true,
-      child: PrismIconAction(
-        glyph: prismGlyphFor(Icons.close_rounded),
-        tooltip: '关闭',
-        onPressed: _requestClose,
+      child: SizedBox.square(
+        dimension: pu.listRowMinHeight,
+        child: PrismIconAction(
+          glyph: prismGlyphFor(Icons.close_rounded),
+          tooltip: '关闭',
+          onPressed: _requestClose,
+        ),
       ),
     );
     final titleWidget =
@@ -256,23 +270,31 @@ class _SheetScaffoldState extends State<SheetScaffold> {
           overflow: TextOverflow.ellipsis,
           style: pu.AppTextStyle.headline.of(context, emphasized: true),
         );
-    final header = widget.header == null
+    final bar = pu.AppBar(
+      title: titleWidget,
+      titleTextStyle: pu.AppTextStyle.headline.of(context, emphasized: true),
+      actions: [
+        ...actions,
+        Padding(padding: const EdgeInsets.only(right: 16), child: closeButton),
+      ],
+      centerTitle: widget.titleWidget != null,
+      toolbarHeight: 48,
+    );
+
+    final footerPanel = widget.footer == null
         ? null
-        : Padding(
-            padding: EdgeInsets.fromLTRB(16, 0, 16, keyboardVisible ? 6 : 10),
-            child: widget.header,
-          );
-    final footer = widget.footer == null
-        ? null
-        : DecoratedBox(
+        : Container(
             key: const ValueKey('sheet-footer'),
             decoration: BoxDecoration(
-              color: colors.page,
-              border: Border(
-                top: BorderSide(
-                  color: colors.divider.withValues(alpha: 0.7),
-                  width: 0.6,
-                ),
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [
+                  colors.page.withValues(alpha: 0.0),
+                  colors.page.withValues(alpha: 0.88),
+                  colors.page,
+                ],
+                stops: const [0.0, 0.16, 1.0],
               ),
             ),
             child: SafeArea(
@@ -280,92 +302,113 @@ class _SheetScaffoldState extends State<SheetScaffold> {
               child: Padding(
                 padding: EdgeInsets.fromLTRB(
                   16,
-                  keyboardVisible ? 4 : 8,
+                  keyboardVisible ? 2 : 6,
                   16,
-                  keyboardVisible ? 4 : 8,
+                  keyboardVisible ? 6 : 8,
                 ),
-                child: widget.footer,
+                child: widget.footer!,
               ),
             ),
           );
+
     return PopScope(
       canPop: widget.guard == null,
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) unawaited(_requestClose());
       },
       child: PrismBridge(
-        child: pu.PrismScaffold(
-          backgroundColor: colors.page,
-          resizeToAvoidBottomInset: false,
-          bar: compact
-              ? prismSheetBar(
-                  builder: (barContext) => pu.AppBar(
-                    title: titleWidget,
-                    titleTextStyle: pu.AppTextStyle.headline.of(
-                      barContext,
-                      emphasized: true,
-                    ),
-                    actions: [...actions, closeButton],
-                    centerTitle: widget.titleWidget != null,
-                    toolbarHeight: 48,
-                  ),
-                )
-              : pu.ScaffoldBar(
-                  isCompact: false,
-                  listenable: const AlwaysStoppedAnimation<bool>(false),
-                  loading: const AlwaysStoppedAnimation<bool>(false),
-                  builder: (barContext) => pu.AppBar(
-                    title: titleWidget,
-                    titleTextStyle: pu.AppTextStyle.headline.of(
-                      barContext,
-                      emphasized: true,
-                    ),
-                    actions: [...actions, closeButton],
-                    centerTitle: widget.titleWidget != null,
-                    toolbarHeight: 48,
+        child: LayoutBuilder(
+          builder: (sheetContext, constraints) {
+            final isCompact = pu.ScaffoldSurface.of(sheetContext).isCompact;
+            return Column(
+              // 紧凑弹层随内容高度 hugging：紧凑态用 min，铺满弹层时扩满可用高度。
+              mainAxisSize: isCompact ? MainAxisSize.min : MainAxisSize.max,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                pu.SheetToolBar(dragHandle: isCompact, appBar: bar),
+                Flexible(
+                  fit: isCompact ? FlexFit.loose : FlexFit.tight,
+                  child: LayoutBuilder(
+                    builder: (scrollContext, scrollConstraints) {
+                      final headerWidget = widget.header;
+                      final headerBox = headerWidget == null
+                          ? null
+                          : Padding(
+                              padding: EdgeInsets.fromLTRB(
+                                16,
+                                2,
+                                16,
+                                keyboardVisible ? 4 : 8,
+                              ),
+                              child: headerWidget,
+                            );
+                      // 短屏 / 大字 / 键盘弹出时把 header 并入同一滚动区，
+                      // 只保留顶栏与 footer 固定，杜绝叠放遮挡与分类截断。
+                      final footerReserve = widget.footer == null
+                          ? 0.0
+                          : (keyboardVisible ? 110.0 : 250.0);
+                      final availableHeight = constraints.hasBoundedHeight
+                          ? constraints.maxHeight
+                          : scrollConstraints.maxHeight;
+                      final room = (availableHeight - footerReserve - 72)
+                          .clamp(0.0, double.infinity);
+                      final mergeHeader =
+                          headerBox != null &&
+                          (room < 360 || keyboardVisible);
+                      if (headerBox != null && !mergeHeader) {
+                        return Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            headerBox,
+                            Flexible(
+                              fit: FlexFit.loose,
+                              child: SingleChildScrollView(
+                                keyboardDismissBehavior:
+                                    ScrollViewKeyboardDismissBehavior.onDrag,
+                                padding: EdgeInsets.fromLTRB(
+                                  16,
+                                  0,
+                                  16,
+                                  widget.footer == null ? 24 : 8,
+                                ),
+                                physics: const BouncingScrollPhysics(
+                                  parent: AlwaysScrollableScrollPhysics(),
+                                ),
+                                child: widget.child,
+                              ),
+                            ),
+                          ],
+                        );
+                      }
+                      return SingleChildScrollView(
+                        keyboardDismissBehavior:
+                            ScrollViewKeyboardDismissBehavior.onDrag,
+                        padding: EdgeInsets.fromLTRB(
+                          16,
+                          2,
+                          16,
+                          widget.footer == null ? 24 : 8,
+                        ),
+                        physics: const BouncingScrollPhysics(
+                          parent: AlwaysScrollableScrollPhysics(),
+                        ),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            ?headerBox,
+                            widget.child,
+                          ],
+                        ),
+                      );
+                    },
                   ),
                 ),
-          headerBuilder: header == null
-              ? null
-              : (headerContext) {
-                  final compactHeader = pu.ScaffoldSurface.of(headerContext)
-                      .isCompact;
-                  final top = compactHeader
-                      ? 0.0
-                      : MediaQuery.paddingOf(headerContext).top;
-                  return Padding(
-                    padding: EdgeInsets.only(top: top),
-                    child: header,
-                  );
-                },
-          foot: compact ? null : footer,
-          footActions: compact ? footer : null,
-          body: Builder(
-            builder: (bodyContext) {
-              final bodyCompact = pu.ScaffoldSurface.of(bodyContext).isCompact;
-              final top = header != null
-                  ? 8.0
-                  : (bodyCompact
-                            ? bodyContext.appBarInset
-                            : MediaQuery.paddingOf(bodyContext).top) +
-                        8;
-              return SizedBox(
-                width: double.infinity,
-                child: SingleChildScrollView(
-                  padding: EdgeInsets.fromLTRB(
-                    16,
-                    top,
-                    16,
-                    footer == null ? 24 : 16,
-                  ),
-                  physics: const BouncingScrollPhysics(
-                    parent: AlwaysScrollableScrollPhysics(),
-                  ),
-                  child: widget.child,
-                ),
-              );
-            },
-          ),
+                ?footerPanel,
+              ],
+            );
+          },
         ),
       ),
     );
@@ -452,7 +495,14 @@ class QuickChipStrip extends StatelessWidget {
           final value = values[index];
           final label =
               '${value == value.roundToDouble() ? value.toInt() : value}${suffix ?? ''}';
-          return pu.Chip(label: label, onPressed: () => onSelect(value));
+          return PrismElasticPress(
+            maxGrowth: 8,
+            maxPull: 3,
+            child: pu.Chip(
+              label: label,
+              onPressed: () => onSelect(value),
+            ),
+          );
         },
       ),
     );
@@ -482,10 +532,14 @@ class QuickChips extends StatelessWidget {
       runSpacing: 8,
       children: [
         for (final value in values)
-          pu.Chip(
-            label: labelOf?.call(value) ?? '${_trim(value)}${suffix ?? ''}',
-            selected: selected != null && (selected! - value).abs() < 0.001,
-            onPressed: () => onSelect(value),
+          PrismElasticPress(
+            maxGrowth: 8,
+            maxPull: 3,
+            child: pu.Chip(
+              label: labelOf?.call(value) ?? '${_trim(value)}${suffix ?? ''}',
+              selected: selected != null && (selected! - value).abs() < 0.001,
+              onPressed: () => onSelect(value),
+            ),
           ),
       ],
     );

@@ -3,7 +3,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/formatters.dart';
 import '../../core/measure_unit.dart';
-import '../../core/motion.dart';
 import '../../core/theme_tokens.dart';
 import '../../data/ledger.dart';
 import '../../data/models.dart';
@@ -137,25 +136,33 @@ class _BudgetPanelSheetState extends ConsumerState<BudgetPanelSheet> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _ProgressBlock(
-            label: '本月支出',
-            current: summary.expense,
-            target: targets.monthlyExpenseBudget,
-            ratio: expenseRatio,
-            color: colors.expense,
-            overText: '已超预算',
-            underText: '剩余',
-          ),
-          const SizedBox(height: Gaps.md),
-          _ProgressBlock(
-            label: '本月收入',
-            current: summary.income,
-            target: targets.monthlyIncomeGoal,
-            ratio: incomeRatio,
-            color: colors.income,
-            overText: '已达成',
-            underText: '还差',
-            invert: true,
+          PrismCard(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _ProgressBlock(
+                  label: '本月支出',
+                  current: summary.expense,
+                  target: targets.monthlyExpenseBudget,
+                  ratio: expenseRatio,
+                  color: colors.expense,
+                  overText: '已超预算',
+                  underText: '剩余',
+                ),
+                const SizedBox(height: Gaps.md),
+                _ProgressBlock(
+                  label: '本月收入',
+                  current: summary.income,
+                  target: targets.monthlyIncomeGoal,
+                  ratio: incomeRatio,
+                  color: colors.income,
+                  overText: '已达成',
+                  underText: '还差',
+                  invert: true,
+                ),
+              ],
+            ),
           ),
           const SizedBox(height: Gaps.lg),
           FormRow(
@@ -299,76 +306,24 @@ class _ProgressBlock extends StatelessWidget {
   }
 }
 
-/// 心愿名称输入框：与 NumberField 同款圆角表面与聚焦描边，消除嵌套焦点框。
-class _WishNameField extends StatefulWidget {
+/// 心愿名称输入框：prism TextField 原生圆角与聚焦描边，无嵌套焦点框。
+class _WishNameField extends StatelessWidget {
   const _WishNameField({required this.controller});
 
   final TextEditingController controller;
 
   @override
-  State<_WishNameField> createState() => _WishNameFieldState();
-}
-
-class _WishNameFieldState extends State<_WishNameField> {
-  bool _focused = false;
-
-  @override
   Widget build(BuildContext context) {
-    final colors = context.colors;
-    final shape = Radii.shape(Radii.md);
-    final disable = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
-    return Focus(
-      canRequestFocus: false,
-      skipTraversal: true,
-      onFocusChange: (focused) => setState(() => _focused = focused),
-      child: Stack(
-        children: [
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-            alignment: Alignment.centerLeft,
-            decoration: ShapeDecoration(color: colors.block, shape: shape),
-            child: TextField(
-              controller: widget.controller,
-              maxLength: 24,
-              style: TextStyle(
-                fontSize: 15.5,
-                fontWeight: FontWeight.w500,
-                color: colors.text,
-              ),
-              decoration: InputDecoration(
-                isDense: true,
-                filled: false,
-                border: InputBorder.none,
-                enabledBorder: InputBorder.none,
-                focusedBorder: InputBorder.none,
-                contentPadding: EdgeInsets.zero,
-                counterText: '',
-                hintText: '如：降噪耳机',
-                hintStyle: TextStyle(fontSize: 15.5, color: colors.text3),
-              ),
-            ),
-          ),
-          Positioned.fill(
-            child: IgnorePointer(
-              child: AnimatedContainer(
-                duration: motionDuration(
-                  Timings.micro,
-                  disableAnimations: disable,
-                ),
-                curve: Curves2.out,
-                decoration: ShapeDecoration(
-                  shape: shape.copyWith(
-                    side: BorderSide(
-                      color: _focused ? colors.primary : Colors.transparent,
-                      width: 1.6,
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ],
+    return PrismTextField(
+      controller: controller,
+      maxLength: 24,
+      hintText: '如：降噪耳机',
+      style: TextStyle(
+        fontSize: 15.5,
+        fontWeight: FontWeight.w500,
+        color: context.colors.text,
       ),
     );
   }
 }
+

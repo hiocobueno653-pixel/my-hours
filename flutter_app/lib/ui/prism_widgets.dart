@@ -41,7 +41,7 @@ class LiquidBackdropScaffold extends StatelessWidget {
         child: Stack(
           clipBehavior: Clip.none,
           children: [
-            Positioned.fill(child: body),
+            Positioned.fill(child: pu.LiquidGlassGroup(child: body)),
             ...overlays,
           ],
         ),
@@ -50,7 +50,7 @@ class LiquidBackdropScaffold extends StatelessWidget {
   }
 }
 
-/// prism 页面内容卡。
+/// prism 页面内容卡（液态玻璃材质）。
 class GlassCard extends StatelessWidget {
   const GlassCard({
     super.key,
@@ -62,6 +62,9 @@ class GlassCard extends StatelessWidget {
     this.bordered = false,
     this.flat = false,
     this.color,
+    this.glass,
+    this.glassTint,
+    this.glassTintWeight = 0,
   });
 
   final Widget child;
@@ -72,6 +75,9 @@ class GlassCard extends StatelessWidget {
   final bool bordered;
   final bool flat;
   final Color? color;
+  final bool? glass;
+  final Color? glassTint;
+  final double glassTintWeight;
 
   @override
   Widget build(BuildContext context) {
@@ -81,13 +87,166 @@ class GlassCard extends StatelessWidget {
       onPressed: onTap,
       fill: color,
       margin: margin,
+      glass: glass,
+      glassTint: glassTint,
+      glassTintWeight: glassTintWeight,
       child: child,
     );
   }
 }
 
-/// 通用可按压区域：prism 状态覆盖层 + 轻量缩放与触感。
-class Pressable extends StatefulWidget {
+/// prism 主题色调主视觉卡：液态玻璃开启时折射环境柔光并带微主题色染色，
+/// 纯色设置下退回轻渐变实色卡；按压统一走 `PrismElasticPress` + `PressSurface`。
+class PrismTonalCard extends StatefulWidget {
+  const PrismTonalCard({
+    super.key,
+    required this.child,
+    this.padding = EdgeInsets.zero,
+    this.radius = pu.AppCorner.xxl,
+    this.onTap,
+    this.tint = 1.0,
+    this.accent,
+    this.shadow = true,
+    this.glass,
+  });
+
+  final Widget child;
+  final EdgeInsetsGeometry padding;
+  final double radius;
+  final VoidCallback? onTap;
+  final double tint;
+  final Color? accent;
+  final bool shadow;
+  final bool? glass;
+
+  @override
+  State<PrismTonalCard> createState() => _PrismTonalCardState();
+}
+
+class _PrismTonalCardState extends State<PrismTonalCard> {
+  final WidgetStatesController _states = WidgetStatesController();
+  bool _pressed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _states.addListener(_syncPressed);
+  }
+
+  void _syncPressed() {
+    final next = _states.value.contains(WidgetState.pressed);
+    if (next != _pressed && mounted) {
+      setState(() => _pressed = next);
+    }
+  }
+
+  @override
+  void dispose() {
+    _states.removeListener(_syncPressed);
+    _states.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final scheme = pu.Theme.of(context).colorScheme;
+    final tone = widget.accent ?? colors.primary;
+    final useGlass =
+        (widget.glass ?? PrismCardGlassScope.of(context)) &&
+        pu.LiquidGlassScope.of(context);
+    final glowLayer = Padding(
+      padding: widget.padding,
+      child: widget.child,
+    );
+
+    if (useGlass) {
+      final level = context.raisedSurfaceLevel;
+      final scoped = pu.SurfaceScope(level: level, child: glowLayer);
+      final body = widget.onTap == null
+          ? ClipRSuperellipse(
+              borderRadius: BorderRadius.circular(widget.radius),
+              child: scoped,
+            )
+          : pu.PressSurface(
+              fill: Colors.transparent,
+              shape: pu.AppShape.all(widget.radius),
+              look: pu.PressLook.ink,
+              onPressed: () {
+                HapticFeedback.selectionClick();
+                widget.onTap!();
+              },
+              statesController: _states,
+              childFills: true,
+              clipsChild: true,
+              child: scoped,
+            );
+      final glassCard = pu.LiquidGlass(
+        style: prismCardGlassStyle(
+          scheme,
+          tint: tone,
+          tintWeight: 0.0,
+        ),
+        borderRadius: BorderRadius.circular(widget.radius),
+        shadows: widget.shadow ? prismCardGlassShadows(scheme) : const [],
+        pressed: _pressed,
+        child: body,
+      );
+      if (widget.onTap == null) return glassCard;
+      return PrismElasticPress(maxGrowth: 6, maxPull: 2, child: glassCard);
+    }
+
+    final top = colors.card;
+    final bottom = colors.card;
+    final shape = pu.AppShape.all(widget.radius);
+    final surface = DecoratedBox(
+      decoration: ShapeDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [top, bottom],
+        ),
+        shape: shape,
+        shadows: widget.shadow
+            ? [
+                BoxShadow(
+                  color: Color.lerp(Colors.black, tone, 0.45)!.withValues(
+                    alpha: colors.isDark ? 0.16 : 0.045,
+                  ),
+                  blurRadius: 24,
+                  offset: const Offset(0, 8),
+                ),
+              ]
+            : null,
+      ),
+      child: ClipRSuperellipse(
+        borderRadius: BorderRadius.circular(widget.radius),
+        child: glowLayer,
+      ),
+    );
+    if (widget.onTap == null) return surface;
+    return PrismElasticPress(
+      maxGrowth: 6,
+      maxPull: 2,
+      child: pu.PressSurface(
+        fill: Colors.transparent,
+        shape: shape,
+        look: pu.PressLook.ink,
+        onPressed: () {
+          HapticFeedback.selectionClick();
+          widget.onTap!();
+        },
+        childFills: true,
+        clipsChild: true,
+        child: surface,
+      ),
+    );
+  }
+}
+
+/// 通用可按压区域：统一使用 prism 原生 [pu.PressSurface] 状态反馈
+/// 与 [PrismElasticPress] 物理弹簧弹性动效（替代旧 AnimatedScale + PressRegion）。
+class Pressable extends StatelessWidget {
   const Pressable({
     super.key,
     required this.child,
@@ -106,37 +265,34 @@ class Pressable extends StatefulWidget {
   final double pressedScale;
 
   @override
-  State<Pressable> createState() => _PressableState();
-}
-
-class _PressableState extends State<Pressable> {
-  bool _pressed = false;
-
-  void _setPressed(bool value) {
-    if (_pressed == value || !mounted) return;
-    setState(() => _pressed = value);
-  }
-
-  @override
   Widget build(BuildContext context) {
-    final disable = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
-    final scale = _pressed && !disable ? widget.pressedScale : 1.0;
-    return AnimatedScale(
-      scale: scale,
-      duration: disable ? Duration.zero : const Duration(milliseconds: 160),
-      curve: Curves.easeOutCubic,
-      child: pu.PressRegion(
-        onTap: widget.onTap == null
-            ? null
-            : () {
-                if (widget.haptic) HapticFeedback.selectionClick();
-                widget.onTap!();
-              },
-        onPressChange: _setPressed,
-        shape: widget.shape ?? pu.AppShape.all(widget.radius),
-        overlay: pu.PressRegion.pressOverlay,
-        child: widget.child,
-      ),
+    final outlined = shape is OutlinedBorder
+        ? shape! as OutlinedBorder
+        : pu.AppShape.all(radius);
+    final interactive = onTap != null;
+    // tint 模式对整块子树做明暗/色彩响应，配合 ElasticPress 形变后，
+    // 自带实色背景的胶囊或自定义按钮也能获得一致的按压反馈。
+    final surface = pu.PressSurface(
+      fill: Colors.transparent,
+      shape: outlined,
+      look: pu.PressLook.tint,
+      onPressed: !interactive
+          ? null
+          : () {
+              if (haptic) HapticFeedback.selectionClick();
+              onTap!();
+            },
+      childFills: true,
+      child: child,
+    );
+    if (!interactive) return surface;
+    final strength = (1.0 - pressedScale).clamp(0.0, 0.14);
+    final maxGrowth = pressedScale == 1 ? 6.0 : (5.0 + strength * 60.0);
+    final maxPull = pressedScale == 1 ? 2.0 : (2.0 + strength * 25.0);
+    return PrismElasticPress(
+      maxGrowth: maxGrowth,
+      maxPull: maxPull,
+      child: surface,
     );
   }
 }
@@ -287,12 +443,15 @@ class PrimaryButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    final style = danger
-        ? pu.ButtonStyle.from(
-            backgroundColor: colors.expense,
-            foregroundColor: Colors.white,
-          )
-        : null;
+    final style = pu.ButtonStyle(
+      pressLook: pu.PressLook.none,
+      backgroundColor: danger
+          ? WidgetStatePropertyAll(colors.expense)
+          : null,
+      foregroundColor: danger
+          ? const WidgetStatePropertyAll(Colors.white)
+          : null,
+    );
     final button = pu.FilledButton(
       onPressed: onPressed,
       style: style,
@@ -310,7 +469,15 @@ class PrimaryButton extends StatelessWidget {
         ],
       ),
     );
-    return expand ? SizedBox(width: double.infinity, child: button) : button;
+    final wrapped = PrismElasticPress(
+      enabled: onPressed != null,
+      maxGrowth: 9,
+      maxPull: 3.5,
+      child: button,
+    );
+    return expand
+        ? SizedBox(width: double.infinity, child: wrapped)
+        : wrapped;
   }
 }
 
@@ -334,9 +501,10 @@ class GhostButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    final style = danger
-        ? pu.ButtonStyle.from(foregroundColor: colors.expense)
-        : null;
+    final style = pu.ButtonStyle(
+      pressLook: pu.PressLook.none,
+      foregroundColor: danger ? WidgetStatePropertyAll(colors.expense) : null,
+    );
     final button = pu.OutlinedButton(
       onPressed: onPressed,
       style: style,
@@ -354,7 +522,15 @@ class GhostButton extends StatelessWidget {
         ],
       ),
     );
-    return expand ? SizedBox(width: double.infinity, child: button) : button;
+    final wrapped = PrismElasticPress(
+      enabled: onPressed != null,
+      maxGrowth: 9,
+      maxPull: 3.5,
+      child: button,
+    );
+    return expand
+        ? SizedBox(width: double.infinity, child: wrapped)
+        : wrapped;
   }
 }
 
@@ -384,21 +560,22 @@ class HeaderGlassSurface extends StatelessWidget {
     final scheme = pu.Theme.of(context).colorScheme;
     final glassEnabled = pu.LiquidGlassScope.of(context);
     final content = Padding(padding: padding, child: child);
-    if (glassEnabled) {
-      return pu.LiquidGlass(
-        style: selected
-            ? pu.LiquidGlassStyle.tinted(scheme, scheme.primary)
-            : pu.LiquidGlassStyle.regular(scheme),
-        borderRadius: BorderRadius.circular(radius >= 999 ? 999 : radius),
-        child: SizedBox(height: height, child: content),
-      );
-    }
-    return pu.Card(
-      radius: radius >= 999 ? 999 : radius,
-      padding: EdgeInsets.zero,
-      fill: context.colors.block,
-      child: SizedBox(height: height, child: content),
-    );
+    final surface = glassEnabled
+        ? pu.LiquidGlass(
+            style: selected
+                ? pu.LiquidGlassStyle.tinted(scheme, scheme.primary)
+                : pu.LiquidGlassStyle.pill(scheme),
+            borderRadius: BorderRadius.circular(radius >= 999 ? 999 : radius),
+            child: SizedBox(height: height, child: content),
+          )
+        : pu.Card(
+            radius: radius >= 999 ? 999 : radius,
+            padding: EdgeInsets.zero,
+            fill: context.colors.block,
+            child: SizedBox(height: height, child: content),
+          );
+    if (!interactive) return surface;
+    return PrismElasticPress(maxGrowth: 8, maxPull: 3.5, child: surface);
   }
 }
 
@@ -608,7 +785,7 @@ class _UndoBarState extends State<UndoBar> with SingleTickerProviderStateMixin {
                 ),
               ),
             ),
-            pu.TextButton(onPressed: widget.onUndo, child: const Text('撤销')),
+            TextActionButton(label: '撤销', onPressed: widget.onUndo),
           ],
         ),
       ),
@@ -652,16 +829,26 @@ class ListRow extends StatelessWidget {
 }
 
 class TextActionButton extends StatelessWidget {
-  const TextActionButton({super.key, required this.label, this.onPressed});
+  const TextActionButton({
+    super.key,
+    required this.label,
+    this.onPressed,
+  });
 
   final String label;
   final VoidCallback? onPressed;
 
   @override
   Widget build(BuildContext context) {
-    return pu.TextButton(
-      onPressed: onPressed,
-      child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
+    return PrismElasticPress(
+      enabled: onPressed != null,
+      maxGrowth: 8,
+      maxPull: 3,
+      child: pu.TextButton(
+        onPressed: onPressed,
+        style: const pu.ButtonStyle(pressLook: pu.PressLook.none),
+        child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
+      ),
     );
   }
 }
@@ -694,7 +881,7 @@ class Segmented<T> extends StatelessWidget {
   }
 }
 
-/// 页面画布：prism Surface 的页面层颜色 + 状态栏样式。
+/// 页面画布：prism 柔光氛围底 + 状态栏样式，给液态玻璃提供可折射的色彩层次。
 class AppPageBackground extends StatelessWidget {
   const AppPageBackground({super.key, required this.child});
 
@@ -813,10 +1000,10 @@ class MonthSwitchPill extends StatelessWidget {
           child: Semantics(
             button: true,
             label: '${formatMonthLabel(month)}，选择月份',
-            child: pu.PressRegion(
+            child: Pressable(
               onTap: onPick,
               shape: pu.AppShape.full,
-              overlay: pu.PressRegion.pressOverlay,
+              pressedScale: 0.95,
               child: ConstrainedBox(
                 constraints: const BoxConstraints(
                   minWidth: pu.listRowMinHeight,
@@ -1111,7 +1298,13 @@ class _NumberFieldState extends State<NumberField> {
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    final shape = pu.AppShape.input.copyWith(borderRadius: pu.AppRadius.lg);
+    final shape = pu.AppShape.input.copyWith(
+      borderRadius: pu.AppRadius.lg,
+      borderSide: BorderSide(
+        color: colors.cardBorder.withValues(alpha: 0.9),
+        width: 0.8,
+      ),
+    );
     return pu.TextField(
       controller: widget.controller,
       focusNode: widget.focusNode,

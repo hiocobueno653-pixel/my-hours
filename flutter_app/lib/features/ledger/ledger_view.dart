@@ -755,7 +755,7 @@ class _BalanceSummaryCard extends StatelessWidget {
         : '共 $entryCount 笔账目';
 
     final heroShape = Radii.shape(Radii.hero);
-    return GlassCard(
+    return PrismTonalCard(
       radius: Radii.hero,
       padding: EdgeInsets.zero,
       child: ClipPath(
@@ -874,7 +874,7 @@ class _BalanceSummaryCard extends StatelessWidget {
             ),
             Divider(height: 1, thickness: 0.7, color: colors.divider),
             ColoredBox(
-              color: colors.heroWell,
+              color: colors.primary.withValues(alpha: colors.isDark ? 0.07 : 0.035),
               child: Pressable(
                 onTap: onOpenBudget,
                 shape: const RoundedRectangleBorder(),
@@ -1301,7 +1301,11 @@ class _FilterChipPill extends StatelessWidget {
           curve: Curves2.out,
           padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 7),
           decoration: ShapeDecoration(
-            color: selected ? null : colors.card,
+            color: selected
+                ? null
+                : pu.LiquidGlassScope.of(context)
+                ? colors.card.withValues(alpha: colors.isDark ? 0.42 : 0.55)
+                : colors.card,
             gradient: selected
                 ? LinearGradient(
                     begin: Alignment.topCenter,
@@ -1433,14 +1437,10 @@ class _FilteredSubtotalBar extends StatelessWidget {
       if (expense > 0) '支 ${formatAmount(expense, withSymbol: true)}',
     ];
     final balance = roundMoney(income - expense);
-    return Container(
+    return PrismCard(
       key: const ValueKey('ledger-subtotal'),
       padding: const EdgeInsets.fromLTRB(12, 7, 6, 7),
-      decoration: ShapeDecoration(
-        color: colors.card,
-        shape: Radii.shape(Radii.md)
-            .copyWith(side: BorderSide(color: colors.cardBorder, width: 0.75)),
-      ),
+      radius: pu.AppCorner.md,
       child: Row(
         children: [
           Expanded(
@@ -1965,6 +1965,7 @@ Future<void> showLedgerEditor(
   return showAppSheet<void>(
     context: context,
     dismissible: false,
+    detents: const [0.82, 0.94],
     builder: (_) => LedgerEditorSheet(
       entry: entry,
       presetDate: presetDate,
@@ -2408,8 +2409,9 @@ class _EditorToolbar extends StatelessWidget {
               ),
             ),
             child: Center(
-              child: TextField(
-                key: const ValueKey('ledger-remark-field'),
+              child: PrismTextField(
+                bare: true,
+                fieldKey: const ValueKey('ledger-remark-field'),
                 controller: remarkController,
                 focusNode: remarkFocus,
                 maxLength: maxLedgerRemarkLength,
@@ -2417,17 +2419,7 @@ class _EditorToolbar extends StatelessWidget {
                 textInputAction: TextInputAction.done,
                 onSubmitted: (_) => remarkFocus.unfocus(),
                 style: TextStyle(fontSize: 13, color: colors.text),
-                decoration: InputDecoration(
-                  isDense: true,
-                  filled: false,
-                  border: InputBorder.none,
-                  enabledBorder: InputBorder.none,
-                  focusedBorder: InputBorder.none,
-                  contentPadding: EdgeInsets.zero,
-                  counterText: '',
-                  hintText: inlineMood ? '备注' : '备注（选填）',
-                  hintStyle: TextStyle(fontSize: 13, color: colors.text3),
-                ),
+                hintText: inlineMood ? '备注' : '备注（选填）',
               ),
             ),
           ),
@@ -2950,11 +2942,12 @@ class _KeypadKey extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
+    final glassOn = pu.LiquidGlassScope.of(context);
     final background = primary
         ? colors.primary
         : emphasized
-        ? colors.block
-        : colors.card;
+        ? colors.block.withValues(alpha: glassOn ? 0.55 : 1)
+        : colors.card.withValues(alpha: glassOn ? 0.52 : 1);
     final foreground = primary ? colors.onPrimary : colors.text;
     final shape = Radii.shape(Radii.md);
     return Semantics(

@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/physics.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:prism_ui/prism_ui.dart' as pu;
 
 import '../../core/app_version.dart';
 import '../../core/formatters.dart';
@@ -13,8 +14,6 @@ import '../../core/motion.dart';
 import '../../core/theme_tokens.dart';
 import '../../data/models.dart';
 import '../../state/app_controller.dart';
-import '../../ui/entity_icon.dart';
-import '../../ui/pinned_header.dart';
 import '../../ui/sheet.dart';
 import '../../ui/toast.dart';
 import '../../ui/prism_widgets.dart';
@@ -112,134 +111,99 @@ class _AboutPageState extends ConsumerState<AboutPage>
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    return Scaffold(
-      backgroundColor: colors.page,
-      body: AppPageBackground(
-        child: LiquidBackdropScaffold(
-          body: ListView(
-            physics: const BouncingScrollPhysics(
-              parent: AlwaysScrollableScrollPhysics(),
+    return PrismPageScaffold(
+      title: '关于',
+      leading: PrismIconAction(
+        glyph: prismGlyphFor(Icons.arrow_back_ios_new_rounded),
+        tooltip: '返回',
+        onPressed: widget.onBack,
+      ),
+      body: PrismPageList(
+        children: [
+          Padding(
+            padding: EdgeInsets.symmetric(
+              horizontal: pu.ListInsets.of(context).margin,
             ),
-            padding: EdgeInsets.only(
-              top: PinnedSubHeader.contentTopPadding(context) + Gaps.lg,
-              bottom: MediaQuery.paddingOf(context).bottom + 40,
-            ),
-            children: [
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: Gaps.lg),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const SizedBox(height: Gaps.sm),
+                _BrandBlock(
+                  spin: _spin,
+                  onIconTap: _onIconTap,
+                  variantLabel: _variantLabel,
+                  onVersionTap: () => _copy(
+                    '时页 TIMEPAGE v$kAppVersion · $_buildSummary',
+                    '已复制版本信息',
+                  ),
+                  onChangelog: _showChangelog,
+                ),
+                const SizedBox(height: Gaps.lg),
+                const SectionHeading(title: '版本与数据'),
+                PrismGroupCard(
                   children: [
-                    _BrandBlock(
-                      spin: _spin,
-                      onIconTap: _onIconTap,
-                      variantLabel: _variantLabel,
-                      onVersionTap: () => _copy(
-                        '时页 TIMEPAGE v$kAppVersion · $_buildSummary',
-                        '已复制版本信息',
+                    ListRow(
+                      title: '本地存储机制',
+                      subtitle: '应用私有 JSON · 三代容错备份 · 7 天每日快照',
+                      leading: const PrismIconBadge(
+                        icon: Icons.shield_outlined,
                       ),
-                      onChangelog: _showChangelog,
+                      showChevron: true,
+                      onTap: _showStorageInfo,
                     ),
-                    const SizedBox(height: Gaps.xl),
-                    const SectionHeading(title: '版本与数据'),
-                    GlassCard(
-                      padding: const EdgeInsets.symmetric(vertical: 4),
-                      child: Column(
-                        children: [
-                          ListRow(
-                            title: '本地存储机制',
-                            subtitle: '应用私有 JSON · 三代容错备份 · 7 天每日快照',
-                            leading: const LineIconBadge(
-                              icon: Icons.shield_outlined,
-                            ),
-                            showChevron: true,
-                            onTap: _showStorageInfo,
-                          ),
-                          Divider(
-                            height: 1,
-                            color: colors.divider,
-                            indent: 64,
-                            endIndent: 16,
-                          ),
-                          ListRow(
-                            title: '当前构建信息',
-                            subtitle: _buildSummary,
-                            leading: const LineIconBadge(
-                              icon: Icons.memory_rounded,
-                            ),
-                            trailing: Icon(
-                              Icons.copy_rounded,
-                              size: 16,
-                              color: colors.text3,
-                            ),
-                            onTap: () => _copy(_buildSummary, '已复制构建信息'),
-                          ),
-                        ],
+                    ListRow(
+                      title: '当前构建信息',
+                      subtitle: _buildSummary,
+                      leading: const PrismIconBadge(
+                        icon: Icons.memory_rounded,
                       ),
-                    ),
-                    const SizedBox(height: Gaps.lg),
-                    const SectionHeading(title: '更多'),
-                    GlassCard(
-                      padding: const EdgeInsets.symmetric(vertical: 4),
-                      child: Column(
-                        children: [
-                          ListRow(
-                            title: '项目仓库',
-                            subtitle: kRepoUrl,
-                            leading: const LineIconBadge(
-                              icon: Icons.code_rounded,
-                            ),
-                            showChevron: true,
-                            onTap: () => _copy('https://$kRepoUrl', '已复制仓库链接'),
-                          ),
-                          Divider(
-                            height: 1,
-                            color: colors.divider,
-                            indent: 64,
-                            endIndent: 16,
-                          ),
-                          ListRow(
-                            title: '开源许可',
-                            subtitle:
-                                'Flutter、Riverpod、FluidGlass、Fluent Emoji',
-                            leading: const LineIconBadge(
-                              icon: Icons.article_outlined,
-                            ),
-                            showChevron: true,
-                            onTap: _showLicenses,
-                          ),
-                          Divider(
-                            height: 1,
-                            color: colors.divider,
-                            indent: 64,
-                            endIndent: 16,
-                          ),
-                          ListRow(
-                            title: '隐私承诺',
-                            subtitle: '数据 100% 留存本机，零追踪、零上传',
-                            leading: const LineIconBadge(
-                              icon: Icons.lock_outline_rounded,
-                            ),
-                            showChevron: true,
-                            onTap: _showPrivacy,
-                          ),
-                        ],
+                      trailing: Icon(
+                        Icons.copy_rounded,
+                        size: 16,
+                        color: colors.text3,
                       ),
+                      onTap: () => _copy(_buildSummary, '已复制构建信息'),
                     ),
                   ],
                 ),
-              ),
-            ],
-          ),
-          overlays: [
-            Positioned(
-              top: 0,
-              left: 0,
-              right: 0,
-              child: PinnedSubHeader(title: '关于', onBack: widget.onBack),
+                const SizedBox(height: Gaps.sm),
+                const SectionHeading(title: '更多'),
+                PrismGroupCard(
+                  children: [
+                    ListRow(
+                      title: '项目仓库',
+                      subtitle: kRepoUrl,
+                      leading: const PrismIconBadge(
+                        icon: Icons.code_rounded,
+                      ),
+                      showChevron: true,
+                      onTap: () => _copy('https://$kRepoUrl', '已复制仓库链接'),
+                    ),
+                    ListRow(
+                      title: '开源许可',
+                      subtitle:
+                          'Flutter、Riverpod、prism_ui (GPL-3.0)、FluidGlass、Fluent Emoji',
+                      leading: const PrismIconBadge(
+                        icon: Icons.article_outlined,
+                      ),
+                      showChevron: true,
+                      onTap: _showLicenses,
+                    ),
+                    ListRow(
+                      title: '隐私承诺',
+                      subtitle: '数据 100% 留存本机，零追踪、零上传',
+                      leading: const PrismIconBadge(
+                        icon: Icons.lock_outline_rounded,
+                      ),
+                      showChevron: true,
+                      onTap: _showPrivacy,
+                    ),
+                  ],
+                ),
+              ],
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
@@ -400,6 +364,15 @@ class _AboutPageState extends ConsumerState<AboutPage>
 
 const List<(String, List<String>)> _changelog = [
   (
+    '1.8.23',
+    [
+      '基于 1.8.21 重新打磨：除页面原始纯色背景外，全站所有页面卡片（含「我的」、工时、账本、统计、设置、主题、备份、关于、欢迎页与全部弹层）统一升级为 prism_ui LiquidGlass 液态玻璃材质',
+      '全站按钮与可点击面统一使用 prism_ui ElasticPress 弹簧弹性动画与 PressSurface 按压反馈，覆盖主/次按钮、图标键、设置与列表开关行、筛选胶囊、芯片、数字键盘、底部 Dock 与侧栏',
+      '弹层骨架改为 SheetToolBar 顺序布局，修复标题与内容叠放截断；dismissible: false 表单弹层在 prism 正式路径生效；输入框统一 pu.TextField；日详情删除改用 prism 撤销条',
+      '统计页内嵌年度成就卡玻璃化；修复计时收益胶囊在浅色玻璃上的对比度；保留 1.8.21 顶栏比例、20dp 边距、Dock 配色与原生 FloatingHeader 遮罩',
+    ],
+  ),
+  (
     '1.8.21',
     [
       '底部导航选中态恢复为 prism_ui 按主题生成的同色系底色，不再显示收入绿色',
@@ -529,6 +502,7 @@ const List<(String, List<String>)> _changelog = [
 const List<(String, String)> _licenses = [
   ('Flutter', 'BSD-3-Clause · Google'),
   ('Riverpod', 'MIT · Remi Rousselet'),
+  ('prism_ui', 'GPL-3.0 · chen08209'),
   ('FluidGlass', 'Apache-2.0'),
   ('Fluent Emoji（3D 图标）', 'MIT · Microsoft'),
   ('Outfit 字体', 'SIL Open Font License 1.1'),
@@ -552,33 +526,31 @@ class _BrandBlock extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    final iconShape = Radii.shape(26);
     return Column(
       children: [
-        GestureDetector(
-          behavior: HitTestBehavior.opaque,
+        Pressable(
           onTap: onIconTap,
+          shape: Radii.shape(26),
+          pressedScale: 0.92,
           child: AnimatedBuilder(
             animation: spin,
             builder: (context, child) =>
                 Transform.rotate(angle: spin.value * 2 * math.pi, child: child),
-            child: Container(
-              width: 88,
-              height: 88,
-              decoration: ShapeDecoration(
-                color: colors.card,
-                shape: iconShape,
-                shadows: context.floatingShadows,
-              ),
-              child: ClipPath(
-                clipper: ShapeBorderClipper(shape: iconShape),
+            child: SizedBox.square(
+              dimension: 92,
+              child: ClipRSuperellipse(
+                borderRadius: BorderRadius.circular(26),
                 child: Image.asset(
                   'assets/brand/app_icon.png',
                   fit: BoxFit.cover,
-                  errorBuilder: (context, error, stackTrace) => Icon(
-                    Icons.schedule_rounded,
-                    size: 40,
-                    color: colors.primary,
+                  errorBuilder: (context, error, stackTrace) => PrismCard(
+                    radius: 26,
+                    padding: EdgeInsets.zero,
+                    child: Icon(
+                      Icons.schedule_rounded,
+                      size: 40,
+                      color: colors.primary,
+                    ),
                   ),
                 ),
               ),
@@ -627,7 +599,7 @@ class _BrandBlock extends StatelessWidget {
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
               decoration: ShapeDecoration(
-                color: colors.block,
+                color: colors.primaryContainer.withValues(alpha: 0.55),
                 shape: Radii.pillShape,
               ),
               child: Text(
@@ -661,11 +633,8 @@ class _BrandBlock extends StatelessWidget {
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
             decoration: ShapeDecoration(
-              color: colors.card,
-              shape: Radii.pillShape.copyWith(
-                side: BorderSide(color: colors.cardBorder, width: 0.5),
-              ),
-              shadows: context.shadows,
+              color: colors.primaryContainer.withValues(alpha: 0.45),
+              shape: Radii.pillShape,
             ),
             child: Row(
               mainAxisSize: MainAxisSize.min,

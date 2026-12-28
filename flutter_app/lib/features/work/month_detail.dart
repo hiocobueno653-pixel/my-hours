@@ -47,12 +47,9 @@ class MonthDetailSheet extends ConsumerWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Container(
+          GlassCard(
             padding: const EdgeInsets.all(Gaps.lg),
-            decoration: ShapeDecoration(
-              color: colors.block,
-              shape: Radii.shape(Radii.md),
-            ),
+            radius: Radii.lg,
             child: Row(
               children: [
                 _Metric(
@@ -78,13 +75,8 @@ class MonthDetailSheet extends ConsumerWidget {
               ),
             )
           else
-            Container(
-              decoration: ShapeDecoration(
-                color: colors.block.withValues(
-                  alpha: colors.isDark ? 0.56 : 0.62,
-                ),
-                shape: Radii.shape(Radii.lg),
-              ),
+            GlassCard(
+              padding: EdgeInsets.zero,
               child: Column(
                 children: [
                   for (var i = 0; i < records.length; i++) ...[

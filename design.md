@@ -12,9 +12,13 @@ system needs to grow.
 - **应用根**：`prism_ui.PrismApp` 提供 Theme、ViewScope、LiquidGlassHost；
   应用只额外提供 `PrismUiScope` 开关、`LiquidGlassScope` 与中文
   `UiLocalizations`，避免叠两层玻璃宿主。
-- **材质**：Liquid Glass 仅用于 `NavigationDock`、顶栏浮动胶囊、菜单与弹层；
-  普通内容使用 prism 表面层级。纯色 / 减少动效 / 高对比时关闭玻璃并退回
-  无模糊表面。
+- **材质**：全站所有页面（含「我的」、工时、账本、统计、设置、主题、备份、
+  关于与首次欢迎页）的内容卡与分组卡统一使用 `prism_ui.LiquidGlass` 液态玻璃
+  （由 `PrismCard` / `GlassCard` / `PrismTonalCard` 承载，全部复用
+  `prismCardGlassStyle` 的高光棱边、折射与磨砂层次）。页面背景保持 `1.8.21`
+  原始的纯净 `colors.page` 页面色，**禁止铺彩色/蓝色氛围光晕背景**。只有用户在
+  「主题 → 玻璃效果」主动选择「纯色」或系统开启高对比度时才退回 `pu.Card` 实色；
+  「减少动效」只关闭弹性形变，不关玻璃材质。
 - **遮罩**：顶栏使用 prism_ui `FloatingHeader` 的页面色缓动渐变（页面色最大不透明度
   90%，从状态栏高度占顶栏总高的比例开始淡出，渐变尾段外延 16dp）；
   主页面、固定及搜索顶栏统一由上游 `ScaffoldBar` 渲染，不挂载全宽 `BackdropFilter`；
@@ -27,10 +31,18 @@ system needs to grow.
   按钮保留 44dp 命中区。Dock 选中底色由 prism_ui `seededColorScheme` 按主主题色与当前配色风格生成。
   窄屏或大字时，“我的”月度指标从并列改为逐行排列。
 - **弹层与菜单**：底部弹层走 `prism_ui.showSheet`（拖拽、吸附、键盘让位），
-  锚点菜单走 `PopupAnchor` / `AnchoredPopupRoute` / `PopupMenu`；不再使用
-  旧的 `LiquidFusion` 融合形变。
-- **动效**：保留既有 `LiquidSprings` 与 `Timings` 令牌；prism 组件自带透镜
-  跟随、按压形变与弹性回弹，`MediaQuery.disableAnimations` 下全部跳过。
+  `dismissible: false` 在 prism 正式路径下禁止遮罩与下拉误触关闭；弹层骨架统一为
+  `pu.SheetToolBar` + 顺序 `Column`（顶栏、弹性滚动区、渐变 footer），短屏/大字/
+  键盘弹出时自动把 `header` 并入同一滚动区，不叠放遮挡；弹层内卡片同样使用液态玻璃，
+  输入框统一 `pu.TextField`（`PrismTextField`，胶囊内用 `bare: true` 取消 48dp 最小高度）。
+  锚点菜单走 `PopupAnchor` / `AnchoredPopupRoute` / `PopupMenu`；不再使用旧的
+  `LiquidFusion` 融合形变。
+- **动效**：全站按钮与可点击面统一使用 prism_ui 的 `ElasticPress` 弹性动画
+  （封装于 `PrismElasticPress`，内层嵌套自动让位、列表滑动超过 `kTouchSlop`
+  自动回正），配合 `pu.PressSurface` / `pu.AlertDialog` 原生反馈，覆盖主/次按钮、
+  图标键、设置与列表行（`PrismRow` / `PrismGroupCard`）、开关行（`pu.Switch`）、
+  芯片、数字键盘、底部 Dock 与顶栏；设置页面与全站完全一致。`MediaQuery.disableAnimations`
+  下跳过弹性形变。
 - **业务约束**：数据层金额口径、v1–v4 备份兼容、三代备份回退与 6 秒撤销
   不变；`HOURS_ONLY` 双变体与自定义主题色仍从动态令牌读取。
 

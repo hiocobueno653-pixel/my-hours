@@ -22,7 +22,7 @@ import 'ui/prism_l10n.dart';
 import 'ui/prism_scope.dart';
 import 'ui/theme_cross_fade.dart';
 import 'ui/toast.dart';
-import 'ui/widgets.dart';
+import 'ui/prism_widgets.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -195,28 +195,9 @@ class _BootErrorScreen extends StatelessWidget {
                 style: TextStyle(color: colors.text2, fontSize: 13),
               ),
               const SizedBox(height: 20),
-              Pressable(
-                onTap: retrying ? null : onRetry,
-                shape: Radii.pillShape,
-                pressedScale: 0.96,
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 24,
-                    vertical: 12,
-                  ),
-                  decoration: ShapeDecoration(
-                    color: colors.primary,
-                    shape: Radii.pillShape,
-                  ),
-                  child: Text(
-                    retrying ? '正在重试…' : '重试',
-                    style: TextStyle(
-                      color: colors.onPrimary,
-                      fontSize: 14,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ),
+              PrimaryButton(
+                label: retrying ? '正在重试…' : '重试',
+                onPressed: retrying ? null : onRetry,
               ),
             ],
           ),
@@ -297,9 +278,11 @@ class _MyHoursAppState extends State<MyHoursApp> {
           theme: _lightPrismTheme,
           darkTheme: _darkPrismTheme,
           themeMode: prismMode,
-          liquidGlass: settings.glassPreference == AppGlassPreference.none
-              ? null
-              : pu.LiquidGlassQuality.standard,
+          liquidGlass: switch (settings.glassPreference) {
+            AppGlassPreference.none => null,
+            AppGlassPreference.standard => pu.LiquidGlassQuality.standard,
+            AppGlassPreference.extreme => pu.LiquidGlassQuality.ultra,
+          },
           locale: const Locale('zh', 'CN'),
           supportedLocales: const [Locale('zh', 'CN'), Locale('en', 'US')],
           localizationsDelegates: const [
@@ -383,12 +366,19 @@ class _MyHoursAppState extends State<MyHoursApp> {
                         child: pu.LiquidGlassScope(
                           enabled:
                               glassPreference != AppGlassPreference.none &&
-                              !reduceEffects,
-                          quality: pu.LiquidGlassQuality.standard,
+                              !media.highContrast,
+                          quality: switch (glassPreference) {
+                            AppGlassPreference.none =>
+                              pu.LiquidGlassQuality.standard,
+                            AppGlassPreference.standard =>
+                              pu.LiquidGlassQuality.standard,
+                            AppGlassPreference.extreme =>
+                              pu.LiquidGlassQuality.ultra,
+                          },
                           child: PrismUiScope(
                             enabled:
                                 glassPreference != AppGlassPreference.none &&
-                                !reduceEffects,
+                                !media.highContrast,
                             child: gestureAwareContent,
                           ),
                         ),

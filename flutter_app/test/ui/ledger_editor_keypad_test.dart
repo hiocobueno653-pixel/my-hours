@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:prism_ui/prism_ui.dart' as pu;
 import 'package:my_hours/core/settings.dart';
 import 'package:my_hours/core/theme_tokens.dart';
 import 'package:my_hours/data/models.dart';
@@ -29,7 +30,11 @@ void main() {
     addTearDown(container.dispose);
     addTearDown(() {
       settings.dispose();
-      if (dir.existsSync()) dir.deleteSync(recursive: true);
+      try {
+        if (dir.existsSync()) dir.deleteSync(recursive: true);
+      } on FileSystemException {
+        // 测试结束瞬间后台 isolate 可能仍在写盘，临时目录留给系统清理。
+      }
     });
 
     await tester.pumpWidget(
@@ -60,7 +65,7 @@ void main() {
     expect(find.byKey(const ValueKey('ledger-key-ok')), findsOneWidget);
     expect(
       tester
-          .widget<TextField>(find.byKey(const ValueKey('ledger-remark-field')))
+          .widget<pu.TextField>(find.byKey(const ValueKey('ledger-remark-field')))
           .focusNode
           ?.hasFocus,
       isNot(true),
@@ -102,7 +107,11 @@ void main() {
     addTearDown(container.dispose);
     addTearDown(() {
       settings.dispose();
-      if (dir.existsSync()) dir.deleteSync(recursive: true);
+      try {
+        if (dir.existsSync()) dir.deleteSync(recursive: true);
+      } on FileSystemException {
+        // 测试结束瞬间后台 isolate 可能仍在写盘，临时目录留给系统清理。
+      }
     });
 
     await tester.pumpWidget(
@@ -160,7 +169,11 @@ void main() {
     addTearDown(container.dispose);
     addTearDown(() {
       settings.dispose();
-      if (dir.existsSync()) dir.deleteSync(recursive: true);
+      try {
+        if (dir.existsSync()) dir.deleteSync(recursive: true);
+      } on FileSystemException {
+        // 测试结束瞬间后台 isolate 可能仍在写盘，临时目录留给系统清理。
+      }
     });
 
     await tester.pumpWidget(

@@ -21,7 +21,6 @@ import 'platform/back_navigation.dart';
 import 'state/app_controller.dart';
 import 'state/timer_controller.dart';
 import 'ui/prism_glyphs.dart';
-import 'ui/prism_kit.dart';
 import 'ui/prism_widgets.dart';
 import 'ui/toast.dart';
 
@@ -408,39 +407,44 @@ class _FixedDock extends StatelessWidget {
                       horizontal: 4,
                       vertical: 5,
                     ),
-                    child: pu.PressRegion(
+                    child: Pressable(
                       onTap: () => tab == active ? onReselect() : onSelect(tab),
                       shape: pu.AppShape.full,
-                      fill: tab == active
-                          ? scheme.primaryContainer
-                          : Colors.transparent,
-                      overlay: pu.PressRegion.pressOverlay,
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          GlyphIcon(
-                            _BottomNavBar.glyphOf(tab),
-                            size: 21,
-                            color: tab == active
-                                ? scheme.primary
-                                : scheme.onSurfaceVariant,
-                          ),
-                          const SizedBox(height: 1),
-                          FittedBox(
-                            fit: BoxFit.scaleDown,
-                            child: Text(
-                              _BottomNavBar.labelOf(context, tab),
-                              maxLines: 1,
-                              style: pu.AppTextStyle.caption2
-                                  .of(context, emphasized: tab == active)
-                                  .copyWith(
-                                    color: tab == active
-                                        ? scheme.primary
-                                        : scheme.onSurfaceVariant,
-                                  ),
+                      pressedScale: 0.96,
+                      child: DecoratedBox(
+                        decoration: ShapeDecoration(
+                          color: tab == active
+                              ? scheme.primaryContainer
+                              : Colors.transparent,
+                          shape: pu.AppShape.full,
+                        ),
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            GlyphIcon(
+                              _BottomNavBar.glyphOf(tab),
+                              size: 21,
+                              color: tab == active
+                                  ? scheme.primary
+                                  : scheme.onSurfaceVariant,
                             ),
-                          ),
-                        ],
+                            const SizedBox(height: 1),
+                            FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Text(
+                                _BottomNavBar.labelOf(context, tab),
+                                maxLines: 1,
+                                style: pu.AppTextStyle.caption2
+                                    .of(context, emphasized: tab == active)
+                                    .copyWith(
+                                      color: tab == active
+                                          ? scheme.primary
+                                          : scheme.onSurfaceVariant,
+                                    ),
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                     ),
                   ),
@@ -557,38 +561,43 @@ class _AppSidebar extends StatelessWidget {
             for (final tab in tabs)
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: 2),
-                child: pu.PressRegion(
+                child: Pressable(
                   onTap: () => onSelect(tab),
                   shape: pu.AppShape.all(16),
-                  fill: tab == active
-                      ? scheme.primaryContainer
-                      : Colors.transparent,
-                  overlay: pu.PressRegion.pressOverlay,
-                  child: SizedBox(
-                    height: 52,
-                    child: Row(
-                      mainAxisAlignment: showLabels
-                          ? MainAxisAlignment.start
-                          : MainAxisAlignment.center,
-                      children: [
-                        PrismIconBadge(
-                          glyph: _BottomNavBar.glyphOf(tab),
-                          size: 34,
-                        ),
-                        if (showLabels) ...[
-                          const SizedBox(width: 12),
-                          Text(
-                            _BottomNavBar.labelOf(context, tab),
-                            style: pu.AppTextStyle.subheadline
-                                .of(context, emphasized: tab == active)
-                                .copyWith(
-                                  color: tab == active
-                                      ? scheme.primary
-                                      : scheme.onSurface,
-                                ),
+                  pressedScale: 0.97,
+                  child: DecoratedBox(
+                    decoration: ShapeDecoration(
+                      color: tab == active
+                          ? scheme.primaryContainer
+                          : Colors.transparent,
+                      shape: pu.AppShape.all(16),
+                    ),
+                    child: SizedBox(
+                      height: 52,
+                      child: Row(
+                        mainAxisAlignment: showLabels
+                            ? MainAxisAlignment.start
+                            : MainAxisAlignment.center,
+                        children: [
+                          PrismIconBadge(
+                            glyph: _BottomNavBar.glyphOf(tab),
+                            size: 34,
                           ),
+                          if (showLabels) ...[
+                            const SizedBox(width: 12),
+                            Text(
+                              _BottomNavBar.labelOf(context, tab),
+                              style: pu.AppTextStyle.subheadline
+                                  .of(context, emphasized: tab == active)
+                                  .copyWith(
+                                    color: tab == active
+                                        ? scheme.primary
+                                        : scheme.onSurface,
+                                  ),
+                            ),
+                          ],
                         ],
-                      ],
+                      ),
                     ),
                   ),
                 ),
@@ -620,37 +629,49 @@ class _PrismQuickAddButton extends StatelessWidget {
     final label = hoursOnly ? '记工时' : '记一笔';
     final glass = pu.LiquidGlassScope.of(context);
     final button = glass
-        ? pu.PressRegion(
-            onTap: onTap,
-            shape: pu.AppShape.full,
-            overlay: pu.PressRegion.pressOverlay,
-            child: SizedBox.square(
-              dimension: 56,
-              child: pu.LiquidGlass(
-                style: pu.LiquidGlassStyle.pill(scheme),
-                borderRadius: BorderRadius.circular(28),
-                child: Center(
-                  child: GlyphIcon(
-                    PrismGlyphs.plus,
-                    size: 26,
-                    color: scheme.primary,
+        ? PrismElasticPress(
+            maxGrowth: 11,
+            maxPull: 4,
+            child: pu.PressSurface(
+              fill: Colors.transparent,
+              shape: pu.AppShape.full,
+              look: pu.PressLook.none,
+              onPressed: onTap,
+              childFills: true,
+              clipsChild: true,
+              child: SizedBox.square(
+                dimension: 56,
+                child: pu.LiquidGlass(
+                  style: pu.LiquidGlassStyle.pill(scheme),
+                  borderRadius: BorderRadius.circular(28),
+                  child: Center(
+                    child: GlyphIcon(
+                      PrismGlyphs.plus,
+                      size: 26,
+                      color: scheme.primary,
+                    ),
                   ),
                 ),
               ),
             ),
           )
-        : pu.IconButton.filled(
-            onPressed: onTap,
-            icon: GlyphIcon(
-              PrismGlyphs.plus,
-              size: 26,
-              color: scheme.onPrimary,
-            ),
-            style: pu.ButtonStyle.from(
-              fixedSize: const Size.square(56),
-              shape: pu.AppShape.full,
-              backgroundColor: scheme.primary,
-              foregroundColor: scheme.onPrimary,
+        : PrismElasticPress(
+            maxGrowth: 11,
+            maxPull: 4,
+            child: pu.IconButton.filled(
+              onPressed: onTap,
+              icon: GlyphIcon(
+                PrismGlyphs.plus,
+                size: 26,
+                color: scheme.onPrimary,
+              ),
+              style: pu.ButtonStyle.from(
+                fixedSize: const Size.square(56),
+                shape: pu.AppShape.full,
+                backgroundColor: scheme.primary,
+                foregroundColor: scheme.onPrimary,
+                pressLook: pu.PressLook.none,
+              ),
             ),
           );
     return Tooltip(
@@ -700,13 +721,13 @@ class _SaveStatusBanner extends ConsumerWidget {
                 ),
               ),
               if (failure != null)
-                pu.TextButton(
+                TextActionButton(
+                  label: '重试',
                   onPressed: () => unawaited(
                     ref
                         .read(appControllerProvider.notifier)
                         .flushPendingPersist(),
                   ),
-                  child: const Text('重试'),
                 ),
             ],
           ),

@@ -103,11 +103,11 @@ class ThemePage extends ConsumerWidget {
                             ? const SizedBox.shrink(
                                 key: ValueKey('reset-hidden'),
                               )
-                            : pu.TextButton(
+                            : TextActionButton(
                                 key: const ValueKey('reset-shown'),
+                                label: '恢复默认',
                                 onPressed: () =>
                                     _confirmResetColors(context, settings),
-                                child: const Text('恢复默认'),
                               ),
                       ),
                     ),
@@ -457,7 +457,9 @@ class _ThemePreviewState extends State<_ThemePreview> {
         curve: Curves.easeOutCubic,
         height: 236,
         decoration: ShapeDecoration(
-          color: colors.page,
+          color: pu.LiquidGlassScope.of(context)
+              ? colors.page.withValues(alpha: colors.isDark ? 0.34 : 0.42)
+              : colors.page,
           shape: pu.AppShape.all(pu.AppCorner.xl),
         ),
         child: ClipRRect(
@@ -564,6 +566,10 @@ class _ThemePreviewState extends State<_ThemePreview> {
           child: PrismCard(
             padding: const EdgeInsets.all(12),
             radius: pu.AppCorner.lg,
+            glass: false,
+            fill: pu.LiquidGlassScope.of(context)
+                ? colors.card.withValues(alpha: colors.isDark ? 0.45 : 0.62)
+                : colors.card,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [

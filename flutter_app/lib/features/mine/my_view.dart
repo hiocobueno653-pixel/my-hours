@@ -83,7 +83,8 @@ class MyView extends ConsumerWidget {
                                 vertical: 5,
                               ),
                               decoration: ShapeDecoration(
-                                color: context.colors.block,
+                                color: context.colors.primaryContainer
+                                    .withValues(alpha: 0.65),
                                 shape: pu.AppShape.full,
                               ),
                               child: Row(

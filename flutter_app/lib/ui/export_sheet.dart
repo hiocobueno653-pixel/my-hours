@@ -6,7 +6,6 @@ import '../data/backup.dart';
 import '../data/models.dart';
 import '../platform/export_service.dart';
 import 'sheet.dart';
-import 'entity_icon.dart';
 import 'toast.dart';
 import 'prism_widgets.dart';
 
@@ -32,17 +31,12 @@ Future<void> showExportSheet(
 
       return SheetScaffold(
         title: '导出 CSV',
-        child: Container(
-          decoration: ShapeDecoration(
-            color: colors.block.withValues(alpha: colors.isDark ? 0.68 : 0.72),
-            shape: Radii.shape(Radii.lg),
-          ),
-          child: Column(
+        child: PrismGroupCard(
             children: [
               ListRow(
                 title: '本月${unit.quantity}表',
                 subtitle: '日期、星期、${unit.name}、备注与月总计',
-                leading: const LineIconBadge(icon: Icons.table_rows_rounded),
+                leading: const PrismIconBadge(icon: Icons.table_rows_rounded),
                 showChevron: true,
                 onTap: () => triggerExport(
                   content: buildMonthCsv(
@@ -61,7 +55,7 @@ Future<void> showExportSheet(
                 ListRow(
                   title: '本月账本',
                   subtitle: '类型、分类、金额、关联${unit.name}与结余',
-                  leading: const LineIconBadge(
+                  leading: const PrismIconBadge(
                     icon: Icons.receipt_long_rounded,
                   ),
                   showChevron: true,
@@ -80,7 +74,7 @@ Future<void> showExportSheet(
                 ListRow(
                   title: '月度概览',
                   subtitle: '${unit.quantity} + 收支 + 分类小计',
-                  leading: const LineIconBadge(icon: Icons.assessment_rounded),
+                  leading: const PrismIconBadge(icon: Icons.assessment_rounded),
                   showChevron: true,
                   onTap: () => triggerExport(
                     content: buildMonthOverviewCsv(
@@ -95,7 +89,6 @@ Future<void> showExportSheet(
               ],
             ],
           ),
-        ),
       );
     },
   );

@@ -10,17 +10,20 @@ import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart' show GlobalCupertinoLocalizations, GlobalMaterialLocalizations, GlobalWidgetsLocalizations;
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:fluid_glass/fluid_glass.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:prism_ui/prism_ui.dart' as pu;
 import 'package:my_hours/app.dart';
 import 'package:my_hours/core/settings.dart';
 import 'package:my_hours/core/theme_tokens.dart';
 import 'package:my_hours/data/constants.dart';
 import 'package:my_hours/data/models.dart';
 import 'package:my_hours/data/persistence.dart';
+import 'package:my_hours/features/mine/about_page.dart';
 import 'package:my_hours/features/mine/backup_page.dart';
 import 'package:my_hours/features/mine/custom_color_sheet.dart';
 import 'package:my_hours/features/mine/settings_page.dart';
@@ -29,6 +32,8 @@ import 'package:my_hours/features/onboarding/welcome_screen.dart';
 import 'package:my_hours/state/app_controller.dart';
 import 'package:my_hours/ui/glass_menu.dart';
 import 'package:my_hours/ui/entity_icon.dart';
+import 'package:my_hours/ui/prism_l10n.dart';
+import 'package:my_hours/ui/prism_scope.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 const String _family = 'CaptureSans';
@@ -55,19 +60,32 @@ Future<void> _loadFonts() async {
   }
   await outfitLoader.load();
 
-  final loader = FontLoader(_family);
   final fontPath = Platform.environment['CAPTURE_FONT'];
-  if (fontPath != null && fontPath.isNotEmpty) {
-    loader.addFont(_readFont(fontPath));
-  } else if (File('C:/Windows/Fonts/NotoSansSC-VF.ttf').existsSync()) {
-    loader.addFont(_readFont('C:/Windows/Fonts/NotoSansSC-VF.ttf'));
-  } else if (File('C:/Windows/Fonts/Deng.ttf').existsSync()) {
-    loader.addFont(_readFont('C:/Windows/Fonts/Deng.ttf'));
-    if (File('C:/Windows/Fonts/Dengb.ttf').existsSync()) {
-      loader.addFont(_readFont('C:/Windows/Fonts/Dengb.ttf'));
+  final cjkPaths = <String>[
+    if (fontPath != null && fontPath.isNotEmpty)
+      fontPath
+    else if (File('C:/Windows/Fonts/NotoSansSC-VF.ttf').existsSync())
+      'C:/Windows/Fonts/NotoSansSC-VF.ttf'
+    else if (File('C:/Windows/Fonts/Deng.ttf').existsSync()) ...[
+      'C:/Windows/Fonts/Deng.ttf',
+      if (File('C:/Windows/Fonts/Dengb.ttf').existsSync())
+        'C:/Windows/Fonts/Dengb.ttf',
+    ],
+  ];
+  for (final family in const [
+    _family,
+    'Roboto',
+    'Segoe UI',
+    'CupertinoSystemText',
+    'CupertinoSystemDisplay',
+    '.AppleSystemUIFont',
+  ]) {
+    final loader = FontLoader(family);
+    for (final path in cjkPaths) {
+      loader.addFont(_readFont(path));
     }
+    await loader.load();
   }
-  await loader.load();
 
   final flutterRoot = Platform.environment['FLUTTER_ROOT'];
   final iconCandidates = <String>[
@@ -178,13 +196,41 @@ Widget _app({required Widget child, required bool dark}) {
       child: MaterialApp(
         debugShowCheckedModeBanner: false,
         theme: theme,
-        builder: (context, widget) => DefaultTextStyle.merge(
-          style: const TextStyle(
-            fontFamily: kDisplayFont,
-            fontFamilyFallback: [_family],
-          ),
-          child: widget ?? const SizedBox.shrink(),
-        ),
+        locale: const Locale('zh', 'CN'),
+        supportedLocales: const [Locale('zh', 'CN'), Locale('en', 'US')],
+        localizationsDelegates: const [
+          ZhUiLocalizations.delegate,
+          GlobalMaterialLocalizations.delegate,
+          GlobalWidgetsLocalizations.delegate,
+          GlobalCupertinoLocalizations.delegate,
+        ],
+        builder: (context, widget) {
+          final media = MediaQuery.of(context);
+          return pu.Theme(
+            data: prismThemeFor(colors),
+            child: pu.ViewScope(
+              size: media.size,
+              isMobile: media.size.width < 600,
+              child: pu.LiquidGlassScope(
+                enabled: true,
+                quality: pu.LiquidGlassQuality.ultra,
+                child: PrismUiScope(
+                  enabled: true,
+                  child: pu.LiquidGlassHost(
+                    enabled: true,
+                    child: DefaultTextStyle.merge(
+                      style: const TextStyle(
+                        fontFamily: kDisplayFont,
+                        fontFamilyFallback: [_family],
+                      ),
+                      child: widget ?? const SizedBox.shrink(),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          );
+        },
         home: child,
       ),
     ),
@@ -344,7 +390,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('搜索'));
     await tester.pumpAndSettle();
-    await tester.enterText(find.byType(TextField), '餐饮');
+    await tester.enterText(find.byType(pu.TextField), '餐饮');
     await tester.pump(const Duration(milliseconds: 180));
     await _capture(tester, 'search-light');
     await tester.tap(find.byTooltip('关闭搜索'));
@@ -476,6 +522,14 @@ void main() {
     addTearDown(tester.view.reset);
     await _boot(tester, BackupPage(onBack: () {}));
     await _capture(tester, 'backup-light');
+  });
+
+  testWidgets('关于页 · 亮色', (tester) async {
+    tester.view.physicalSize = const Size(390 * 2, 844 * 2);
+    tester.view.devicePixelRatio = 2;
+    addTearDown(tester.view.reset);
+    await _boot(tester, AboutPage(onBack: () {}));
+    await _capture(tester, 'about-light');
   });
 
   testWidgets('日记录编辑弹窗 · 亮色', (tester) async {
