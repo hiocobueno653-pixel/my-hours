@@ -51,20 +51,22 @@ Android 优先。设计规范、决策记录与历史变更见 `docs/`。
 - **animations 3.0** 提供“我的”页 `OpenContainer` 容器转场
 - **FluidGlass**（Apache-2.0）实现液态玻璃 Dock；不用 GPL 的 prism_ui，见 `docs/adr/0002-licensing-prism-ui.md`
 - 图表为自绘 `CustomPainter`，无第三方图表库
-- **flutter_test**：36 个测试文件，覆盖数据层、迁移对账、golden 工资用例与核心交互
+- **flutter_test**：58 个测试文件，覆盖数据层、持久化并发与失败重试、计时恢复、工资一致性、迁移对账、golden 工资用例、核心交互与分层架构守护
 
 ## 开发
 
-Flutter 3.47.9 在 `E:\tools\flutter`（未进 PATH）：
+Flutter 3.47.x 在 `D:\tools\flutter`（未进 PATH；旧文档中的 `E:\tools\flutter` 已过时）：
 
 ```powershell
 $env:PUB_HOSTED_URL='https://pub.flutter-io.cn'
 $env:FLUTTER_STORAGE_BASE_URL='https://storage.flutter-io.cn'
+$env:PUB_CACHE='D:\tools\pub-cache'
 cd flutter_app
-& 'E:\tools\flutter\bin\flutter.bat' pub get
-& 'E:\tools\flutter\bin\flutter.bat' analyze      # 必须零 issue
-& 'E:\tools\flutter\bin\flutter.bat' test         # 全量用例
-& 'E:\tools\flutter\bin\flutter.bat' build apk --release --flavor full
+& 'D:\tools\flutter\bin\flutter.bat' pub get
+& 'D:\tools\flutter\bin\flutter.bat' analyze      # 必须零 issue
+& 'D:\tools\flutter\bin\flutter.bat' test         # 全量用例
+& 'D:\tools\flutter\bin\flutter.bat' test --dart-define=HOURS_ONLY=true
+& 'D:\tools\flutter\bin\flutter.bat' build apk --release --flavor full
 ```
 
 出包与签名见 `flutter_app/README.md`；CI 见 `.github/workflows/flutter.yml`
@@ -80,7 +82,7 @@ cd flutter_app
 `hours` 必须同时传编译期开关，否则只是换了 applicationId、记账页仍在：
 
 ```powershell
-& 'E:\tools\flutter\bin\flutter.bat' build apk --release --flavor hours --dart-define=HOURS_ONLY=true
+& 'D:\tools\flutter\bin\flutter.bat' build apk --release --flavor hours --dart-define=HOURS_ONLY=true
 ```
 
 ## 项目结构

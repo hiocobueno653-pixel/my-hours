@@ -8,32 +8,37 @@
 ```
 lib/
   data/            纯逻辑层（无 UI 依赖，可直接单测）
-  state/           Riverpod 状态与全部写操作（app_controller.dart）
-  core/            主题令牌、动效常量、格式化、设置
-  ui/              基础原语（卡片/按压面/撤销条/分段/弹层）
-  features/
-    work/          记工页、日编辑、日详情、月明细、工资面板、预算面板
-    ledger/        记账页、账目编辑、分类管理
-    mine/          我的页、年度统计、数据与备份、设置
-    charts/        4 个 CustomPainter 图表（柱/环/进度/趋势）
+  state/           Riverpod 状态与全部写操作（app_controller.dart / timer_controller.dart）
+  core/            主题令牌、动效常量、格式化、设置、日历工具（calendar.dart）
+  ui/              设计系统原语（卡片/按压面/撤销条/分段/弹层/图表基元）
   platform/        返回栈、导出与文件选择
+  features/
+    shared/        预算面板、工资与工作管理、分类管理、导出面板、记账编辑器
+    work/          记工页、日编辑、日详情、月明细、首页 Bento 与计时交互
+    ledger/        记账页
+    mine/          我的页、年度统计、数据与备份、设置、主题、关于
+    onboarding/    欢迎页
 test/
-  data/            移植自 React 的纯函数用例
+  data/            纯函数、备份、持久化并发与恢复用例
+  state/           控制器、工资一致性、计时收工恢复用例
   golden/          工资 golden case（表驱动）
   migration/       v4 备份夹具与五项对账
+  ui/              页面交互、无障碍、窄屏与动画用例
+  architecture/    分层依赖守护测试
 ```
 
 ## 本地构建
 
-Flutter 3.47.9 在 `E:\tools\flutter`（未进 PATH）：
+Flutter 3.47.x 在 `D:\tools\flutter`（未进 PATH；旧文档中的 `E:\tools\flutter` 已过时）：
 
 ```powershell
 $env:PUB_HOSTED_URL='https://pub.flutter-io.cn'
 $env:FLUTTER_STORAGE_BASE_URL='https://storage.flutter-io.cn'
-& 'E:\tools\flutter\bin\flutter.bat' pub get
-& 'E:\tools\flutter\bin\flutter.bat' analyze      # 必须零 issue
-& 'E:\tools\flutter\bin\flutter.bat' test         # 全量用例
-& 'E:\tools\flutter\bin\flutter.bat' build apk --release --flavor full
+$env:PUB_CACHE='D:\tools\pub-cache'
+& 'D:\tools\flutter\bin\flutter.bat' pub get
+& 'D:\tools\flutter\bin\flutter.bat' analyze      # 必须零 issue
+& 'D:\tools\flutter\bin\flutter.bat' test         # 全量用例
+& 'D:\tools\flutter\bin\flutter.bat' build apk --release --flavor full
 ```
 
 产物：`build/app/outputs/flutter-apk/app-full-release.apk`。
@@ -59,7 +64,7 @@ $env:FLUTTER_STORAGE_BASE_URL='https://storage.flutter-io.cn'
 `hours` 变体必须同时传编译期开关，否则只是换了 applicationId、记账页仍在：
 
 ```powershell
-& 'E:\tools\flutter\bin\flutter.bat' build apk --release --flavor hours --dart-define=HOURS_ONLY=true
+& 'D:\tools\flutter\bin\flutter.bat' build apk --release --flavor hours --dart-define=HOURS_ONLY=true
 ```
 
 `state/app_controller.dart` 读取 `kHoursOnly` 后隐藏记账入口与相关按钮。

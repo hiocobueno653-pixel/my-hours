@@ -154,9 +154,7 @@ class _AboutPageState extends ConsumerState<AboutPage>
                     ListRow(
                       title: '当前构建信息',
                       subtitle: _buildSummary,
-                      leading: const PrismIconBadge(
-                        icon: Icons.memory_rounded,
-                      ),
+                      leading: const PrismIconBadge(icon: Icons.memory_rounded),
                       trailing: Icon(
                         Icons.copy_rounded,
                         size: 16,
@@ -173,16 +171,13 @@ class _AboutPageState extends ConsumerState<AboutPage>
                     ListRow(
                       title: '项目仓库',
                       subtitle: kRepoUrl,
-                      leading: const PrismIconBadge(
-                        icon: Icons.code_rounded,
-                      ),
+                      leading: const PrismIconBadge(icon: Icons.code_rounded),
                       showChevron: true,
                       onTap: () => _copy('https://$kRepoUrl', '已复制仓库链接'),
                     ),
                     ListRow(
                       title: '开源许可',
-                      subtitle:
-                          'Flutter、Riverpod、prism_ui (GPL-3.0)、FluidGlass、Fluent Emoji',
+                      subtitle: 'Flutter、Riverpod、prism_ui (GPL-3.0)、FluidGlass、Fluent Emoji',
                       leading: const PrismIconBadge(
                         icon: Icons.article_outlined,
                       ),
@@ -363,6 +358,18 @@ class _AboutPageState extends ConsumerState<AboutPage>
 }
 
 const List<(String, List<String>)> _changelog = [
+  (
+    '1.8.25',
+    [
+      '修复保存失败后点击「重试」没有真正重新写入、错误提示提前消失或无法解除的问题；存储空间恢复后可以重新保存最新改动',
+      '导入备份、恢复本机快照与清空数据会先等待之前的保存完成，旧的后台写入不再覆盖刚导入或刚清空的数据；导入前现场备份失败时会取消导入并保留原数据',
+      '首页快捷记工、日历一键记工、日编辑器与计时收工等全部入口统一保存当时的时薪快照，切换工作时改用新工作的有效时薪',
+      '收工时会先确认工时已写入本地再结束计时；新增中断恢复机制，应用在收工过程中被关闭也不会丢工时或重复记工',
+      '工资对账更可靠：每个已结算日期只保留一条正确的工资账目，重复启动不会重复生成收入',
+      '备份导入区分合法空备份与损坏备份，重复记录与重复 ID 统一去重并计入跳过数量；导入后回读磁盘校验并展示对账结果',
+      '性能与稳定性优化：工资对账改为线性处理，加固日期、备注与账目数据校验',
+    ],
+  ),
   (
     '1.8.24',
     [

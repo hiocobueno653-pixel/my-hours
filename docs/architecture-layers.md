@@ -84,7 +84,7 @@
 | --- | --- |
 | `core` | `core` |
 | `data` | `data`、`core/calendar.dart` |
-| `state` | `core`、`data` |
+| `state` | `core`、`data`、`state` |
 | `ui` | `core`、`ui` |
 | `platform` | 无内部依赖 |
 | `features/shared` | `core`、`data`、`state`、`ui`、`platform`、`features/shared`（仅 `ledger_editor → category_manager`） |
@@ -138,3 +138,6 @@ graph TD
 - **`state/app_controller.dart` 体量仍较大（约 1150 行）**：它同时承载状态、
   写操作与派生 Provider。本轮聚焦层间依赖方向，未拆分该文件；后续可按
   「写操作 Controller / 派生 Provider」拆分为多个文件而不改变本文章节规则。
+- **`state/timer_controller.dart` → `state/app_controller.dart`**：收工恢复时
+  计时控制器需要读取内存中的工时记录，判断上次收工是否已经写入，用于避免
+  重启后重复记工；这是同一状态层内的单向依赖，依赖快照已相应加入 `state`。
