@@ -13,7 +13,7 @@ import '../../core/motion.dart';
 import '../../core/settings.dart';
 import '../../core/theme_tokens.dart';
 import '../../data/constants.dart';
-import '../../data/dates.dart';
+import '../../core/calendar.dart';
 import '../../data/models.dart';
 import '../../data/profiles.dart';
 import '../../data/records.dart';
@@ -23,7 +23,7 @@ import '../../ui/dialog.dart';
 import '../../ui/prism_widgets.dart';
 import '../../ui/toast.dart';
 import 'punch_in_track.dart';
-import 'wage_panel.dart';
+import '../shared/wage_panel.dart';
 
 /// 首页：今日工作台 + 月度指标卡 + 月历。
 class WorkBentoHeader extends StatelessWidget {
@@ -103,7 +103,7 @@ class WorkBentoHeader extends StatelessWidget {
               ),
             ),
           ),
-          const SizedBox(height: Gaps.lg),
+          const SizedBox(height: Gaps.md),
         ],
         LayoutBuilder(
           builder: (context, constraints) {
@@ -135,7 +135,7 @@ class WorkBentoHeader extends StatelessWidget {
             );
           },
         ),
-        if (calendar != null) ...[const SizedBox(height: Gaps.lg), calendar!],
+        if (calendar != null) ...[const SizedBox(height: Gaps.md), calendar!],
       ],
     );
   }
@@ -581,7 +581,7 @@ class _TodayWorkspaceCardState extends ConsumerState<_TodayWorkspaceCard>
       builder: (context, _) {
         return PrismCard(
           key: const ValueKey('today-bento-card'),
-          padding: const EdgeInsets.fromLTRB(18, 14, 18, 12),
+          padding: const EdgeInsets.fromLTRB(14, 8, 14, 8),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -695,7 +695,7 @@ class _TodayWorkspaceCardState extends ConsumerState<_TodayWorkspaceCard>
                   ),
                 ],
               ),
-              const SizedBox(height: 8),
+              const SizedBox(height: 2),
               AnimatedSwitcher(
                 duration: motionDuration(
                   Timings.slow,
@@ -744,7 +744,7 @@ class _TodayWorkspaceCardState extends ConsumerState<_TodayWorkspaceCard>
                 child: active
                     ? Padding(
                         key: const ValueKey('today-readout-timer'),
-                        padding: const EdgeInsets.symmetric(vertical: 2),
+                        padding: const EdgeInsets.symmetric(vertical: 0),
                         child: FocusTimerHeroReadout(
                           timer: timer,
                           activeRate: liveTimerRate,
@@ -765,7 +765,7 @@ class _TodayWorkspaceCardState extends ConsumerState<_TodayWorkspaceCard>
                         onEdit: widget.onOpenToday,
                       ),
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 6),
               PunchInTrack(
                 active: active,
                 running: running,
@@ -792,11 +792,11 @@ class _TodayWorkspaceCardState extends ConsumerState<_TodayWorkspaceCard>
                 child: active
                     ? const SizedBox.shrink()
                     : Padding(
-                        padding: const EdgeInsets.only(top: 10),
+                        padding: const EdgeInsets.only(top: 5),
                         child: Column(
                           children: [
                             const pu.Divider(height: 1, thickness: 0.5),
-                            const SizedBox(height: 6),
+                            const SizedBox(height: 3),
                             Row(
                               children: [
                                 for (var i = 0; i < quickSteps.length; i++)
@@ -890,6 +890,8 @@ class _TodayWorkReadout extends StatelessWidget {
                         style: pu.AppTextStyle.display
                             .of(context, emphasized: true)
                             .copyWith(
+                              fontSize: 34,
+                              height: 1.06,
                               color: scheme.onSurface,
                               fontFeatures: tabularFigures,
                             ),
@@ -924,7 +926,7 @@ class _TodayWorkReadout extends StatelessWidget {
                       alignment: Alignment.centerRight,
                       child: Text(
                         formatAmount(pay, withSymbol: true),
-                        style: pu.AppTextStyle.title1
+                        style: pu.AppTextStyle.title2
                             .of(context, emphasized: true)
                             .copyWith(
                               color: scheme.onSurface,
@@ -938,7 +940,7 @@ class _TodayWorkReadout extends StatelessWidget {
             ],
           ],
         ),
-        const SizedBox(height: 10),
+        const SizedBox(height: 5),
         Semantics(
           container: true,
           label: '今日目标',
@@ -965,13 +967,13 @@ class _TodayWorkReadout extends StatelessWidget {
                   ),
                 ],
               ),
-              const SizedBox(height: 7),
-              pu.LinearProgressIndicator(value: ratio, minHeight: 5),
+              const SizedBox(height: 4),
+              pu.LinearProgressIndicator(value: ratio, minHeight: 4),
             ],
           ),
         ),
         if (note case final message?) ...[
-          const SizedBox(height: 6),
+          const SizedBox(height: 4),
           Text(
             message,
             style: pu.AppTextStyle.caption1
@@ -1002,7 +1004,7 @@ class _QuickStepChip extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 3),
       child: SizedBox(
-        height: 36,
+        height: 28,
         child: pu.Card(
           radius: pu.AppCorner.full,
           padding: EdgeInsets.zero,
@@ -1061,7 +1063,7 @@ class _MonthMetricTile extends StatelessWidget {
         .of(context, emphasized: true)
         .copyWith(color: valueColor ?? scheme.onSurfaceVariant);
     return PrismCard(
-      padding: const EdgeInsets.fromLTRB(16, 13, 16, 13),
+      padding: const EdgeInsets.fromLTRB(14, 9, 14, 9),
       radius: pu.AppCorner.xl,
       onPressed: onTap,
       child: Column(
@@ -1087,7 +1089,7 @@ class _MonthMetricTile extends StatelessWidget {
                 ),
             ],
           ),
-          const SizedBox(height: 6),
+          const SizedBox(height: 3),
           FittedBox(
             fit: BoxFit.scaleDown,
             alignment: Alignment.centerLeft,
@@ -1111,7 +1113,7 @@ class _MonthMetricTile extends StatelessWidget {
                   ),
             ),
           ),
-          const SizedBox(height: 5),
+          const SizedBox(height: 3),
           Text(
             caption,
             maxLines: 2,
@@ -1124,7 +1126,7 @@ class _MonthMetricTile extends StatelessWidget {
                 ),
           ),
           if (progress case final ratio?) ...[
-            const SizedBox(height: 9),
+            const SizedBox(height: 6),
             pu.LinearProgressIndicator(value: ratio, minHeight: 4),
           ],
         ],

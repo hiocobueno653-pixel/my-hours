@@ -5,7 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:my_hours/core/theme_tokens.dart';
 import 'package:my_hours/features/work/month_view.dart';
-import 'package:my_hours/data/dates.dart';
+import 'package:my_hours/core/calendar.dart';
 import 'package:my_hours/data/persistence.dart';
 import 'package:my_hours/state/app_controller.dart';
 

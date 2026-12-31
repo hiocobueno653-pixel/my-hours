@@ -1,10 +1,21 @@
-/// 日期与月份工具。
+/// 日历基础工具（纯 Dart，无 Flutter / 业务依赖）。
+///
+/// 属于 core 基础层：data 层的领域逻辑与 ui 层的日期滚轮、月份选择器共用同一套
+/// 日期字面量与年份范围，避免 ui 反向依赖 data。
 ///
 /// 与旧版 React `src/data/dates.ts` 等价：本地时区、`YYYY-MM-DD` / `YYYY-MM` 字面量、
 /// 周一至周日以 0（周日）… 6（周六）表达，对齐 JS `Date.getDay()`。
 library;
 
-import 'constants.dart';
+/// 日期格式：`YYYY-MM-DD`。
+final RegExp datePattern = RegExp(r'^\d{4}-\d{2}-\d{2}$');
+
+/// 界面与导入共同支持的年份范围。
+///
+/// 日期轮盘、月份选择器、年度统计都只能到达这段范围；导入若接受范围外
+/// 的数据，会得到一批「入库了但界面永远看不到」的记录。
+const int minSupportedYear = 2000;
+const int maxSupportedYear = 2100;
 
 /// 一个月里的一天。
 class MonthDay {

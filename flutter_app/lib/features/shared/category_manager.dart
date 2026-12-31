@@ -62,7 +62,7 @@ class _CategoryManagerSheetState extends ConsumerState<CategoryManagerSheet> {
     final icon = _pendingIcon;
     final settings = maybeReadSettings(ref);
     if (icon != null && settings != null) {
-      unawaited(settings.setEntityIconKey(categoryEntityId(_type, name), icon));
+      unawaited(settings.setEntityIconKey(categoryEntityId(name, isIncome: _type == LedgerType.income), icon));
     }
     _name.clear();
     _pendingIcon = null;
@@ -76,7 +76,7 @@ class _CategoryManagerSheetState extends ConsumerState<CategoryManagerSheet> {
 
   Future<void> _pickCategoryIcon(String name) async {
     final settings = maybeReadSettings(ref);
-    final entityId = categoryEntityId(_type, name);
+    final entityId = categoryEntityId(name, isIncome: _type == LedgerType.income);
     final current =
         settings?.entityIconKey(entityId) ??
         resolveCategoryIconKey(name, isIncome: _type == LedgerType.income);
@@ -89,7 +89,7 @@ class _CategoryManagerSheetState extends ConsumerState<CategoryManagerSheet> {
   }
 
   String _iconKeyFor(AppSettings? settings, String name) {
-    return settings?.entityIconKey(categoryEntityId(_type, name)) ??
+    return settings?.entityIconKey(categoryEntityId(name, isIncome: _type == LedgerType.income)) ??
         resolveCategoryIconKey(name, isIncome: _type == LedgerType.income);
   }
 
@@ -126,7 +126,7 @@ class _CategoryManagerSheetState extends ConsumerState<CategoryManagerSheet> {
             ),
             const SizedBox(height: Gaps.sm),
             GlassCard(
-              padding: const EdgeInsets.all(14),
+              padding: const EdgeInsets.all(12),
               child: Wrap(
               spacing: Gaps.sm,
               runSpacing: Gaps.sm,

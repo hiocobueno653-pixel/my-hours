@@ -473,7 +473,7 @@ class PrismCard extends StatelessWidget {
   const PrismCard({
     super.key,
     required this.child,
-    this.padding = const EdgeInsets.all(16),
+    this.padding = const EdgeInsets.all(12),
     this.radius = pu.AppCorner.listGroup,
     this.onPressed,
     this.fill,

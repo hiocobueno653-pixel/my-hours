@@ -9,7 +9,7 @@ import '../../core/motion.dart';
 import '../../core/settings.dart';
 import '../../core/theme_tokens.dart';
 import '../../data/constants.dart';
-import '../../data/dates.dart';
+import '../../core/calendar.dart';
 import '../../ui/dialog.dart';
 import '../../ui/glass_menu.dart';
 import '../../ui/prism_glyphs.dart';
@@ -51,7 +51,7 @@ class ThemePage extends ConsumerWidget {
                     const SizedBox(height: 8),
                     const SectionHeading(title: '主题模式'),
                     PrismCard(
-                      padding: const EdgeInsets.fromLTRB(16, 12, 16, 2),
+                      padding: const EdgeInsets.fromLTRB(14, 10, 14, 2),
                       child: Column(
                         children: [
                           Segmented<ThemeMode>(
@@ -112,7 +112,7 @@ class ThemePage extends ConsumerWidget {
                       ),
                     ),
                     PrismCard(
-                      padding: const EdgeInsets.all(16),
+                      padding: const EdgeInsets.all(12),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
@@ -180,7 +180,7 @@ class ThemePage extends ConsumerWidget {
                     const SizedBox(height: 8),
                     const SectionHeading(title: '布局与动效'),
                     PrismCard(
-                      padding: const EdgeInsets.all(16),
+                      padding: const EdgeInsets.all(12),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
@@ -211,7 +211,7 @@ class ThemePage extends ConsumerWidget {
                     ),
                     const SizedBox(height: 8),
                     PrismCard(
-                      padding: const EdgeInsets.all(16),
+                      padding: const EdgeInsets.all(12),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
@@ -285,7 +285,7 @@ class ThemePage extends ConsumerWidget {
                     const SizedBox(height: 8),
                     const SectionHeading(title: '液态玻璃与底栏'),
                     PrismCard(
-                      padding: const EdgeInsets.all(16),
+                      padding: const EdgeInsets.all(12),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [

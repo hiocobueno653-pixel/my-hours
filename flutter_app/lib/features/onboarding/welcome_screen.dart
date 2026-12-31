@@ -590,7 +590,7 @@ class _LocalFirstCard extends StatelessWidget {
     return GlassCard(
       flat: true,
       radius: Radii.card,
-      padding: const EdgeInsets.all(14),
+      padding: const EdgeInsets.all(12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -642,7 +642,7 @@ class _HoursPresetCard extends StatelessWidget {
     return GlassCard(
       flat: true,
       radius: Radii.card,
-      padding: const EdgeInsets.all(14),
+      padding: const EdgeInsets.all(12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [

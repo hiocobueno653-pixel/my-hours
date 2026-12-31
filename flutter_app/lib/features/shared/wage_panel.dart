@@ -9,7 +9,7 @@ import '../../core/motion.dart';
 import '../../core/settings.dart';
 import '../../core/theme_tokens.dart';
 import '../../data/constants.dart';
-import '../../data/dates.dart';
+import '../../core/calendar.dart';
 import '../../data/models.dart';
 import '../../data/profiles.dart';
 import '../../data/records.dart';
@@ -19,7 +19,7 @@ import '../../ui/entity_icon.dart';
 import '../../ui/sheet.dart';
 import '../../ui/toast.dart';
 import '../../ui/prism_widgets.dart';
-import '../charts/charts.dart';
+import '../../ui/charts.dart';
 import '../../ui/dialog.dart';
 import '../../core/measure_unit.dart';
 
@@ -992,7 +992,7 @@ class _WorkManagerSheetState extends ConsumerState<WorkManagerSheet> {
   Widget _editBlock(WorkProfile profile, AppSettings? settings) {
     final colors = context.colors;
     return GlassCard(
-      padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
+      padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
       radius: Radii.md,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,

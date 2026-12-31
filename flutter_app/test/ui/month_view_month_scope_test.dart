@@ -7,7 +7,7 @@ import 'package:prism_ui/prism_ui.dart' as pu;
 import 'package:my_hours/core/measure_unit.dart';
 import 'package:my_hours/core/settings.dart';
 import 'package:my_hours/core/theme_tokens.dart';
-import 'package:my_hours/data/dates.dart';
+import 'package:my_hours/core/calendar.dart';
 import 'package:my_hours/data/persistence.dart';
 import 'package:my_hours/features/work/month_view.dart';
 import 'package:my_hours/features/work/work_bento_header.dart';
@@ -80,9 +80,10 @@ void main() {
       final nextCalendar = find.byKey(ValueKey('calendar-grid-${scenario.to}'));
       final nextLegendOffset =
           tester.getTopLeft(legend).dy - tester.getTopLeft(nextCalendar).dy;
+      // 每行节距 = 格高 40 + 行距 2。
       expect(
         nextLegendOffset - previousLegendOffset,
-        closeTo(scenario.rows * 48.0, 0.01),
+        closeTo(scenario.rows * 42.0, 0.01),
       );
       expect(tester.takeException(), isNull);
     });

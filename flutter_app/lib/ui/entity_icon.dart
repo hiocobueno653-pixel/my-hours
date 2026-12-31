@@ -12,7 +12,6 @@ library;
 import 'package:flutter/material.dart';
 
 import '../core/theme_tokens.dart';
-import '../data/models.dart';
 
 /// 内置 3D 图标库（与 `assets/icons/3d/<key>.webp` 一一对应）。
 const List<String> kEntityIconKeys = <String>[
@@ -93,8 +92,10 @@ String entityIconAssetPath(String key) =>
     'assets/icons/${_ledgerArtKeys.contains(key) ? 'ledger' : '3d'}/$key.webp';
 
 /// 分类实体 id：自定义图标偏好的键（存 SharedPreferences，不进备份 JSON）。
-String categoryEntityId(LedgerType type, String name) =>
-    'cat:${ledgerTypeValue(type)}:$name';
+///
+/// 只接收收支方向，不依赖 data 层的账目模型，保持 ui 设计系统层的纯粹性。
+String categoryEntityId(String name, {required bool isIncome}) =>
+    'cat:${isIncome ? 'income' : 'expense'}:$name';
 
 /// 工作实体 id：自定义图标偏好的键。
 String workEntityId(String profileId) => 'work:$profileId';

@@ -5,7 +5,7 @@
 library;
 
 import 'constants.dart';
-import 'dates.dart' show pad2;
+import '../core/calendar.dart' show pad2;
 import 'models.dart';
 import 'records.dart'
     show getMonthRecords, recordPay, roundMoney, toScaledCents;

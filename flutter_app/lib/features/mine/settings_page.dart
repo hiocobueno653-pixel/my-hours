@@ -8,7 +8,7 @@ import '../../core/app_version.dart';
 import '../../core/measure_unit.dart';
 import '../../core/settings.dart';
 import '../../core/theme_tokens.dart';
-import '../../data/dates.dart';
+import '../../core/calendar.dart';
 import '../../state/app_controller.dart';
 import '../../state/live_update_capability.dart';
 import '../../state/timer_controller.dart';

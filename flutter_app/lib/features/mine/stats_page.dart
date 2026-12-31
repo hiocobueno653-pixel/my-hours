@@ -9,15 +9,15 @@ import '../../core/measure_unit.dart';
 import '../../core/motion.dart';
 import '../../core/theme_tokens.dart';
 import '../../data/constants.dart';
-import '../../data/dates.dart';
+import '../../core/calendar.dart';
 import '../../data/models.dart';
 import '../../data/profiles.dart';
 import '../../data/stats.dart';
 import '../../state/app_controller.dart';
 import '../../ui/pinned_header.dart';
 import '../../ui/prism_widgets.dart';
-import '../charts/charts.dart';
-import '../work/budget_panel.dart';
+import '../../ui/charts.dart';
+import '../shared/budget_panel.dart';
 import 'year_achievement_card.dart';
 
 /// 统计页：可作为一级 Tab（onBack == null）或二级页面（onBack != null）。
@@ -1272,7 +1272,7 @@ class _MonthNarrativeCard extends StatelessWidget {
     // 空态且未设心愿：重排为紧凑优雅的轻引导卡，消除大片空白。
     if (isEmptyAll) {
       return GlassCard(
-        padding: const EdgeInsets.fromLTRB(16, 13, 14, 13),
+        padding: const EdgeInsets.fromLTRB(14, 9, 12, 9),
         child: Row(
           children: [
             Container(

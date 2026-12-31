@@ -8,7 +8,7 @@ import 'package:my_hours/core/settings.dart';
 import 'package:my_hours/core/theme_tokens.dart';
 import 'package:my_hours/data/models.dart';
 import 'package:my_hours/data/persistence.dart';
-import 'package:my_hours/features/ledger/ledger_view.dart';
+import 'package:my_hours/features/shared/ledger_editor.dart';
 import 'package:my_hours/state/app_controller.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 

@@ -28,7 +28,7 @@ import 'prism_kit.dart';
 import '../core/motion.dart';
 import '../core/motion_origin.dart';
 import '../core/theme_tokens.dart';
-import '../data/dates.dart';
+import '../core/calendar.dart';
 
 /// 内容卡：实心表面 + 1px 细描边，默认克制轻阴影。
 /// 在页面树内共享主内容层的 [Backdrop]，让悬浮顶栏、胶囊按钮、开关与菜单
@@ -748,7 +748,7 @@ class GlassCard extends StatelessWidget {
   const GlassCard({
     super.key,
     required this.child,
-    this.padding = const EdgeInsets.fromLTRB(16, 14, 16, 14),
+    this.padding = const EdgeInsets.fromLTRB(14, 10, 14, 10),
     this.radius = Radii.card,
     this.onTap,
     this.margin,

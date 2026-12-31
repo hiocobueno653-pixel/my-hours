@@ -3,7 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/formatters.dart';
 import '../../core/theme_tokens.dart';
-import '../../data/dates.dart';
+import '../../core/calendar.dart';
 import '../../data/records.dart';
 import '../../state/app_controller.dart';
 import '../../ui/sheet.dart';
@@ -48,7 +48,7 @@ class MonthDetailSheet extends ConsumerWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           GlassCard(
-            padding: const EdgeInsets.all(Gaps.lg),
+            padding: const EdgeInsets.all(Gaps.md),
             radius: Radii.lg,
             child: Row(
               children: [

@@ -15,7 +15,7 @@ import 'package:prism_ui/prism_ui.dart' as pu;
 import '../core/formatters.dart';
 import '../core/motion.dart';
 import '../core/theme_tokens.dart';
-import '../data/dates.dart';
+import '../core/calendar.dart';
 import 'prism_kit.dart';
 import 'status_bar.dart';
 import 'toast.dart';
@@ -55,7 +55,7 @@ class GlassCard extends StatelessWidget {
   const GlassCard({
     super.key,
     required this.child,
-    this.padding = const EdgeInsets.all(16),
+    this.padding = const EdgeInsets.all(12),
     this.radius = pu.AppCorner.listGroup,
     this.onTap,
     this.margin,

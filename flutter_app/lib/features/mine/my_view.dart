@@ -7,17 +7,17 @@ import '../../core/formatters.dart';
 import '../../core/measure_unit.dart';
 import '../../core/theme_tokens.dart';
 import '../../data/constants.dart';
-import '../../data/dates.dart';
+import '../../core/calendar.dart';
 import '../../data/profiles.dart';
 import '../../state/app_controller.dart';
-import '../../ui/export_sheet.dart';
+import '../shared/export_sheet.dart';
 import '../../ui/month_picker.dart';
 import '../../ui/page_route.dart';
 import '../../ui/prism_scope.dart';
 import '../../ui/prism_widgets.dart';
-import '../ledger/category_manager.dart';
-import '../work/budget_panel.dart';
-import '../work/wage_panel.dart';
+import '../shared/category_manager.dart';
+import '../shared/budget_panel.dart';
+import '../shared/wage_panel.dart';
 import 'about_page.dart';
 import 'backup_page.dart';
 import 'settings_page.dart';
@@ -57,7 +57,7 @@ class MyView extends ConsumerWidget {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 PrismCard(
-                  padding: const EdgeInsets.fromLTRB(18, 16, 18, 14),
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [

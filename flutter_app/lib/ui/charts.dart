@@ -8,9 +8,9 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-import '../../core/formatters.dart';
-import '../../core/motion.dart';
-import '../../core/theme_tokens.dart';
+import '../core/formatters.dart';
+import '../core/motion.dart';
+import '../core/theme_tokens.dart';
 
 List<double> _lerpSeries(List<double> from, List<double> to, double t) {
   final count = to.length;

@@ -58,15 +58,8 @@ const List<String> defaultExpenseCategories = [
   '其他支出',
 ];
 
-/// 日期格式：`YYYY-MM-DD`。
-final RegExp datePattern = RegExp(r'^\d{4}-\d{2}-\d{2}$');
-
-/// 界面与导入共同支持的年份范围。
-///
-/// 日期轮盘、月份选择器、年度统计都只能到达这段范围；导入若接受范围外
-/// 的数据，会得到一批「入库了但界面永远看不到」的记录。
-const int minSupportedYear = 2000;
-const int maxSupportedYear = 2100;
+// 日期格式 `datePattern` 与年份范围 `minSupportedYear` / `maxSupportedYear`
+// 属于与业务无关的日历基础，已下沉到 `core/calendar.dart`。
 
 /// 工时输入：最多两位小数，允许 `.5` 形式。
 final RegExp hoursPattern = RegExp(r'^(?:\d{1,2}(?:\.\d{1,2})?|\.\d{1,2})$');

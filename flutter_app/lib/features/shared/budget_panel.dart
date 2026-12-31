@@ -10,7 +10,7 @@ import '../../data/profiles.dart';
 import '../../state/app_controller.dart';
 import '../../ui/sheet.dart';
 import '../../ui/prism_widgets.dart';
-import '../charts/charts.dart';
+import '../../ui/charts.dart';
 
 /// 预算与目标。
 Future<void> showBudgetPanel(BuildContext context) {
@@ -137,7 +137,7 @@ class _BudgetPanelSheetState extends ConsumerState<BudgetPanelSheet> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           PrismCard(
-            padding: const EdgeInsets.all(16),
+            padding: const EdgeInsets.all(12),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [

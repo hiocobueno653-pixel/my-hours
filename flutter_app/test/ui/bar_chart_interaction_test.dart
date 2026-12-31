@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:my_hours/core/theme_tokens.dart';
-import 'package:my_hours/features/charts/charts.dart';
+import 'package:my_hours/ui/charts.dart';
 
 void main() {
   testWidgets('柱状图点击按月份槽位回调，短序列也不会越界', (tester) async {

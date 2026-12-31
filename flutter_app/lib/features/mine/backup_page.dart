@@ -9,7 +9,7 @@ import '../../core/measure_unit.dart';
 import '../../core/theme_tokens.dart';
 import '../../data/backup.dart';
 import '../../data/constants.dart';
-import '../../data/dates.dart';
+import '../../core/calendar.dart';
 import '../../data/ledger.dart';
 import '../../data/models.dart';
 import '../../data/persistence.dart';
@@ -48,6 +48,18 @@ class _BackupPageState extends ConsumerState<BackupPage> {
 
   void _finish() {
     if (mounted) setState(() => _operation = null);
+  }
+
+  /// 平台层只返回失败原因，备份业务文案在这里映射（文案与旧版保持一致）。
+  String _pickFailureMessage(FilePickException error) {
+    switch (error.failure) {
+      case PickFileFailure.tooLarge:
+        return '备份文件过大（超过 20 MB），请确认选对了文件';
+      case PickFileFailure.unreadable:
+        return '无法读取所选文件';
+      case PickFileFailure.invalidEncoding:
+        return '备份文件不是有效的 UTF-8 文本';
+    }
   }
 
   Future<bool> _prepareReplacement(AppController controller) async {
@@ -145,11 +157,13 @@ class _BackupPageState extends ConsumerState<BackupPage> {
   Future<void> _import() async {
     if (!_begin('正在导入备份')) return;
     try {
-      PickedBackup? picked;
+      PickedTextFile? picked;
       try {
-        picked = await ExportService.pickBackupText();
-      } on BackupParseException catch (error) {
-        if (mounted) setState(() => _status = '导入失败：${error.message}');
+        picked = await ExportService.pickTextFile(maxBytes: maxBackupBytes);
+      } on FilePickException catch (error) {
+        if (mounted) {
+          setState(() => _status = '导入失败：${_pickFailureMessage(error)}');
+        }
         return;
       } on Object {
         if (mounted) setState(() => _status = '无法读取备份文件，请重试');
@@ -309,7 +323,7 @@ class _BackupPageState extends ConsumerState<BackupPage> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 PrismCard(
-                  padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -338,7 +352,7 @@ class _BackupPageState extends ConsumerState<BackupPage> {
                 ),
                 const SizedBox(height: 10),
                 PrismCard(
-                  padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
+                  padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -468,7 +482,7 @@ class _BackupPageState extends ConsumerState<BackupPage> {
                 if (_report != null) ...[
                   const SizedBox(height: 10),
                   PrismCard(
-                    padding: const EdgeInsets.all(16),
+                    padding: const EdgeInsets.all(12),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
@@ -555,7 +569,7 @@ class _BackupPageState extends ConsumerState<BackupPage> {
                 ],
                 const SizedBox(height: 10),
                 PrismCard(
-                  padding: const EdgeInsets.all(16),
+                  padding: const EdgeInsets.all(12),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [

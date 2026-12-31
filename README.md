@@ -88,19 +88,28 @@ cd flutter_app
 ```
 flutter_app/
   lib/
-    data/       纯数据逻辑：记录、账目、工作、统计、备份、持久化
+    core/       基础层：主题令牌、动效常量、格式化、设置、日历工具（calendar.dart）
+    data/       领域层（纯 Dart）：记录、账目、工作、统计、备份、持久化
     state/      Riverpod 全局状态与全部写操作
-    core/       主题令牌、动效常量、格式化、设置
-    ui/         基础原语（卡片 / 按压面 / 撤销条 / 弹层 / 日期滚轮）
-    features/   记工、记账、我的、图表
-    platform/   返回导航、导出服务
-  test/         数据、迁移、golden、交互用例
+    ui/         设计系统原语（卡片 / 弹层 / 日期滚轮 / 图表基元），只依赖 core
+    platform/   平台适配（返回导航、文件导入导出），不含业务逻辑
+    features/
+      shared/   跨功能共享面板：预算、工资/工作、分类管理、导出、记账编辑器
+      work/     记工（含首页 Bento 与月视图）
+      ledger/   记账
+      mine/     我的（设置、主题、备份、年度统计、年度成就卡）
+      onboarding/ 引导页
+  test/         数据、迁移、golden、交互用例、architecture 分层守护测试
   tool/         品牌素材与发布脚本
 docs/
-  adr/          架构决策记录
-  release-*.md  各版本变更
+  adr/                      架构决策记录
+  architecture-layers.md    分层依赖规则与依赖矩阵
+  release-*.md              各版本变更
 design.md       视觉与交互规范（分版本演进，当前 v4）
 ```
+
+分层依赖规则见 [`docs/architecture-layers.md`](docs/architecture-layers.md)，
+由 `flutter_app/test/architecture/layer_dependency_test.dart` 在每次 `flutter test` 时自动校验。
 
 ## 说明
 

@@ -16,7 +16,7 @@ import '../../core/formatters.dart';
 import '../../core/motion.dart';
 import '../../core/theme_tokens.dart';
 import '../../data/constants.dart';
-import '../../data/dates.dart';
+import '../../core/calendar.dart';
 import '../../data/records.dart';
 import '../../state/timer_controller.dart';
 import '../../ui/prism_widgets.dart';
@@ -451,7 +451,7 @@ class _FocusTimerHeroReadoutState extends State<FocusTimerHeroReadout>
                       maxLines: 1,
                       style: TextStyle(
                         color: hero.foreground,
-                        fontSize: 40,
+                        fontSize: 34,
                         height: 1.0,
                         fontWeight: FontWeight.w700,
                         letterSpacing: 0.6,
@@ -522,7 +522,7 @@ class _FocusTimerHeroReadoutState extends State<FocusTimerHeroReadout>
                     ),
                 ],
               ),
-              const SizedBox(height: 6),
+              const SizedBox(height: 4),
               Text(
                 subText,
                 textAlign: TextAlign.center,
@@ -585,7 +585,7 @@ class PunchInTrack extends StatefulWidget {
 
 class _PunchInTrackState extends State<PunchInTrack>
     with TickerProviderStateMixin, WidgetsBindingObserver {
-  static const double _trackHeight = 46.0;
+  static const double _trackHeight = 38.0;
   static const double _puckInset = 3.5;
   static const double _puckSize = _trackHeight - _puckInset * 2;
   static const double _lockThreshold = 0.75;

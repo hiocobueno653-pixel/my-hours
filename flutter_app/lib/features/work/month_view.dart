@@ -14,23 +14,23 @@ import '../../core/motion.dart';
 import '../../core/settings.dart';
 import '../../core/theme_tokens.dart';
 import '../../data/constants.dart';
-import '../../data/dates.dart';
+import '../../core/calendar.dart';
 import '../../data/models.dart';
 import '../../data/profiles.dart';
 import '../../data/records.dart';
 import '../../state/app_controller.dart';
 import '../../ui/dialog.dart';
-import '../../ui/export_sheet.dart';
+import '../shared/export_sheet.dart';
 import '../../ui/glass_menu.dart';
 import '../../ui/month_picker.dart';
 import '../../ui/pinned_header.dart';
 import '../../ui/prism_widgets.dart';
 import '../../ui/sheet.dart';
 import '../../ui/undo_host.dart';
-import '../ledger/ledger_view.dart';
-import 'budget_panel.dart';
+import '../shared/ledger_editor.dart';
+import '../shared/budget_panel.dart';
 import 'month_detail.dart';
-import 'wage_panel.dart';
+import '../shared/wage_panel.dart';
 import 'work_bento_header.dart';
 
 /// 工时主页：今日工作台、可交互月历、选中日详情与月度概览。
@@ -287,9 +287,9 @@ class _MonthViewState extends ConsumerState<MonthView> {
             key: _selectionKey,
             padding: const EdgeInsets.fromLTRB(
               Gaps.lg,
-              Gaps.md,
+              Gaps.sm,
               Gaps.lg,
-              Gaps.md,
+              Gaps.sm,
             ),
             child: Pressable(
               haptic: false,
@@ -902,7 +902,7 @@ class _SelectedDayContents extends StatelessWidget {
               ],
             ),
           if (showLedger) ...[
-            Divider(height: Gaps.md, thickness: 0.6, color: colors.divider),
+            Divider(height: Gaps.sm, thickness: 0.6, color: colors.divider),
             Wrap(
               spacing: Gaps.sm,
               runSpacing: Gaps.xs,
@@ -944,7 +944,7 @@ class _SelectedDayContents extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             heading,
-            const SizedBox(height: Gaps.sm),
+            const SizedBox(height: 6),
             if (inline)
               Row(
                 crossAxisAlignment: CrossAxisAlignment.center,
@@ -1234,8 +1234,8 @@ class _SwipeableCalendarState extends State<_SwipeableCalendar> {
   Widget build(BuildContext context) {
     final colors = context.colors;
     final textScale = MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 1.3);
-    final cellExtent = 44.0 * textScale;
-    const rowGap = 4.0;
+    final cellExtent = 40.0 * textScale;
+    const rowGap = 2.0;
     const columnGap = 3.0;
     final viewportHeight = 6 * cellExtent + 5 * rowGap;
     final currentRecords = _recordsByMonth[widget.month] ?? const {};
@@ -1244,7 +1244,7 @@ class _SwipeableCalendarState extends State<_SwipeableCalendar> {
         .length;
 
     return Padding(
-      padding: const EdgeInsets.fromLTRB(0, Gaps.xs, 0, Gaps.sm),
+      padding: const EdgeInsets.fromLTRB(0, 0, 0, Gaps.xs),
       child: Column(
         children: [
           Padding(
@@ -1306,7 +1306,7 @@ class _SwipeableCalendarState extends State<_SwipeableCalendar> {
               ],
             ),
           ),
-          const SizedBox(height: Gaps.xs),
+          const SizedBox(height: 2),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 12),
             child: Row(
@@ -1329,12 +1329,12 @@ class _SwipeableCalendarState extends State<_SwipeableCalendar> {
               ],
             ),
           ),
-          const SizedBox(height: 6),
+          const SizedBox(height: 4),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 12),
             child: Divider(height: 1, thickness: 0.5, color: colors.divider),
           ),
-          const SizedBox(height: 6),
+          const SizedBox(height: 4),
           ValueListenableBuilder<double>(
             valueListenable: _rowCountNotifier,
             builder: (context, rows, child) {
@@ -1406,7 +1406,7 @@ class _SwipeableCalendarState extends State<_SwipeableCalendar> {
               },
             ),
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 6),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 12),
             child: Wrap(
@@ -1633,12 +1633,14 @@ class _CalendarCell extends StatelessWidget {
                   ),
                 Center(
                   child: Padding(
-                    padding: EdgeInsets.fromLTRB(2, 0, 2, hasMarkers ? 7 : 0),
+                    padding: EdgeInsets.only(bottom: hasMarkers ? 7 : 0),
                     child: Column(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
                         Text(
                           '${day.day}',
+                          maxLines: 1,
+                          softWrap: false,
                           style: TextStyle(
                             fontSize: 14,
                             height: 1.08,
@@ -1659,6 +1661,8 @@ class _CalendarCell extends StatelessWidget {
                               isRest
                                   ? '休'
                                   : '${formatHoursValue(hours)}${context.unit.short}',
+                              maxLines: 1,
+                              softWrap: false,
                               style: TextStyle(
                                 fontSize: TypeScale.micro,
                                 height: 1.0,
@@ -1798,7 +1802,7 @@ class _DashboardLayoutEditorState extends State<_DashboardLayoutEditor>
     ];
 
     return GlassCard(
-      padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
+      padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -2440,7 +2444,7 @@ class _DayEditorSheetState extends ConsumerState<DayEditorSheet> {
             ),
             const SizedBox(height: Gaps.md),
             PrismCard(
-              padding: const EdgeInsets.all(Gaps.lg),
+              padding: const EdgeInsets.all(Gaps.md),
               radius: pu.AppCorner.md,
               child: Row(
                 children: [
@@ -2589,7 +2593,7 @@ class DayDetailSheet extends ConsumerWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           PrismCard(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
             radius: pu.AppCorner.lg,
             child: IntrinsicHeight(
               child: Row(
