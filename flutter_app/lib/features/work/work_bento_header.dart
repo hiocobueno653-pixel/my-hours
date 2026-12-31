@@ -248,6 +248,7 @@ class _TodayWorkspaceCardState extends ConsumerState<_TodayWorkspaceCard>
   bool _disableAnimations = false;
   bool _tickerEnabled = true;
   bool _appResumed = true;
+  bool _finishing = false;
 
   bool get _visible => _appResumed && _tickerEnabled;
   bool get _animate => _visible && !_disableAnimations;
@@ -395,88 +396,147 @@ class _TodayWorkspaceCardState extends ConsumerState<_TodayWorkspaceCard>
     ref.read(timerProvider.notifier).discard();
   }
 
-  void _stop() {
+  void _stop() => unawaited(_finishSession());
+
+  Future<void> _finishSession() async {
+    if (_finishing) return;
     final timer = ref.read(timerProvider);
     if (timer == null) return;
-    final date = timer.date;
-    if (ref.read(archiveReadOnlyProvider)) {
-      if (mounted) {
-        AppToast.show(
-          context,
-          '存档当前为只读，计时未写入，请先恢复备份',
-          tone: AppToastTone.warning,
-        );
-      }
-      return;
-    }
-    final record = getRecordByDate(
-      ref.read(appControllerProvider).records,
-      date,
-    );
-    if (!kHoursOnly && record?.settled == true) {
-      if (mounted) {
-        AppToast.show(context, '该日已结算，请先撤销结算再结束计时', tone: AppToastTone.warning);
-      }
-      return;
-    }
     final timerController = ref.read(timerProvider.notifier);
-    final hours = timer.hours;
-    if (hours <= 0) {
-      timerController.discard();
-      if (mounted) {
-        AppToast.show(
-          context,
-          '计时时长四舍五入后为 0，未写入记录',
-          tone: AppToastTone.info,
-          icon: Icons.schedule_rounded,
-        );
-      }
-      return;
-    }
-    final currentHours = record?.hours ?? 0;
-    final remaining = (maxDailyHours - currentHours)
-        .clamp(0.0, maxDailyHours)
-        .toDouble();
-    if (remaining <= 0) {
-      if (mounted) {
-        AppToast.show(
-          context,
-          '这一天已达到每日记录上限，请先调整原记录或放弃本次计时',
-          tone: AppToastTone.warning,
-        );
-      }
-      return;
-    }
-    final writtenHours = hours > remaining ? remaining : hours;
-    final existingProfiles = ref.read(workProfilesProvider);
-    final usesFixedPay = record != null && hasFixedPay(record);
-    final sessionRate = usesFixedPay
-        ? 0.0
-        : (record != null
-              ? effectiveRate(record, existingProfiles)
-              : ((getWorkById(existingProfiles, timer.workId) ??
-                            getWorkById(existingProfiles, defaultWorkId) ??
-                            (existingProfiles.isEmpty
-                                ? null
-                                : existingProfiles.first))
-                        ?.hourlyRate ??
-                    0));
-    final sessionPay = !kHoursOnly && sessionRate > 0
-        ? roundMoney(writtenHours * sessionRate)
-        : 0.0;
     final controller = ref.read(appControllerProvider.notifier);
-    controller.saveDay(
-      date,
-      currentHours + writtenHours,
-      record?.remark ?? '',
-      workId: record?.workId ?? timer.workId,
-      rate: record?.rate,
-      fixedPay: record?.fixedPay,
-    );
-    controller.flushPendingPersist();
-    timerController.discard();
-    _whisperFor(ending: true);
-    if (mounted) {
+    _finishing = true;
+    try {
+      final pendingIntent = timerController.finishIntent;
+      if (pendingIntent != null && pendingIntent.date == timer.date) {
+        // 上次收工已把工时写入内存但落盘失败：直接重试当前状态，不再累加一次。
+        final ok = await controller.retrySave();
+        if (ok) {
+          await timerController.completeFinish();
+          if (!mounted) return;
+          _whisperFor(ending: true);
+          AppToast.show(
+            context,
+            '收工记录已保存',
+            tone: AppToastTone.success,
+            icon: Icons.check_circle_rounded,
+          );
+        } else if (mounted) {
+          AppToast.show(
+            context,
+            '保存失败，计时已暂停，记录仍保留；请检查存储空间后重试',
+            tone: AppToastTone.warning,
+          );
+        }
+        return;
+      }
+      final date = timer.date;
+      if (ref.read(archiveReadOnlyProvider)) {
+        if (mounted) {
+          AppToast.show(
+            context,
+            '存档当前为只读，计时未写入，请先恢复备份',
+            tone: AppToastTone.warning,
+          );
+        }
+        return;
+      }
+      final appState = ref.read(appControllerProvider);
+      final record = getRecordByDate(appState.records, date);
+      if (!kHoursOnly && record?.settled == true) {
+        if (mounted) {
+          AppToast.show(
+            context,
+            '该日已结算，请先撤销结算再结束计时',
+            tone: AppToastTone.warning,
+          );
+        }
+        return;
+      }
+      final hours = timer.hours;
+      if (hours <= 0) {
+        timerController.discard();
+        if (mounted) {
+          AppToast.show(
+            context,
+            '计时时长四舍五入后为 0，未写入记录',
+            tone: AppToastTone.info,
+            icon: Icons.schedule_rounded,
+          );
+        }
+        return;
+      }
+      final currentHours = record?.hours ?? 0;
+      final remaining = (maxDailyHours - currentHours)
+          .clamp(0.0, maxDailyHours)
+          .toDouble();
+      if (remaining <= 0) {
+        if (mounted) {
+          AppToast.show(
+            context,
+            '这一天已达到每日记录上限，请先调整原记录或放弃本次计时',
+            tone: AppToastTone.warning,
+          );
+        }
+        return;
+      }
+      final writtenHours = hours > remaining ? remaining : hours;
+      final existingProfiles = ref.read(workProfilesProvider);
+      final usesFixedPay = record != null && hasFixedPay(record);
+      final sessionRate = usesFixedPay
+          ? 0.0
+          : (record != null
+                ? effectiveRate(record, existingProfiles)
+                : ((getWorkById(existingProfiles, timer.workId) ??
+                              getWorkById(existingProfiles, defaultWorkId) ??
+                              (existingProfiles.isEmpty
+                                  ? null
+                                  : existingProfiles.first))
+                          ?.hourlyRate ??
+                      0));
+      final sessionPay = !kHoursOnly && sessionRate > 0
+          ? roundMoney(writtenHours * sessionRate)
+          : 0.0;
+      final targetHours = roundMoney(
+        (currentHours + writtenHours).clamp(0.0, maxDailyHours).toDouble(),
+      );
+      // 先暂停计时，确保失败时时间不再继续走；再登记收工意图并写入工时。
+      if (timer.running) timerController.pause();
+      final intent = TimerFinishIntent(
+        date: date,
+        baseHours: currentHours,
+        targetHours: targetHours,
+      );
+      await timerController.markFinishing(intent);
+      controller.saveDay(
+        date,
+        targetHours,
+        record?.remark ?? '',
+        workId: record?.workId ?? timer.workId,
+        rate: record?.rate,
+        fixedPay: record?.fixedPay,
+      );
+      final saved = await controller.flushPendingPersist();
+      final afterRecord = getRecordByDate(
+        controller.currentState.records,
+        date,
+      );
+      final applied =
+          afterRecord != null &&
+          (afterRecord.hours - targetHours).abs() <= 0.005;
+      if (!saved || !applied) {
+        // 保留计时状态与收工意图，用户可以点「完成」重试同一份记录。
+        if (mounted) {
+          AppToast.show(
+            context,
+            '保存失败，计时已暂停，记录仍保留；请检查存储空间后重试',
+            tone: AppToastTone.warning,
+          );
+        }
+        return;
+      }
+      await timerController.completeFinish();
+      if (!mounted) return;
+      _whisperFor(ending: true);
       final unitShort = context.unit.short;
       final unitName = context.unit.name;
       final isToday = date == widget.date;
@@ -498,6 +558,8 @@ class _TodayWorkspaceCardState extends ConsumerState<_TodayWorkspaceCard>
             ? '+${formatAmount(sessionPay, withSymbol: true)}'
             : null,
       );
+    } finally {
+      _finishing = false;
     }
   }
 

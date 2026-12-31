@@ -65,6 +65,7 @@ class AppSettings extends ChangeNotifier {
   static const _kFollowSystemText = 'my-hours.followSystemText';
   static const _kUnit = 'my-hours.unit';
   static const _kTimer = 'my-hours.timer';
+  static const _kTimerFinish = 'my-hours.timerFinish';
   static const _kDashboardCards = 'my-hours.dashboardCards';
   static const _kEntityIcons = 'my-hours.entityIcons';
 
@@ -119,6 +120,19 @@ class AppSettings extends ChangeNotifier {
       await _prefs.remove(_kTimer);
     } else {
       await _prefs.setString(_kTimer, raw);
+    }
+  }
+
+  /// 收工写入的在途意图：记录「这次计时应把某天写到多少小时」，
+  /// 用于工时存档与 SharedPreferences 计时快照两个持久化位置之间的
+  /// 幂等恢复（防止重开应用后重复记工或丢工时）。
+  String? get timerFinishSnapshot => _prefs.getString(_kTimerFinish);
+
+  Future<void> setTimerFinishSnapshot(String? raw) async {
+    if (raw == null) {
+      await _prefs.remove(_kTimerFinish);
+    } else {
+      await _prefs.setString(_kTimerFinish, raw);
     }
   }
 

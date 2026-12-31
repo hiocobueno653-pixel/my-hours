@@ -4,7 +4,10 @@ import 'dart:convert';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../core/calendar.dart';
 import '../core/settings.dart';
+import '../data/records.dart';
+import 'app_controller.dart';
 
 /// 正在进行的计时。
 ///
@@ -46,7 +49,7 @@ class ActiveTimer {
   /// 折合小时，两位小数——与 `WorkDayRecord.hours` 同口径。
   double get hours {
     final value = elapsed.inMilliseconds / 3600000;
-    return (value * 100).roundToDouble() / 100;
+    return roundMoney(value);
   }
 
   ActiveTimer copyWith({
@@ -78,14 +81,20 @@ class ActiveTimer {
       final map = jsonDecode(raw);
       if (map is! Map) return null;
       final date = map['date'];
-      if (date is! String || date.isEmpty) return null;
+      if (date is! String || !isValidDateISO(date)) return null;
+      final workIdRaw = map['workId'];
+      final startedRaw = map['startedAt'];
+      final accumulatedRaw = map['accumulatedMs'];
+      final accumulated = accumulatedRaw is num
+          ? accumulatedRaw.toInt()
+          : int.tryParse('$accumulatedRaw') ?? 0;
       return ActiveTimer(
         date: date,
-        workId: map['workId'] as String?,
-        startedAt: DateTime.tryParse(map['startedAt'] as String? ?? ''),
-        accumulatedMs: (map['accumulatedMs'] as num?)?.toInt() ?? 0,
+        workId: workIdRaw is String && workIdRaw.isNotEmpty ? workIdRaw : null,
+        startedAt: startedRaw is String ? DateTime.tryParse(startedRaw) : null,
+        accumulatedMs: accumulated < 0 ? 0 : accumulated,
       );
-    } on FormatException {
+    } on Object {
       return null;
     }
   }
@@ -95,22 +104,131 @@ class ActiveTimer {
 
 const Object _sentinel = Object();
 
+/// 收工写入意图：跨工时 JSON 与计时快照两个存储位置的幂等凭据。
+///
+/// 收工前先落盘这份意图，再写入工时；工时确认落盘后才清掉计时快照。
+/// - 若写入后、清理前进程被杀：重启时发现当天工时已达到 [targetHours]，
+///   判定为已完成，清理残留计时快照，不会重复记工；
+/// - 若工时尚未写入：重启时保留原计时快照、丢弃过期意图，用户可再次收工。
+class TimerFinishIntent {
+  const TimerFinishIntent({
+    required this.date,
+    required this.baseHours,
+    required this.targetHours,
+  });
+
+  /// 归属日期。
+  final String date;
+
+  /// 收工前的原有小时数（用于诊断与恢复判断）。
+  final double baseHours;
+
+  /// 收工后当天应达到的总小时数。
+  final double targetHours;
+
+  bool matchesHours(double hours) => (hours - targetHours).abs() <= 0.005;
+
+  String toJsonString() => jsonEncode({
+    'date': date,
+    'baseHours': baseHours,
+    'targetHours': targetHours,
+  });
+
+  static TimerFinishIntent? fromJson(String? raw) {
+    if (raw == null || raw.isEmpty) return null;
+    try {
+      final map = jsonDecode(raw);
+      if (map is! Map) return null;
+      final date = map['date'];
+      if (date is! String || !isValidDateISO(date)) return null;
+      final base = map['baseHours'];
+      final target = map['targetHours'];
+      final baseHours = base is num
+          ? base.toDouble()
+          : double.tryParse('$base');
+      final targetHours = target is num
+          ? target.toDouble()
+          : double.tryParse('$target');
+      if (baseHours == null ||
+          targetHours == null ||
+          !baseHours.isFinite ||
+          !targetHours.isFinite ||
+          baseHours < 0 ||
+          targetHours < 0) {
+        return null;
+      }
+      return TimerFinishIntent(
+        date: date,
+        baseHours: baseHours,
+        targetHours: targetHours,
+      );
+    } on Object {
+      return null;
+    }
+  }
+}
+
 /// 计时状态。
 ///
 /// 每次开始 / 暂停 / 停止才落盘，秒级刷新只在内存里算。
+/// 所有 SharedPreferences 写入按调用顺序串行执行，避免快速开始/暂停时
+/// 旧快照后完成而覆盖新状态。
 class TimerController extends Notifier<ActiveTimer?> {
-  @override
-  ActiveTimer? build() {
-    // 单元测试只 override 了 storeProvider，没有 settingsProvider。
-    // 计时是可选能力，取不到就当「没在计时」，不要让整页崩掉。
+  TimerFinishIntent? _finishIntent;
+  Future<void> _writeTail = Future<void>.value();
+
+  TimerFinishIntent? get finishIntent => _finishIntent;
+
+  AppSettings? _settingsOrNull() {
     try {
-      return ActiveTimer.fromJson(_read());
+      return ref.read(settingsProvider);
     } on Object {
       return null;
     }
   }
 
-  String? _read() => ref.read(settingsProvider).timerSnapshot;
+  Future<void> _enqueueWrite(Future<void> Function() action) {
+    final next = _writeTail.then((_) => action()).catchError((Object _) {});
+    _writeTail = next;
+    return next;
+  }
+
+  @override
+  ActiveTimer? build() {
+    // 单元测试只 override 了 storeProvider，没有 settingsProvider。
+    // 计时是可选能力，取不到就当「没在计时」，不要让整页崩掉。
+    try {
+      final settings = ref.read(settingsProvider);
+      final timer = ActiveTimer.fromJson(settings.timerSnapshot);
+      final intent = TimerFinishIntent.fromJson(settings.timerFinishSnapshot);
+      if (intent == null) return timer;
+
+      var persisted = false;
+      try {
+        final appState = ref.read(appControllerProvider);
+        final record = getRecordByDate(appState.records, intent.date);
+        persisted = record != null && intent.matchesHours(record.hours);
+      } on Object {
+        persisted = false;
+      }
+      _finishIntent = null;
+      if (persisted) {
+        // 工时已写入磁盘（甚至可能计时的清理没来得及做）：清掉残留计时快照。
+        unawaited(
+          _enqueueWrite(() async {
+            await settings.setTimerSnapshot(null);
+            await settings.setTimerFinishSnapshot(null);
+          }),
+        );
+        return null;
+      }
+      // 工时未写入：保留计时快照以便用户重新收工，只丢弃过期意图。
+      unawaited(_enqueueWrite(() => settings.setTimerFinishSnapshot(null)));
+      return timer;
+    } on Object {
+      return null;
+    }
+  }
 
   /// 和 Android 前台服务同步「是否在计时」。
   ///
@@ -139,15 +257,19 @@ class TimerController extends Notifier<ActiveTimer?> {
   /// App 重启或系统回收服务后重新挂上通知；没有计时则清掉残留服务。
   Future<void> syncNotification() => _syncNotification(state);
 
-  void _persist(ActiveTimer? timer) {
-    try {
-      unawaited(
-        ref.read(settingsProvider).setTimerSnapshot(timer?.toJsonString()),
-      );
-    } on Object {
-      // 同上：持久化缺席不影响本次会话的计时读数。
-    }
+  void _persist(ActiveTimer? timer, {bool clearIntent = false}) {
+    final settings = _settingsOrNull();
+    if (clearIntent) _finishIntent = null;
     state = timer;
+    if (settings != null) {
+      final raw = timer?.toJsonString();
+      unawaited(
+        _enqueueWrite(() async {
+          await settings.setTimerSnapshot(raw);
+          if (clearIntent) await settings.setTimerFinishSnapshot(null);
+        }),
+      );
+    }
     unawaited(_syncNotification(timer));
   }
 
@@ -195,17 +317,43 @@ class TimerController extends Notifier<ActiveTimer?> {
     return h > 0 ? '$h:${two(m)}:${two(s)}' : '${two(m)}:${two(s)}';
   }
 
+  /// 收工前登记意图，确保「工时写入」与「清理计时」之间有可恢复凭据。
+  Future<void> markFinishing(TimerFinishIntent intent) async {
+    _finishIntent = intent;
+    final settings = _settingsOrNull();
+    if (settings == null) return;
+    final timerRaw = state?.toJsonString();
+    await _enqueueWrite(() async {
+      await settings.setTimerSnapshot(timerRaw);
+      await settings.setTimerFinishSnapshot(intent.toJsonString());
+    });
+  }
+
+  /// 工时已确认落盘：清理计时快照与收工意图。
+  Future<void> completeFinish() async {
+    _finishIntent = null;
+    final settings = _settingsOrNull();
+    state = null;
+    if (settings != null) {
+      await _enqueueWrite(() async {
+        await settings.setTimerSnapshot(null);
+        await settings.setTimerFinishSnapshot(null);
+      });
+    }
+    unawaited(_syncNotification(null));
+  }
+
   /// 停止并返回折合小时（供调用方写入当天记录），随后清空状态。
   double stopAndClear() {
     final timer = state;
     if (timer == null) return 0;
     final hours = timer.hours;
-    _persist(null);
+    _persist(null, clearIntent: true);
     return hours;
   }
 
   /// 放弃本轮，不写入。
-  void discard() => _persist(null);
+  void discard() => _persist(null, clearIntent: true);
 }
 
 extension on ActiveTimer {
