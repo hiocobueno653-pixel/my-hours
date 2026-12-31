@@ -117,6 +117,7 @@ ParsedBackupData parseBackupText(String text, {int? byteLength}) {
     final normalized = normalizeLedgerCategories(categoriesRaw);
     droppedItems += categoriesRaw.length - normalized.length;
     customCategories = dedupeLedgerCategories(normalized);
+    droppedItems += normalized.length - customCategories.length;
   }
 
   List<WorkProfile> workProfiles;
@@ -127,34 +128,34 @@ ParsedBackupData parseBackupText(String text, {int? byteLength}) {
     }
     final normalized = normalizeWorkProfiles(profilesRaw);
     droppedItems += profilesRaw.length - normalized.length;
-    workProfiles = ensureDefaultWorkProfile(dedupeWorkProfiles(normalized));
+    final dedupedProfiles = dedupeWorkProfiles(normalized);
+    droppedItems += normalized.length - dedupedProfiles.length;
+    workProfiles = ensureDefaultWorkProfile(dedupedProfiles);
   } else {
     // v1–v3 备份默认只有一份默认工作
     workProfiles = ensureDefaultWorkProfile(const []);
   }
 
+  final dedupedRecords = dedupeRecords(normalizedRecords);
+  droppedItems += normalizedRecords.length - dedupedRecords.length;
+  final dedupedEntries = dedupeLedgerEntries(normalizedEntries);
+  droppedItems += normalizedEntries.length - dedupedEntries.length;
   final result = ParsedBackupData(
-    records: dedupeRecords(normalizedRecords),
-    entries: dedupeLedgerEntries(normalizedEntries),
+    records: dedupedRecords,
+    entries: dedupedEntries,
     customCategories: customCategories,
     workProfiles: workProfiles,
     budgetTargets: normalizeBudgetTargets(parsed['budgetTargets']),
     droppedItems: droppedItems,
   );
-  final rawItemCount =
-      recordsRaw.length +
-      entriesRaw.length +
-      (version >= 3 && parsed['customCategories'] is List
-          ? (parsed['customCategories'] as List).length
-          : 0) +
-      (version >= 4 && parsed['workProfiles'] is List
-          ? (parsed['workProfiles'] as List).length
-          : 0);
-  if (rawItemCount > 0 &&
-      result.records.isEmpty &&
-      result.entries.isEmpty &&
-      result.customCategories.isEmpty &&
-      result.workProfiles.length <= 1) {
+  final hasContent =
+      result.records.isNotEmpty ||
+      result.entries.isNotEmpty ||
+      result.customCategories.isNotEmpty ||
+      result.workProfiles.length > 1;
+  // 合法空备份（各列表为空、仅含默认工作）允许导入；但若文件中确实有条目
+  // 却全部不合法/重复，则拒绝，避免用「全坏文件」覆盖现有数据。
+  if (!hasContent && droppedItems > 0) {
     throw const BackupParseException('备份中没有可导入的有效数据');
   }
   return result;

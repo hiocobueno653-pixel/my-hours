@@ -71,32 +71,42 @@ List<LedgerEntry> syncWageEntryForDate(
 
 /// 对整组工时记录执行一次结算对账。
 ///
-/// 已存在账目的金额不动（用户手动编辑过的保持原样）。
+/// 每个已结算日期只保留一条正确的系统工资账目；已存在且正常的账目金额
+/// 不动（用户手动编辑过的保持原样）。无任何变化时返回原引用。
 List<LedgerEntry> syncWageEntries(
   List<WorkDayRecord> records,
   List<LedgerEntry> entries,
   List<WorkProfile> workProfiles,
 ) {
   final wanted = <String>{};
+  final recordsByDate = <String, WorkDayRecord>{};
   for (final record in records) {
     final pay = recordPay(record, workProfiles);
-    if (record.settled && pay > 0) wanted.add(record.date);
+    if (record.settled && pay > 0) {
+      wanted.add(record.date);
+      recordsByDate[record.date] = record;
+    }
   }
 
   var changed = false;
   final retained = <LedgerEntry>[];
+  final keptWageDates = <String>{};
   for (final entry in entries) {
-    if (isWageEntryForDate(entry, entry.date)) {
-      final keep = wanted.contains(entry.date);
-      if (!keep) changed = true;
-      if (keep) retained.add(entry);
+    if (entry.id.startsWith(wageEntryIdPrefix)) {
+      final idDate = entry.id.substring(wageEntryIdPrefix.length);
+      final valid =
+          wanted.contains(idDate) &&
+          entry.date == idDate &&
+          entry.type == LedgerType.income &&
+          keptWageDates.add(idDate);
+      if (!valid) changed = true;
+      if (valid) retained.add(entry);
       continue;
     }
     final workDate = entry.workDate;
     if (entry.type == LedgerType.income &&
         workDate != null &&
-        wanted.contains(workDate) &&
-        !isWageEntryForDate(entry, workDate)) {
+        wanted.contains(workDate)) {
       changed = true;
       continue;
     }
@@ -104,8 +114,8 @@ List<LedgerEntry> syncWageEntries(
   }
 
   for (final date in wanted) {
-    if (retained.any((entry) => isWageEntryForDate(entry, date))) continue;
-    final record = getRecordByDate(records, date);
+    if (keptWageDates.contains(date)) continue;
+    final record = recordsByDate[date];
     if (record == null) continue;
     final pay = recordPay(record, workProfiles);
     if (pay <= 0) continue;

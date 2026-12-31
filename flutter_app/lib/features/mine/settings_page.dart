@@ -183,7 +183,8 @@ class _SettingsPageState extends ConsumerState<SettingsPage>
     await controller.flushPendingPersist();
     if (!context.mounted || ModalRoute.isCurrentOf(context) == false) return;
     ref.read(timerProvider.notifier).discard();
-    final cleared = controller.clearAll();
+    final cleared = await controller.clearAll();
+    if (!context.mounted) return;
     ref.read(selectedMonthProvider.notifier).setMonth(currentMonthKey());
     if (context.mounted) {
       AppToast.show(

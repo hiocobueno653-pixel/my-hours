@@ -177,10 +177,29 @@ class AppController extends Notifier<AppState> {
   SaveFailure? _pendingSaveFailure;
   Timer? _persistTimer;
   AppState? _pendingPersist;
-  Future<bool>? _writing;
+  int _pendingVersion = 0;
 
-  /// 最近一次完成的异步落盘结果；无在途写入时冲刷直接复用它。
-  bool? _lastSaveOk;
+  /// 每次内存状态变更递增；落盘请求携带自己对应的版本号，
+  /// 只有「最新版本的落盘成功」才会清除错误提示与 dirty 标记，
+  /// 避免旧任务的成功/失败覆盖新任务的结果。
+  int _editVersion = 0;
+  bool _dirty = false;
+  bool _lastWriteOk = true;
+  int _pendingOperations = 0;
+  int _latestEnqueuedVersion = -1;
+
+  /// 所有磁盘操作（普通合并写入、立即写入、导入、清空）共用的串行链。
+  /// 任何新操作都必须排在前一个操作完全结束之后执行，防止旧异步写入
+  /// 覆盖刚导入/刚清空的数据，也避免同步与异步路径共用同一个 tmp 文件。
+  Future<bool> _saveTail = Future<bool>.value(true);
+
+  String? _lastOperationError;
+
+  /// 最近一次导入/清空/恢复未成功时的可展示原因（成功或普通编辑后清空）。
+  String? get lastOperationError => _lastOperationError;
+
+  /// 当前内存状态快照（供界面在异步写入后核对结果，避免异步间隙访问失效 ref）。
+  AppState get currentState => state;
 
   @override
   AppState build() {
@@ -188,8 +207,15 @@ class AppController extends Notifier<AppState> {
       _persistTimer?.cancel();
       _persistTimer = null;
       _pendingPersist = null;
+      _pendingVersion = 0;
     });
     _initialized = false;
+    _editVersion = 0;
+    _pendingVersion = 0;
+    _dirty = false;
+    _lastWriteOk = true;
+    _latestEnqueuedVersion = -1;
+    _lastOperationError = null;
     _store = ref.read(storeProvider);
     final loaded = ref.read(startupLoadProvider);
     final document = loaded.document;
@@ -212,10 +238,14 @@ class AppController extends Notifier<AppState> {
       if (!identical(synced, state.entries)) {
         state = state.copyWith(entries: synced);
         final repaired = state;
+        _dirty = true;
         Future.microtask(() {
           // 若此时已有新编辑或导入，保存的新状态已包含对账结果。
-          if (ref.mounted && identical(this.state, repaired)) {
-            unawaited(_persistAsync(repaired));
+          if (ref.mounted &&
+              identical(this.state, repaired) &&
+              _editVersion == 0 &&
+              _pendingPersist == null) {
+            unawaited(_enqueuePersist(repaired, 0));
           }
         });
       }
@@ -235,49 +265,120 @@ class AppController extends Notifier<AppState> {
     _persistTimer?.cancel();
     _persistTimer = null;
     _pendingPersist = null;
+    _pendingVersion = 0;
   }
 
   /// 普通编辑走 300ms 合并写盘：连续点击只写最后一次，避免每一下都做
   /// JSON 序列化与文件轮转；序列化与落盘整体在后台 isolate 串行执行。
   /// 导入/清空/重试仍使用立即落盘。
   void _schedulePersist(AppState next) {
+    _editVersion += 1;
+    _dirty = true;
+    _lastOperationError = null;
     _pendingPersist = next;
+    _pendingVersion = _editVersion;
     _persistTimer?.cancel();
     _persistTimer = Timer(const Duration(milliseconds: 300), () {
       _persistTimer = null;
       final pending = _pendingPersist;
+      final version = _pendingVersion;
       _pendingPersist = null;
-      if (pending != null) unawaited(_persistAsync(pending));
+      _pendingVersion = 0;
+      if (pending != null) unawaited(_enqueuePersist(pending, version));
     });
   }
 
-  /// 把尚未合并的编辑立刻交给存储层写队列。
+  /// 把尚未合并的编辑立刻交给统一写队列，并等待直到最新状态落盘完成。
   ///
-  /// 排队、落盘与轮转的顺序由 `LocalStore.saveAsync` 的串行队列保证；
-  /// 这里**不等待**在途写入：那个 Future 在后台 isolate 里完成，widget 测试
-  /// 的时区不会推进它，等待会让测试与退后台钩子一起挂住。
-  Future<bool> flushPendingPersist() {
-    final pending = _pendingPersist;
-    if (pending == null) return Future.value(_lastSaveOk ?? true);
-    _clearScheduledPersist();
-    return _persistAsync(pending);
+  /// 没有待写内容时不再假装成功：只有在途写入也结束、且没有未落盘改动时
+  /// 才返回 true。失败后的重试走 [retrySave]，避免重复点击叠加多次写入。
+  Future<bool> flushPendingPersist({bool waitForInFlight = false}) async {
+    if (_pendingPersist == null && !waitForInFlight) {
+      // 没有待写内容：不阻塞在后台 isolate 上（界面退后台钩子与 Widget 测试
+      // 都不应被迫等待在途任务），但必须如实反映已知的失败状态。
+      return _lastWriteOk;
+    }
+    for (var round = 0; round < 64; round++) {
+      final pending = _pendingPersist;
+      if (pending != null) {
+        final version = _pendingVersion;
+        _clearScheduledPersist();
+        unawaited(_enqueuePersist(pending, version));
+      }
+      final tail = _saveTail;
+      await tail;
+      if (_pendingPersist == null && identical(tail, _saveTail)) break;
+    }
+    return !_dirty && _lastWriteOk;
+  }
+
+  Future<bool> _enqueuePersist(
+    AppState snapshot,
+    int version, {
+    bool overrideQuarantine = false,
+  }) {
+    if (version > _latestEnqueuedVersion) _latestEnqueuedVersion = version;
+    return _enqueueOperation(
+      () => _writeDocument(
+        snapshot,
+        version,
+        overrideQuarantine: overrideQuarantine,
+      ),
+    );
+  }
+
+  Future<bool> _enqueueOperation(Future<bool> Function() action) {
+    _pendingOperations += 1;
+    final prior = _saveTail;
+    final completer = Completer<bool>();
+    unawaited(
+      prior.then((_) async {
+        var ok = false;
+        try {
+          ok = await action();
+        } on Object {
+          ok = false;
+        }
+        if (!completer.isCompleted) completer.complete(ok);
+        _pendingOperations -= 1;
+      }),
+    );
+    _saveTail = completer.future;
+    return completer.future;
   }
 
   /// 异步落盘：走后台 isolate 串行写队列，UI 线程不做 JSON 编码与文件轮转。
-  Future<bool> _persistAsync(AppState next) {
-    late final Future<bool> write;
-    write = _writeDocument(next).whenComplete(() {
-      _lastSaveOk = null;
-      if (identical(_writing, write)) _writing = null;
-    });
-    return _writing = write;
+  Future<bool> _writeDocument(
+    AppState next,
+    int version, {
+    bool overrideQuarantine = false,
+  }) async {
+    bool ok;
+    try {
+      ok = await _store.saveAsync(
+        next.toDocument(),
+        overrideQuarantine: overrideQuarantine,
+      );
+    } on Object {
+      ok = false;
+    }
+    if (ok) _store.createDailySnapshot();
+    return _applyWriteOutcome(ok, version);
   }
 
-  Future<bool> _writeDocument(AppState next) async {
-    final ok = await _store.saveAsync(next.toDocument());
-    _lastSaveOk = ok;
-    if (!ref.mounted) return ok;
-    if (!ok) {
+  bool _applyWriteOutcome(bool ok, int version) {
+    _lastWriteOk = ok;
+    if (ok) {
+      if (version >= _editVersion && _pendingPersist == null) {
+        _dirty = false;
+      }
+      if (ref.mounted && _initialized && !_dirty) {
+        ref.read(saveFailureProvider.notifier).clear();
+      }
+      return true;
+    }
+    _dirty = true;
+    if (ref.mounted) {
       final quarantined = _store.isQuarantined;
       _reportSaveFailure(
         quarantined: quarantined,
@@ -286,34 +387,8 @@ class AppController extends Notifier<AppState> {
             : '保存失败，本次改动仅在内存中。请检查存储空间后重试。',
       );
       debugPrint('[my-hours] 本地存储写入失败；本次改动仅在内存中生效');
-      return false;
     }
-    if (_initialized) ref.read(saveFailureProvider.notifier).clear();
-    _store.createDailySnapshot();
-    return true;
-  }
-
-  bool _persist(AppState next, {bool overrideQuarantine = false}) {
-    _clearScheduledPersist();
-    final ok = _store.save(
-      next.toDocument(),
-      overrideQuarantine: overrideQuarantine,
-    );
-    if (!ok) {
-      final quarantined = _store.isQuarantined;
-      _reportSaveFailure(
-        quarantined: quarantined,
-        message: quarantined
-            ? '存档损坏，当前为只读。请先导入一份备份。'
-            : '保存失败，本次改动仅在内存中。请检查存储空间后重试。',
-      );
-      debugPrint('[my-hours] 本地存储写入失败；本次改动仅在内存中生效');
-    } else {
-      if (_initialized) ref.read(saveFailureProvider.notifier).clear();
-      // 每天最多留一份；空数据由存储层跳过。
-      _store.createDailySnapshot();
-    }
-    return ok;
+    return false;
   }
 
   void _reportSaveFailure({
@@ -329,6 +404,7 @@ class AppController extends Notifier<AppState> {
       _pendingSaveFailure = failure;
       return;
     }
+    if (!ref.mounted) return;
     ref
         .read(saveFailureProvider.notifier)
         .report(quarantined: failure.quarantined, message: failure.message);
@@ -359,16 +435,31 @@ class AppController extends Notifier<AppState> {
   }
 
   /// 用户从常驻失败条点击「重试」时，把当前内存状态再落盘一次。
+  ///
+  /// 始终针对最新的 [state]；如果同一版本已有写入在途，直接复用它，
+  /// 连点重试不会叠加多次写盘。失败时错误条保持显示，成功后才解除。
   Future<bool> retrySave() {
     if (_store.isQuarantined) {
       _writeBlocked();
       return Future.value(false);
     }
-    _clearScheduledPersist();
-    return _persistAsync(state);
+    if (_pendingPersist != null) return flushPendingPersist();
+    if (_pendingOperations > 0 && _latestEnqueuedVersion >= _editVersion) {
+      return _saveTail;
+    }
+    _dirty = true;
+    _lastOperationError = null;
+    return _enqueuePersist(state, _editVersion);
   }
 
   // ---- 记工 ----
+
+  /// 当前工作的有效时薪（0 视为未设置，返回 null）。
+  double? _profileRateOf(String? workId) {
+    final profile = getWorkById(state.workProfiles, workId ?? defaultWorkId);
+    final rate = profile?.hourlyRate ?? 0;
+    return rate > 0 ? roundMoney(rate) : null;
+  }
 
   void saveDay(
     String date,
@@ -380,10 +471,17 @@ class AppController extends Notifier<AppState> {
     bool settled = false,
   }) {
     if (_writeBlocked()) return;
+    final existing = getRecordByDate(state.records, date);
+    final safeHours = roundMoney(
+      hours.isFinite ? hours.clamp(0.0, maxDailyHours).toDouble() : 0.0,
+    );
+    final safeRemark = remark.length <= maxRemarkLength
+        ? remark
+        : remark.substring(0, maxRemarkLength);
     var record = WorkDayRecord(
       date: date,
-      hours: roundMoney(hours),
-      remark: remark,
+      hours: safeHours,
+      remark: safeRemark,
     );
     final normalizedWorkId = workId?.trim();
     if (normalizedWorkId != null &&
@@ -391,8 +489,28 @@ class AppController extends Notifier<AppState> {
         normalizedWorkId != defaultWorkId) {
       record = record.copyWith(workId: normalizedWorkId);
     }
-    if (rate != null && rate.isFinite && rate > 0 && rate <= maxHourlyRate) {
-      record = record.copyWith(rate: roundMoney(rate));
+    final targetWorkId = record.workId ?? defaultWorkId;
+    final existingWorkId = existing?.workId ?? defaultWorkId;
+    final sameWork = existing != null && existingWorkId == targetWorkId;
+    final providedRate =
+        rate != null && rate.isFinite && rate > 0 && rate <= maxHourlyRate
+        ? roundMoney(rate)
+        : null;
+    final existingRate = existing?.rate;
+    // 统一时薪快照口径（所有记工入口共用）：
+    // - 同一工作的已有快照保留原值，编辑不会改动历史单价；
+    // - 新建、切换工作、或历史无快照记录被再次保存时，固化该工作的
+    //   当前有效时薪（优先读取工作档案，其次采用调用方给出的有效值）。
+    final double? resolvedRate;
+    if (sameWork && existingRate != null && existingRate > 0) {
+      resolvedRate = existingRate;
+    } else {
+      // 新建、切换工作或历史无快照记录再次保存：固化目标工作当前有效时薪；
+      // 工作未设置时薪时回退调用方给出的有效值（例如手动指定时薪的旧数据）。
+      resolvedRate = _profileRateOf(targetWorkId) ?? providedRate;
+    }
+    if (resolvedRate != null) {
+      record = record.copyWith(rate: resolvedRate);
     }
     // 0 与「未设置」同义：计钱口径是 fixedPay > 0。若把 0 存进来，这一条
     // 会改按「工时 × 时薪」计钱，用户填「0 元」反而全额入账。
@@ -669,8 +787,12 @@ class AppController extends Notifier<AppState> {
         profile.copyWith(name: normalizedName),
       ]),
     );
+    final nextEntries = kHoursOnly
+        ? state.entries
+        : syncWageEntries(nextRecords, state.entries, nextProfiles);
     final next = state.copyWith(
       records: nextRecords,
+      entries: nextEntries,
       workProfiles: nextProfiles,
     );
     _schedulePersist(next);
@@ -700,8 +822,12 @@ class AppController extends Notifier<AppState> {
       for (final profile in state.workProfiles)
         if (profile.id != id) profile,
     ]);
+    final nextEntries = kHoursOnly
+        ? state.entries
+        : syncWageEntries(nextRecords, state.entries, nextProfiles);
     final next = state.copyWith(
       records: nextRecords,
+      entries: nextEntries,
       workProfiles: nextProfiles,
     );
     _schedulePersist(next);
@@ -718,29 +844,121 @@ class AppController extends Notifier<AppState> {
     state = next;
   }
 
-  bool clearAll() {
-    _store.clear();
-    ref.read(storageRevisionProvider.notifier).bump();
+  /// 清空全部本地数据并写入一份空存档。
+  ///
+  /// 与普通保存走同一条串行链：先等之前的异步写入全部完成，再清理文件，
+  /// 避免在途的旧编辑写入把已清空的数据重新写回来。
+  Future<bool> clearAll() {
+    final hadPending = _pendingPersist != null;
+    _clearScheduledPersist();
+    _editVersion += 1;
+    _dirty = true;
+    final version = _editVersion;
+    _lastOperationError = null;
     final next = AppState.empty.copyWith(
       workProfiles: ensureDefaultWorkProfile(const []),
     );
-    final ok = _persist(next);
     state = next;
-    return ok;
+
+    Future<bool> perform({required bool asyncWrite}) async {
+      _store.clear();
+      if (asyncWrite) {
+        final ok = await _store.saveAsync(next.toDocument());
+        if (ok) _store.createDailySnapshot();
+        return _applyWriteOutcome(ok, version);
+      }
+      final ok = _store.save(next.toDocument());
+      if (ok) _store.createDailySnapshot();
+      return _applyWriteOutcome(ok, version);
+    }
+
+    Future<bool> finish(Future<bool> future) => future.then((ok) {
+      if (!ok) {
+        _lastOperationError = '本地文件已清空，但新存档写入失败，请重试';
+      }
+      if (ref.mounted) ref.read(storageRevisionProvider.notifier).bump();
+      return ok;
+    });
+
+    if (_pendingOperations == 0) {
+      // 无在途写入：保持原同步体验，立即清盘并落新档。
+      return finish(perform(asyncWrite: false));
+    }
+    // 有在途写入：排队到它们之后，防止旧数据覆盖清空结果。
+    if (hadPending) _dirty = true;
+    return finish(_enqueueOperation(() => perform(asyncWrite: true)));
   }
 
   /// 导入备份（调用方已通过 `parseBackupText` 严格校验），返回是否落盘成功。
   ///
   /// 覆盖前先把现有 main/.bak/.bak1 按时间戳各留一份：导入不可逆，
-  /// 选错文件时这是唯一的回头路。隔离态下导入是唯一恢复通道，
-  /// 因此允许写入全新内容（但仍不会轮转那三份坏文件）。
-  bool replaceAll(ParsedBackupData data) {
-    _store.preserveSnapshot(snapshotStamp());
+  /// 选错文件时这是唯一的回头路。现场备份失败时取消导入、原数据不动。
+  /// 隔离态下导入是唯一恢复通道，因此允许写入全新内容（但仍不会轮转
+  /// 那三份坏文件）。
+  Future<bool> replaceAll(ParsedBackupData data) {
+    final previous = state;
     final next = resolveImportedState(data);
-    final ok = _persist(next, overrideQuarantine: true);
+    final hadPending = _pendingPersist != null;
+    final wasDirty = _dirty;
+    final wasLastWriteOk = _lastWriteOk;
+    _clearScheduledPersist();
+    _editVersion += 1;
+    _dirty = true;
+    final version = _editVersion;
+    _lastOperationError = null;
     state = next;
-    ref.read(storageRevisionProvider.notifier).bump();
-    return ok;
+
+    bool restoreOnPreserveFailure() {
+      if (identical(state, next) && _editVersion == version) {
+        state = previous;
+        _dirty = wasDirty;
+        _lastWriteOk = wasLastWriteOk;
+        if (hadPending) _schedulePersist(previous);
+      }
+      _lastOperationError = '导入前现场备份失败，已取消导入，当前数据未改动。';
+      return false;
+    }
+
+    Future<bool> perform({required bool asyncWrite}) async {
+      // 若有尚未合并写盘的编辑，先尽力把它写下去，让现场副本包含最新有效数据。
+      if (hadPending) {
+        try {
+          _store.save(previous.toDocument());
+        } on Object {
+          // 现场备份流程会继续判断是否需要中止导入。
+        }
+      }
+      final preserve = _store.preserveSnapshotResult(snapshotStamp());
+      if (!preserve.complete) return restoreOnPreserveFailure();
+      if (asyncWrite) {
+        final ok = await _writeDocument(
+          next,
+          version,
+          overrideQuarantine: true,
+        );
+        if (!ok) {
+          _lastOperationError = '数据已载入但写入本地失败（仅本次运行有效），请检查存储空间后重试';
+        }
+        return ok;
+      }
+      final ok = _store.save(next.toDocument(), overrideQuarantine: true);
+      if (ok) _store.createDailySnapshot();
+      final applied = _applyWriteOutcome(ok, version);
+      if (!applied) {
+        _lastOperationError = '数据已载入但写入本地失败（仅本次运行有效），请检查存储空间后重试';
+      }
+      return applied;
+    }
+
+    Future<bool> finish(Future<bool> future) => future.then((ok) {
+      if (ref.mounted) ref.read(storageRevisionProvider.notifier).bump();
+      return ok;
+    });
+
+    if (_pendingOperations == 0) {
+      return finish(perform(asyncWrite: false));
+    }
+    return finish(_enqueueOperation(() => perform(asyncWrite: true)));
   }
 }
 

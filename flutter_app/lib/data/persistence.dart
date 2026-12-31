@@ -148,7 +148,7 @@ _SaveOutcome _performSave(_SaveRequest request) {
       return _SaveOutcome(
         ok: true,
         loadSource: request.loadSource,
-        fingerprint: request.lastFingerprint,
+        fingerprint: fingerprint,
       );
     }
 
@@ -210,6 +210,16 @@ class _ParsedStore {
 
   final StoreDocument document;
   final int droppedItems;
+}
+
+/// 覆盖前现场备份结果。
+class PreserveResult {
+  const PreserveResult({required this.saved, required this.complete});
+
+  final List<String> saved;
+
+  /// 所有已存在的存档（main / bak / bak1）都成功复制时为 true。
+  final bool complete;
 }
 
 /// 本机自动快照。每天最多保留一份，供「数据与备份」手动恢复。
@@ -489,12 +499,21 @@ class LocalStore {
         }
       }
 
+      final dedupedRecords = dedupeRecords(records);
+      final dedupedEntries = dedupeLedgerEntries(entries);
+      final dedupedCategories = dedupeLedgerCategories(categories);
+      final dedupedProfiles = dedupeWorkProfiles(profiles);
+      dropped +=
+          (records.length - dedupedRecords.length) +
+          (entries.length - dedupedEntries.length) +
+          (categories.length - dedupedCategories.length) +
+          (profiles.length - dedupedProfiles.length);
       return _ParsedStore(
         StoreDocument(
-          records: dedupeRecords(records),
-          entries: dedupeLedgerEntries(entries),
-          customCategories: dedupeLedgerCategories(categories),
-          workProfiles: ensureDefaultWorkProfile(dedupeWorkProfiles(profiles)),
+          records: dedupedRecords,
+          entries: dedupedEntries,
+          customCategories: dedupedCategories,
+          workProfiles: ensureDefaultWorkProfile(dedupedProfiles),
           budgetTargets: _budgetFromJson(decoded['budgetTargets']),
           exportedAt: decoded['exportedAt'] is String
               ? decoded['exportedAt'] as String
@@ -628,8 +647,16 @@ class LocalStore {
   ///
   /// 每条覆盖都是不可逆操作：几十 KB 换一次「还能翻回上一份」的机会。
   /// 不轮转、不清理，文件名带时间戳，返回实际写出的路径。
-  List<String> preserveSnapshot(String stamp) {
+  List<String> preserveSnapshot(String stamp) =>
+      preserveSnapshotResult(stamp).saved;
+
+  /// 同 [preserveSnapshot]，但额外返回「是否所有存在的存档都保留成功」。
+  ///
+  /// 导入流程必须检查 [PreserveResult.complete]：现场备份失败时宁可取消导入，
+  /// 也不能在用户失去回头路的情况下覆盖唯一一份数据。
+  PreserveResult preserveSnapshotResult(String stamp) {
     final saved = <String>[];
+    var complete = true;
     for (final pair in {
       'main': _mainPath,
       'bak': _bakPath,
@@ -642,10 +669,10 @@ class LocalStore {
         source.copySync(target);
         saved.add(target);
       } on FileSystemException {
-        // 单份保留失败不阻断导入流程
+        complete = false;
       }
     }
-    return saved;
+    return PreserveResult(saved: saved, complete: complete);
   }
 
   /// 删除全部本地数据（含备份）。

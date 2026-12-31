@@ -63,13 +63,12 @@ class _BackupPageState extends ConsumerState<BackupPage> {
   }
 
   Future<bool> _prepareReplacement(AppController controller) async {
-    final saved = await controller.flushPendingPersist();
+    final saved = await controller.flushPendingPersist(waitForInFlight: true);
     if (!mounted || ModalRoute.isCurrentOf(context) == false) return false;
     if (!saved && controller.canWrite) {
       setState(() => _status = '最近的修改尚未保存，已暂停替换。请先重试保存或导出备份。');
       return false;
     }
-    ref.read(timerProvider.notifier).discard();
     return true;
   }
 
@@ -189,7 +188,7 @@ class _BackupPageState extends ConsumerState<BackupPage> {
         description:
             '备份包含 ${parsed.records.length} 条${context.unit.quantity}'
             '${kHoursOnly ? '。' : '、${parsed.entries.length} 条账目。'}'
-            '${parsed.droppedItems > 0 ? '其中 ${parsed.droppedItems} 条无法识别的数据将被跳过。' : ''}'
+            '${parsed.droppedItems > 0 ? '其中 ${parsed.droppedItems} 条无法识别或重复的数据将被跳过。' : ''}'
             '导入后会在下方给出对账结果；不一致会明确标红。',
         confirmLabel: '导入',
         danger: true,
@@ -200,20 +199,37 @@ class _BackupPageState extends ConsumerState<BackupPage> {
         final controller = ref.read(appControllerProvider.notifier);
         if (!await _prepareReplacement(controller) || !mounted) return;
         final expected = resolveImportedState(parsed);
-        final written = controller.replaceAll(parsed);
+        final written = await controller.replaceAll(parsed);
         if (!mounted) return;
+        if (written) ref.read(timerProvider.notifier).discard();
+        var actual = ref.read(appControllerProvider);
+        var diskVerified = written;
+        if (written) {
+          final reloaded = ref.read(storeProvider).load();
+          if (reloaded.status == LoadStatus.ok && reloaded.document != null) {
+            actual = AppState.fromDocument(reloaded.document!);
+          } else {
+            diskVerified = false;
+          }
+        }
         final report = MigrationReport.compare(
           expected: expected,
-          actual: ref.read(appControllerProvider),
+          actual: actual,
           hoursOnly: kHoursOnly,
           quantityLabel: context.unit.quantity,
         );
+        final failedMessage = controller.lastOperationError;
         setState(() {
-          _report = report;
-          _status = written
-              ? '${parsed.droppedItems > 0 ? '已跳过 ${parsed.droppedItems} 条不合法数据；' : ''}'
-                    '${MigrationReport.summaryOf(report)}'
-              : '数据已载入但写入本地失败（仅本次运行有效），请检查存储空间后重试';
+          _report = written && diskVerified ? report : null;
+          if (!written) {
+            _status = failedMessage ?? '导入失败，数据未替换，请重试';
+          } else if (!diskVerified) {
+            _status = '数据已写入本地，但回读校验失败；请重新打开应用确认数据，必要时重试导入';
+          } else {
+            _status =
+                '${parsed.droppedItems > 0 ? '已跳过 ${parsed.droppedItems} 条不合法或重复数据；' : ''}'
+                '${MigrationReport.summaryOf(report)}';
+          }
         });
         _refreshSnapshots();
       } on Object {
@@ -246,7 +262,7 @@ class _BackupPageState extends ConsumerState<BackupPage> {
         description:
             '快照包含 ${parsed.records.length} 条${context.unit.quantity}'
             '${kHoursOnly ? '。' : '、${parsed.entries.length} 条账目。'}'
-            '${parsed.droppedItems > 0 ? '其中 ${parsed.droppedItems} 条无法识别的数据将被跳过。' : ''}'
+            '${parsed.droppedItems > 0 ? '其中 ${parsed.droppedItems} 条无法识别或重复的数据将被跳过。' : ''}'
             '恢复前会先为当前数据再留一份现场，然后替换为这份快照。',
         confirmLabel: '恢复',
         danger: true,
@@ -257,20 +273,37 @@ class _BackupPageState extends ConsumerState<BackupPage> {
         final controller = ref.read(appControllerProvider.notifier);
         if (!await _prepareReplacement(controller) || !mounted) return;
         final expected = resolveImportedState(parsed);
-        final written = controller.replaceAll(parsed);
+        final written = await controller.replaceAll(parsed);
         if (!mounted) return;
+        if (written) ref.read(timerProvider.notifier).discard();
+        var actual = ref.read(appControllerProvider);
+        var diskVerified = written;
+        if (written) {
+          final reloaded = ref.read(storeProvider).load();
+          if (reloaded.status == LoadStatus.ok && reloaded.document != null) {
+            actual = AppState.fromDocument(reloaded.document!);
+          } else {
+            diskVerified = false;
+          }
+        }
         final report = MigrationReport.compare(
           expected: expected,
-          actual: ref.read(appControllerProvider),
+          actual: actual,
           hoursOnly: kHoursOnly,
           quantityLabel: context.unit.quantity,
         );
+        final failedMessage = controller.lastOperationError;
         setState(() {
-          _report = report;
-          _status = written
-              ? '${parsed.droppedItems > 0 ? '已跳过 ${parsed.droppedItems} 条不合法数据；' : ''}'
-                    '已恢复本机快照；${MigrationReport.summaryOf(report)}'
-              : '快照已载入但写入本地失败（仅本次运行有效）';
+          _report = written && diskVerified ? report : null;
+          if (!written) {
+            _status = failedMessage ?? '恢复失败，当前数据未替换';
+          } else if (!diskVerified) {
+            _status = '快照已写入本地，但回读校验失败；请重新打开应用确认数据，必要时重试恢复';
+          } else {
+            _status =
+                '${parsed.droppedItems > 0 ? '已跳过 ${parsed.droppedItems} 条不合法或重复数据；' : ''}'
+                '已恢复本机快照；${MigrationReport.summaryOf(report)}';
+          }
         });
         _refreshSnapshots();
       } on Object {

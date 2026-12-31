@@ -198,16 +198,21 @@ List<CustomLedgerCategory> normalizeLedgerCategories(Object? raw) {
   return result;
 }
 
-/// 按 `type:name` 去重（先到先得）。
+/// 按 `id` 与 `type:name` 去重（先到先得）。
+///
+/// 两个维度都要校验：不同 id 同名分类会混淆展示，同一 id 不同名则会让
+/// 按 id 删除/编辑命中多条记录。
 List<CustomLedgerCategory> dedupeLedgerCategories(
   List<CustomLedgerCategory> categories,
 ) {
-  final seen = <String>{};
+  final seenKeys = <String>{};
+  final seenIds = <String>{};
   final result = <CustomLedgerCategory>[];
   for (final category in categories) {
     final key = '${ledgerTypeValue(category.type)}:${category.name}';
-    if (seen.contains(key)) continue;
-    seen.add(key);
+    if (seenKeys.contains(key) || seenIds.contains(category.id)) continue;
+    seenKeys.add(key);
+    seenIds.add(category.id);
     result.add(category);
   }
   return result;

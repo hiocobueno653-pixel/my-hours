@@ -684,11 +684,28 @@ class _PrismQuickAddButton extends StatelessWidget {
 }
 
 /// 写盘失败/隔离态提示。
-class _SaveStatusBanner extends ConsumerWidget {
+class _SaveStatusBanner extends ConsumerStatefulWidget {
   const _SaveStatusBanner();
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_SaveStatusBanner> createState() => _SaveStatusBannerState();
+}
+
+class _SaveStatusBannerState extends ConsumerState<_SaveStatusBanner> {
+  bool _retrying = false;
+
+  Future<void> _retry() async {
+    if (_retrying) return;
+    setState(() => _retrying = true);
+    try {
+      await ref.read(appControllerProvider.notifier).retrySave();
+    } finally {
+      if (mounted) setState(() => _retrying = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final failure = ref.watch(saveFailureProvider);
     final readOnly = ref.watch(archiveReadOnlyProvider);
     if (failure == null && !readOnly) return const SizedBox.shrink();
@@ -721,14 +738,10 @@ class _SaveStatusBanner extends ConsumerWidget {
                       .copyWith(color: scheme.onErrorContainer),
                 ),
               ),
-              if (failure != null)
+              if (failure != null && !quarantined)
                 TextActionButton(
-                  label: '重试',
-                  onPressed: () => unawaited(
-                    ref
-                        .read(appControllerProvider.notifier)
-                        .flushPendingPersist(),
-                  ),
+                  label: _retrying ? '重试中…' : '重试',
+                  onPressed: _retrying ? null : () => unawaited(_retry()),
                 ),
             ],
           ),
