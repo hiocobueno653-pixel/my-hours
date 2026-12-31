@@ -59,11 +59,7 @@ void main() {
   });
 
   test('core 基础层只依赖 core 自身', () {
-    final violations = _collectViolations(files, (
-      source,
-      target,
-      uri,
-    ) {
+    final violations = _collectViolations(files, (source, target, uri) {
       if (_layerOf(source) != 'core') return null;
       return _layerOf(target) == 'core' ? null : '$source -> $target';
     });
@@ -81,8 +77,8 @@ void main() {
             violations.add('${entry.key} -> $uri（data 层不得依赖 Flutter/第三方包）');
             continue;
           }
-          final allowed = _layerOf(target) == 'data' ||
-              target == 'core/calendar.dart';
+          final allowed =
+              _layerOf(target) == 'data' || target == 'core/calendar.dart';
           if (!allowed) violations.add('${entry.key} -> $target');
         }
       }
@@ -168,14 +164,16 @@ void main() {
       for (final uri in entry.value) {
         final target = _resolve(entry.key, uri);
         if (target == null) continue;
-        observed.putIfAbsent(sourceLayer, () => <String>{}).add(_layerOf(target));
+        observed
+            .putIfAbsent(sourceLayer, () => <String>{})
+            .add(_layerOf(target));
       }
     }
     List<String> sorted(Set<String>? values) =>
         (values ?? const <String>{}).toList()..sort();
     expect(sorted(observed['core']), ['core']);
     expect(sorted(observed['data']), ['core', 'data']);
-    expect(sorted(observed['state']), ['core', 'data']);
+    expect(sorted(observed['state']), ['core', 'data', 'state']);
     expect(sorted(observed['ui']), ['core', 'ui']);
     expect(sorted(observed['platform']), isEmpty);
     expect(sorted(observed['features/shared']), [
@@ -211,11 +209,7 @@ void main() {
       'state',
       'ui',
     ]);
-    expect(sorted(observed['features/onboarding']), [
-      'core',
-      'data',
-      'ui',
-    ]);
+    expect(sorted(observed['features/onboarding']), ['core', 'data', 'ui']);
   });
 }
 

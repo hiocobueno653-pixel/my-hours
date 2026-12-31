@@ -307,5 +307,76 @@ void main() {
       );
       expect(result, isEmpty);
     });
+
+    test('重复的系统工资账目被收敛为一条，且再次对账幂等', () {
+      const duplicates = <LedgerEntry>[
+        LedgerEntry(
+          id: 'wage-2026-08-15',
+          date: '2026-08-15',
+          type: LedgerType.income,
+          amount: 160,
+          category: '工资',
+          remark: '结算工资',
+          workDate: '2026-08-15',
+        ),
+        LedgerEntry(
+          id: 'wage-2026-08-15',
+          date: '2026-08-15',
+          type: LedgerType.income,
+          amount: 160,
+          category: '工资',
+          remark: '结算工资',
+          workDate: '2026-08-15',
+        ),
+        LedgerEntry(
+          id: 'manual-1',
+          date: '2026-08-15',
+          type: LedgerType.income,
+          amount: 50,
+          category: '奖金',
+        ),
+      ];
+      final result = syncWageEntries([settledNoSnapshot], duplicates, profiles);
+      expect(result.where((e) => e.id == 'wage-2026-08-15'), hasLength(1));
+      expect(result.where((e) => e.id == 'manual-1'), hasLength(1));
+      final again = syncWageEntries([settledNoSnapshot], result, profiles);
+      expect(identical(again, result), isTrue);
+    });
+
+    test('日期错位的系统工资账目被修正为正确日期账目', () {
+      const malformed = <LedgerEntry>[
+        LedgerEntry(
+          id: 'wage-2026-08-15',
+          date: '2026-08-16',
+          type: LedgerType.income,
+          amount: 160,
+          category: '工资',
+          remark: '结算工资',
+        ),
+      ];
+      final result = syncWageEntries([settledNoSnapshot], malformed, profiles);
+      expect(result, hasLength(1));
+      expect(result.single.id, 'wage-2026-08-15');
+      expect(result.single.date, '2026-08-15');
+      expect(result.single.amount, 160);
+    });
+
+    test('同步单日对账与整组对账结果一致', () {
+      final records = [
+        settledNoSnapshot,
+        const WorkDayRecord(date: '2026-08-19', hours: 5, rate: 30),
+      ];
+      final whole = syncWageEntries(records, const [], profiles);
+      final single = syncWageEntryForDate(
+        records,
+        const [],
+        profiles,
+        '2026-08-15',
+      );
+      expect(
+        single.where((e) => e.id == 'wage-2026-08-15').single.amount,
+        whole.where((e) => e.id == 'wage-2026-08-15').single.amount,
+      );
+    });
   });
 }

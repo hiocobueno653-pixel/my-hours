@@ -51,7 +51,7 @@ Future<ProviderContainer> _boot(
     container.read(selectedMonthProvider.notifier).setMonth(month);
   }
   final today = todayISO();
-  container
+  await container
       .read(appControllerProvider.notifier)
       .replaceAll(
         ParsedBackupData(

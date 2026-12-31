@@ -183,6 +183,94 @@ void main() {
       expect(parsed.customCategories, isEmpty);
       expect(parsed.droppedItems, 2);
     });
+
+    test('合法空备份允许导入，全坏数据备份仍被拒绝', () {
+      final empty = parseBackupText(
+        jsonEncode({
+          'app': 'my-hours',
+          'version': 4,
+          'exportedAt': '2026-08-16T00:00:00.000Z',
+          'records': <Object?>[],
+          'entries': <Object?>[],
+          'customCategories': <Object?>[],
+          'workProfiles': [
+            {'id': defaultWorkId, 'name': '默认工作', 'hourlyRate': 0},
+          ],
+          'budgetTargets': {'monthlyExpenseBudget': 0, 'monthlyIncomeGoal': 0},
+        }),
+      );
+      expect(empty.records, isEmpty);
+      expect(empty.entries, isEmpty);
+      expect(empty.droppedItems, 0);
+
+      expect(
+        () => parseBackupText(
+          jsonEncode({
+            'app': 'my-hours',
+            'version': 4,
+            'records': [
+              {'date': 'bad', 'hours': 8},
+            ],
+            'entries': <Object?>[
+              {'id': '', 'date': '2026-08-01', 'type': 'expense'},
+            ],
+            'customCategories': <Object?>[],
+            'workProfiles': [
+              {'id': defaultWorkId, 'name': '默认工作', 'hourlyRate': 0},
+            ],
+            'budgetTargets': <String, Object?>{},
+          }),
+        ),
+        throwsA(isA<BackupParseException>()),
+      );
+    });
+
+    test('重复记录与重复 ID 被去重并计入跳过数量', () {
+      final parsed = parseBackupText(
+        jsonEncode({
+          'app': 'my-hours',
+          'version': 4,
+          'records': [
+            {'date': '2026-08-01', 'hours': 8, 'remark': '先'},
+            {'date': '2026-08-01', 'hours': 6, 'remark': '后'},
+          ],
+          'entries': [
+            {
+              'id': 'e1',
+              'date': '2026-08-01',
+              'type': 'income',
+              'amount': 100,
+              'category': '工资',
+              'remark': '先',
+            },
+            {
+              'id': 'e1',
+              'date': '2026-08-01',
+              'type': 'income',
+              'amount': 200,
+              'category': '工资',
+              'remark': '后',
+            },
+          ],
+          'customCategories': [
+            {'id': 'c1', 'type': 'expense', 'name': '房租'},
+            {'id': 'c1', 'type': 'expense', 'name': '房东'},
+          ],
+          'workProfiles': [
+            {'id': defaultWorkId, 'name': '默认工作', 'hourlyRate': 0},
+            {'id': defaultWorkId, 'name': '重复', 'hourlyRate': 10},
+          ],
+          'budgetTargets': <String, Object?>{},
+        }),
+      );
+      expect(parsed.records, hasLength(1));
+      expect(parsed.records.single.hours, 6);
+      expect(parsed.entries, hasLength(1));
+      expect(parsed.entries.single.amount, 200);
+      expect(parsed.customCategories, hasLength(1));
+      expect(parsed.workProfiles, hasLength(1));
+      expect(parsed.droppedItems, 4);
+    });
   });
 
   group('CSV 导出', () {

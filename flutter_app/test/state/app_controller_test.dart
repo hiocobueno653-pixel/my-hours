@@ -200,13 +200,13 @@ void main() {
     expect(getMonthPay(st().records, '2026-08', st().workProfiles), 400);
   });
 
-  test('存档全坏时导入备份仍能恢复', () {
+  test('存档全坏时导入备份仍能恢复', () async {
     final store = container.read(storeProvider);
     store.mainFile.writeAsStringSync('{ broken');
     store.load();
     expect(store.isQuarantined, isTrue);
 
-    final written = ctrl().replaceAll(
+    final written = await ctrl().replaceAll(
       backup(records: const [WorkDayRecord(date: '2026-08-13', hours: 8)]),
     );
 
@@ -215,7 +215,7 @@ void main() {
     expect(store.load().status, LoadStatus.ok);
   });
 
-  test('隔离态下普通写操作被拦截，导入恢复后解除只读', () {
+  test('隔离态下普通写操作被拦截，导入恢复后解除只读', () async {
     final store = container.read(storeProvider);
     store.mainFile.writeAsStringSync('{ broken');
     store.backupFile.writeAsStringSync('{ broken too');
@@ -230,7 +230,7 @@ void main() {
     expect(container.read(archiveReadOnlyProvider), isTrue);
 
     expect(
-      ctrl().replaceAll(
+      await ctrl().replaceAll(
         backup(records: const [WorkDayRecord(date: '2026-08-14', hours: 8)]),
       ),
       isTrue,
@@ -282,10 +282,10 @@ void main() {
     final store = container.read(storeProvider);
     ctrl().saveDay('2026-08-10', 5, '导入前');
     final write = ctrl().flushPendingPersist();
-    // 待写内容只入队一次；第二次冲刷时已无待写内容，直接返回。
+    // 待写内容只入队一次；第二次冲刷时已无待写内容，等待同一笔完成后返回。
     expect(await ctrl().flushPendingPersist(), isTrue);
     expect(await write, isTrue);
-    expect(ctrl().replaceAll(backup()), isTrue);
+    expect(await ctrl().replaceAll(backup()), isTrue);
     expect(store.load().document!.records, isEmpty);
     expect(store.backupFile.readAsStringSync(), contains('导入前'));
   });
